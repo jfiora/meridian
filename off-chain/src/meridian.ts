@@ -17,6 +17,7 @@ import {
   type PartEntry,
   type PlutusScript,
   referenceInput,
+  resolveNativeScriptHash,
   resolveScriptHash,
   serializePlutusScript,
   spend,
@@ -194,6 +195,10 @@ export function vestingStartOf(utxo: UTxO): number {
 
 // -------------------------------------------------------------------- naming
 
+const hexToBytes = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
+const bytesToHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+export const textToHex = (t: string) => bytesToHex(new TextEncoder().encode(t));
+
 function cborUint(n: number): string {
   const hex = (v: number, w: number) => v.toString(16).padStart(w, "0");
   if (n < 24) return hex(n, 2);
@@ -205,8 +210,7 @@ function cborUint(n: number): string {
 /** `blake2b_224(cbor(seed))`, exactly as `cbor.serialise` encodes an OutputReference on-chain. */
 export function noteIdOf(seed: OutRef): string {
   const cbor = "d8799f5820" + seed.txHash + cborUint(seed.outputIndex) + "ff";
-  const digest = blake.blake2b(Buffer.from(cbor, "hex"), undefined, 28);
-  return Buffer.from(digest).toString("hex");
+  return bytesToHex(blake.blake2b(hexToBytes(cbor), undefined, 28));
 }
 
 export const nftName = (noteId: string) => "00" + noteId;
@@ -647,3 +651,35 @@ export const findSettings = (fetcher: Fetcher, dep: Deployment) =>
 
 export const findTreasury = (fetcher: Fetcher, dep: Deployment) =>
   findByUnit(fetcher, dep.treasury.address, dep.settings.treasuryPolicy + dep.settings.treasuryName);
+
+/**
+ * An open test stablecoin: a native policy anyone can mint under (`all []`).
+ * For testnets only — lets anyone try the protocol without a faucet.
+ */
+export const OPEN_TEST_STABLE = { type: "all" as const, scripts: [] };
+export const TEST_STABLE_NAME = textToHex("tUSDCx");
+
+/** Mint `amount` (base units) of the open test stablecoin to `address`. */
+export function mintTestStableParts(address: string, amount: bigint): PartEntry[] {
+  return [
+    mint.native({ script: OPEN_TEST_STABLE, assets: { [TEST_STABLE_NAME]: amount } }),
+    output({ address, value: { [testStablePolicy() + TEST_STABLE_NAME]: amount } }),
+  ];
+}
+
+export const testStablePolicy = () => resolveNativeScriptHash(OPEN_TEST_STABLE);
+
+/** Parse a deployment JSON written by the demo (bigints stored as "123n"). */
+export function parseDeployment(json: string): { dep: Deployment; stablePolicy: string } {
+  return JSON.parse(json, (_k, x) => (typeof x === "string" && /^-?\d+n$/.test(x) ? BigInt(x.slice(0, -1)) : x));
+}
+
+/** All note vaults at the Meridian address. */
+export async function listVaults(fetcher: Fetcher, dep: Deployment): Promise<{ utxo: UTxO; datum: VaultDatum }[]> {
+  const utxos = await fetcher.fetchAddressUTxOs(meridianAddress(dep));
+  return utxos
+    .filter((u) => u.output.plutusData)
+    .map((u) => ({ utxo: u, d: decodeMeridianDatum(u.output.plutusData!) }))
+    .filter((x) => x.d.kind === "vault")
+    .map((x) => ({ utxo: x.utxo, datum: x.d.datum as VaultDatum }));
+}

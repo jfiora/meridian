@@ -1,0 +1,18 @@
+# Frontend (Vite, plain TypeScript) — Meridian on preprod.
+# Uses the off-chain library's source, so it builds that first.
+
+_install:
+    @just -f ../off-chain/Justfile build
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --include=dev --no-fund --no-audit --loglevel=error; fi
+
+# Start the app at http://localhost:5173 (connect Lace/Eternl on preprod).
+dev: _install
+    npx vite
+
+build: _install
+    @npm run --silent build
+
+test: build
+
+clean:
+    @rm -rf node_modules dist
