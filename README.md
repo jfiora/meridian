@@ -111,29 +111,29 @@ just -f frontend/Justfile dev            # http://localhost:5173 — connect Lac
 
 | | |
 |---|---|
-| Meridian script hash = **note policy id** | `70f93a3bb5f5358854f7a6e25ba46a615da118585c585883dce244b7` |
-| Meridian address (vaults & positions) | `addr_test1wpc0jw3mkh6ntzz577nwykaydfs4mggctpw9skyrmn3yfdcm43wzr` |
+| Meridian script hash = **note policy id** | `99dd3702fa32524db80eb386e819646b53743bf37cb9929d38fd35a9` |
+| Meridian address (vaults & positions) | `addr_test1wzva6dczlge9yndcp6ecd6qev344xapm7d7tny5a8r7nt2ght5jcs` |
 | Vesting script hash (ContractsLibrary v0.2.0) | `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
-| Settings policy id / token name | `bf91ac5680a92046162d35aa3c3cbd9fe910e6a0a93fd3410be59192` / `73657474696e6773` |
-| Settings address | `addr_test1wzlertzksz5jq3sk956650puhk07jy8x5z5nl56pp0jeryscsyud9` |
-| Treasury (Smart wallet) policy id / token name | `2cad1a8186bf47a3e455964da2eaeb045268824870f3e3789864ddab` / `7472656173757279` |
-| Treasury address | `addr_test1wqk26x5ps6l50gly2ktymgh2avz9y6yzfpc08cmcnpjdm2c4ff49z` |
-| Investor allow-list (Settings) policy id / token name | `fab8890ff80c72b70b3c6eecd97f8da378c820c7676bb53bc730908d` / `73657474696e6773` |
-| Investor allow-list address | `addr_test1wrat3zg0lqx89dct83hwektl3k3h3jpqcankhdfmcucfprg9ghylh` |
+| Settings policy id / token name | `80f942c69b924352756afe3fb1ab05aace30efe05c7ef2be73243473` / `73657474696e6773` |
+| Settings address | `addr_test1wzq0jskxnwfyx5n4dtlrlvdtqk4vuv80upw8au47wvjrguc2lagce` |
+| Treasury (Smart wallet) policy id / token name | `15606fce5be9e644abd2bfe2a7f8acc024739fba2adc0d4e090daaf5` / `7472656173757279` |
+| Treasury address | `addr_test1wq2kqm7wt057v39t62l79flc4nqzguulhg4dcr2wpyx64agkc489c` |
+| Investor allow-list (Settings) policy id / token name | `07c256f03be406ec2e9decc40321105649fc8a0779c579fe25d0b360` / `73657474696e6773` |
+| Investor allow-list address | `addr_test1wqruy4hs80jqdmpwnhkvgqepzptynly2qauu2707yhgtxcqj9p3wp` |
 | Fees | issue 150 bps (½ at close, ½ at repayment) · payout 50 bps |
 | Test USDCx policy id (demo) | `2495f84e83f9194282688bcd1293197c40dbd962cdbb85e340ed3e2d` |
 
 Full deployment record: [`off-chain/deployment.preprod.json`](off-chain/deployment.preprod.json)
 (regenerate this table with `npx tsx src/ids.ts preprod`).
 
-Demo note on preprod: `def892eed13bba1bf0b2efba12166b1e73d71bbcd73bc1128cf9f773`
-("Acme Route Optimizer", company profile in the [creation tx metadata](https://preprod.cardanoscan.io/transaction/3ae5c0165c3903453fcec9ab7f838e1a378150f4c97f560d75c5de4d6e21cac5)) —
-[buy](https://preprod.cardanoscan.io/transaction/5c1a1557540e6cbd4c915bd9c6985ff223d211295c9cb7d6342fcbfe99c009c1),
-[close funding](https://preprod.cardanoscan.io/transaction/4171e781065f19d90afeeaca629f82b9f22ed4176ef9f917c08a74950ea4459f),
-[revenue deposit](https://preprod.cardanoscan.io/transaction/2e77686c6503c0611a414110629bad5948472a611cd45f5863f8443f0924652b),
-[claim](https://preprod.cardanoscan.io/transaction/7e8b4a81686bf3470765faec7b4bbd887d474695ea83341f28728d6bc0165610),
-[reserve pull](https://preprod.cardanoscan.io/transaction/d9e9f2408b7642de4830a924aeff7f18a4748ac8794a2ea05f8b9f0292bcf67a).
-`npx tsx src/company.ts def892eed13b` reads the profile back from chain.
+Demo note on preprod: `1ed51600ab8051d9025b015ab233cac2eaf5f7d8514351c7f7c42f2b`
+("Acme Route Optimizer", company profile in the [creation tx metadata](https://preprod.cardanoscan.io/transaction/eec63db57f3a78f35d3f228afd749076534375cfe92a298535daf0698f6bc767)) —
+buys by [Alice](https://preprod.cardanoscan.io/transaction/e51dd66afe21706cf901a106897794e99639aa7cc416e38baeb4bc88c762aa54) and [Bob](https://preprod.cardanoscan.io/transaction/5d98c4254ae89a6140629f9b6e179dd36aa0a0284034e09a417067f2a90440f3),
+[close funding](https://preprod.cardanoscan.io/transaction/c7ebebfe62a28d015a3e4ccd3b40e507ac71db9e2998e77cdda7e245cc9638d2),
+[revenue deposit](https://preprod.cardanoscan.io/transaction/daca2d32f757a2e838d10245a1ba881079636fcf4d1479cde76713a0c07282c5),
+claims by [Alice](https://preprod.cardanoscan.io/transaction/16190d8b0fc1c12e6775efe298b991610746bb47fc3602d679fde7f9fa91c4ea) and [Bob](https://preprod.cardanoscan.io/transaction/1a77b186ab38b0fc7df916ca2714c43d572642ddcfbb8c66c18842aa37562a55),
+[reserve pull](https://preprod.cardanoscan.io/transaction/ae39bacf30d265195b4660fd0a7d36f432def721e6ad47a0a3e30693ec577454).
+`npx tsx src/company.ts 1ed51600ab80` reads the profile back from chain.
 
 ## Roadmap
 
@@ -151,3 +151,13 @@ MeshJS, Yaci DevKit, blakejs. All Apache-2.0 / MIT.
 ## License
 
 Apache-2.0
+
+## Roadmap: CIP-113 programmable units
+
+Branch [`feat/cip113`](../../tree/feat/cip113) moves note units onto the CIP-113
+programmable-token standard (Cardano Foundation core: programmable logic base,
+registry, issuance). Meridian registers its own issuance and transfer logic in the
+registry, so the allow-list is enforced on every unit movement by the standard itself,
+not only by Meridian's `Transfer` action. The devnet e2e there covers core deploy,
+registration, buy, claim and compliant transfer (including the rejected
+non-allow-listed recipient).
