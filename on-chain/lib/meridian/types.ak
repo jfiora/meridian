@@ -1,0 +1,90 @@
+//// Meridian on-chain types. See spec/meridian.md §4–§5.
+
+use aiken/crypto.{VerificationKeyHash}
+use aiken/primitive/bytearray
+use cardano/assets.{AssetName, PolicyId}
+use cardano/address.{Address, Inline, Script}
+use cardano/transaction.{OutputReference}
+
+/// Fixed-point scale of the reward-per-unit accumulator.
+pub const scale = 1000000000000
+
+/// Basis-point denominator.
+pub const bps = 10000
+
+/// Max distance between a reserve's vesting start and the tx lower bound.
+pub const max_start_skew = 3600000
+
+/// The `current` value of the protocol's ContractsLibrary Settings UTxO.
+pub type ProtocolSettings {
+  treasury_policy: PolicyId,
+  treasury_name: AssetName,
+  issue_fee_bps: Int,
+  payout_fee_bps: Int,
+}
+
+pub type NoteTerms {
+  issuer: VerificationKeyHash,
+  stable_policy: PolicyId,
+  stable_name: AssetName,
+  unit_price: Int,
+  max_units: Int,
+  cap_bps: Int,
+  reserve_bps: Int,
+  maturity: Int,
+  recovery: Int,
+}
+
+pub type Stage {
+  Funding
+  Active { acc: Int, paid: Int, raised: Int }
+}
+
+pub type MeridianDatum {
+  Vault { note_id: ByteArray, terms: NoteTerms, sold: Int, stage: Stage }
+  Position {
+    note_id: ByteArray,
+    owner: VerificationKeyHash,
+    units: Int,
+    snapshot: Int,
+  }
+}
+
+pub type SpendAction {
+  Buy { units: Int, vault_out: Int, position_out: Int }
+  CloseFunding { vault_out: Int, reserve_out: Int }
+  Deposit { amount: Int, vault_out: Int }
+  PullReserve { vault_out: Int }
+  Claim { vault_out: Int, position_out: Int }
+  ClosePosition
+}
+
+pub type MintAction {
+  CreateNote { seed: OutputReference, vault_out: Int }
+  Units
+}
+
+/// Asset name of a note's NFT: 0x00 ‖ note_id.
+pub fn nft_name(note_id: ByteArray) -> AssetName {
+  bytearray.push(note_id, 0)
+}
+
+/// Asset name of a note's fungible units: 0x01 ‖ note_id.
+pub fn unit_name(note_id: ByteArray) -> AssetName {
+  bytearray.push(note_id, 1)
+}
+
+/// Investors' repayment target.
+pub fn cap_of(terms: NoteTerms, raised: Int) -> Int {
+  raised * terms.cap_bps / bps
+}
+
+/// The address of a note's reserve: the ContractsLibrary vesting script,
+/// tagged with the note id as its stake credential so it is bound to exactly
+/// one note (spec §5).
+pub fn reserve_address(vesting_hash: ByteArray, note_id: ByteArray) -> Address {
+  Address {
+    payment_credential: Script(vesting_hash),
+    stake_credential: Some(Inline(Script(note_id))),
+  }
+}

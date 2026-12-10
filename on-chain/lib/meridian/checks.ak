@@ -1,0 +1,167 @@
+//// Shared predicates for the Meridian validator. See spec/meridian.md.
+
+use aiken/collection/dict
+use aiken/collection/list
+use aiken/crypto.{ScriptHash, VerificationKeyHash}
+use aiken/interval.{Finite}
+use cardano/address.{Script, VerificationKey}
+use cardano/assets.{AssetName, Assets, PolicyId, lovelace_of, quantity_of}
+use cardano/transaction.{InlineDatum, Input, Output, Transaction}
+use contracts_library/settings/types.{SettingsDatum} as settings_types
+use meridian/types.{MeridianDatum, NoteTerms, ProtocolSettings, nft_name, unit_name}
+
+/// The finite lower bound of the validity range: the on-chain "now".
+pub fn now(tx: Transaction) -> Int {
+  when tx.validity_range.lower_bound.bound_type is {
+    Finite(t) -> t
+    _ -> fail @"a finite validity lower bound is required"
+  }
+}
+
+pub fn signed(tx: Transaction, key: VerificationKeyHash) -> Bool {
+  list.has(tx.extra_signatories, key)
+}
+
+/// Number of inputs locked by the given script.
+pub fn script_inputs(tx: Transaction, hash: ScriptHash) -> Int {
+  list.count(
+    tx.inputs,
+    fn(i) { i.output.address.payment_credential == Script(hash) },
+  )
+}
+
+/// The `meridian` tokens minted (or burned) by this transaction.
+pub fn own_mint(tx: Transaction, own: PolicyId) -> Pairs<AssetName, Int> {
+  assets.tokens(tx.mint, own) |> dict.to_pairs()
+}
+
+pub fn stable_of(value: Assets, terms: NoteTerms) -> Int {
+  quantity_of(value, terms.stable_policy, terms.stable_name)
+}
+
+/// Only ADA, the given own-policy token and the note's stablecoin.
+fn only_allowed_policies(
+  value: Assets,
+  own: PolicyId,
+  stable: PolicyId,
+) -> Bool {
+  list.all(
+    assets.policies(value),
+    fn(p) { p == assets.ada_policy_id || p == own || p == stable },
+  )
+}
+
+/// A vault value: exactly the NFT, exactly `stable` of the note's stablecoin
+/// and nothing else but ADA (no junk tokens).
+pub fn vault_value_ok(
+  value: Assets,
+  own: PolicyId,
+  note_id: ByteArray,
+  terms: NoteTerms,
+  stable: Int,
+) -> Bool {
+  and {
+    own_tokens_are(value, own, nft_name(note_id), 1),
+    stable_of(value, terms) == stable,
+    dict.size(assets.tokens(value, terms.stable_policy)) <= 1,
+    only_allowed_policies(value, own, terms.stable_policy),
+  }
+}
+
+/// A position value: exactly `units` of the note's unit token, plus ADA.
+pub fn position_value_ok(
+  value: Assets,
+  own: PolicyId,
+  note_id: ByteArray,
+  units: Int,
+) -> Bool {
+  and {
+    own_tokens_are(value, own, unit_name(note_id), units),
+    only_allowed_policies(value, own, own),
+  }
+}
+
+fn own_tokens_are(
+  value: Assets,
+  own: PolicyId,
+  name: AssetName,
+  qty: Int,
+) -> Bool {
+  (assets.tokens(value, own) |> dict.to_pairs()) == [Pair(name, qty)]
+}
+
+/// The output at `idx` continues `input` at the same address, with an inline
+/// datum, no reference script and at least as much ADA.
+pub fn continuing(
+  tx: Transaction,
+  idx: Int,
+  input: Input,
+) -> (Output, MeridianDatum) {
+  expect Some(out) = list.at(tx.outputs, idx)
+  expect out.address == input.output.address
+  expect out.reference_script == None
+  expect lovelace_of(out.value) >= lovelace_of(input.output.value)
+  expect InlineDatum(raw) = out.datum
+  expect datum: MeridianDatum = raw
+  (out, datum)
+}
+
+/// Read the protocol settings from the ContractsLibrary Settings UTxO,
+/// provided as a reference input.
+pub fn read_settings(
+  tx: Transaction,
+  settings_policy: PolicyId,
+  settings_name: AssetName,
+) -> ProtocolSettings {
+  expect Some(input) =
+    list.find(
+      tx.reference_inputs,
+      fn(i) { quantity_of(i.output.value, settings_policy, settings_name) == 1 },
+    )
+  expect InlineDatum(raw) = input.output.datum
+  expect settings: SettingsDatum = raw
+  expect current: ProtocolSettings = settings.current
+  current
+}
+
+/// The treasury Smart wallet (identified by its NFT) gains at least `fee` of
+/// the note's stablecoin in this transaction.
+pub fn treasury_receives(
+  tx: Transaction,
+  settings: ProtocolSettings,
+  terms: NoteTerms,
+  fee: Int,
+) -> Bool {
+  if fee <= 0 {
+    True
+  } else {
+    let holds_nft =
+      fn(v) {
+        quantity_of(v, settings.treasury_policy, settings.treasury_name) == 1
+      }
+    expect Some(before) = list.find(tx.inputs, fn(i) { holds_nft(i.output.value) })
+    expect Some(after) = list.find(tx.outputs, fn(o) { holds_nft(o.value) })
+    and {
+      after.address == before.output.address,
+      stable_of(after.value, terms) - stable_of(before.output.value, terms) >= fee,
+    }
+  }
+}
+
+/// Some output pays at least `amount` of the stablecoin to `owner`'s key.
+pub fn pays_owner(
+  tx: Transaction,
+  owner: VerificationKeyHash,
+  terms: NoteTerms,
+  amount: Int,
+) -> Bool {
+  list.any(
+    tx.outputs,
+    fn(o) {
+      o.address.payment_credential == VerificationKey(owner) && stable_of(
+        o.value,
+        terms,
+      ) >= amount
+    },
+  )
+}
