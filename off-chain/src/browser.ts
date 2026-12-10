@@ -4,3 +4,4 @@
 export * from "./meridian.js";
 export { BlockfrostProvider, BrowserWallet, deserializeAddress, KoiosProvider, TxBuilder } from "@meshsdk/core";
 export { slotStart } from "@contracts-library/meshjs";
+export { type Ctx, setAllowlist } from "./deploy.js";

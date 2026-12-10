@@ -27,12 +27,24 @@
     </section>
 
     <section>
+      <h2>Investor allow-list (KYC)</h2>
+      <p id="kyc">Connect a wallet to see your status.</p>
+      Add address <input id="kyc-addr" style="width: 420px" placeholder="addr_test1…" />
+      <button id="kyc-add" disabled>Add to allow-list (admin only)</button>
+    </section>
+
+    <section>
       <h2>Create a note</h2>
       Price per unit ($) <input id="price" value="100" />
       Max units <input id="max" value="100" />
       Cap (×) <input id="cap" value="1.10" />
       Reserve (%) <input id="reserve" value="5" />
-      Maturity (min) <input id="maturity" value="60" />
+      Funding window (min) <input id="window" value="30" />
+      Maturity (min) <input id="maturity" value="60" /><br />
+      Company <input id="c-name" style="width: 180px" value="Acme Route Optimizer" />
+      Sector <input id="c-sector" style="width: 160px" value="B2B SaaS · Logistics" />
+      Revenue <input id="c-revenue" style="width: 120px" value="$3.0M ARR" /><br />
+      Description <input id="c-desc" style="width: 600px" value="Route planning for mid-size delivery fleets in LatAm." />
       <button id="create" disabled>Create note (you are the issuer)</button>
     </section>
 

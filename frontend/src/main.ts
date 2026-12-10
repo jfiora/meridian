@@ -11,8 +11,11 @@ import {
   claimParts,
   closeFundingParts,
   createNoteParts,
+  decodeAllowlist,
   depositParts,
   deserializeAddress,
+  fetchCompany,
+  findAllowlist,
   findPositions,
   findReserve,
   findSettings,
@@ -23,6 +26,8 @@ import {
   parseDeployment,
   pendingPayout,
   pullReserveParts,
+  refundParts,
+  setAllowlist,
   slotStart,
   TEST_STABLE_NAME,
   testStablePolicy,
@@ -72,7 +77,9 @@ $("wallets").querySelectorAll("button").forEach((b) =>
     $("me").innerHTML = `Connected: <code>${address}</code>`;
     ($("mint") as HTMLButtonElement).disabled = false;
     ($("create") as HTMLButtonElement).disabled = false;
+    ($("kyc-add") as HTMLButtonElement).disabled = false;
     await refresh();
+    await refreshKyc();
   }),
 );
 
@@ -118,6 +125,13 @@ $("create").addEventListener("click", () => {
         reserveBps: BigInt(Math.round(num("reserve") * 100)),
         maturity: now + num("maturity") * 60_000,
         recovery: now + 2 * num("maturity") * 60_000,
+        fundingDeadline: now + num("window") * 60_000,
+      },
+      company: {
+        name: ($("c-name") as HTMLInputElement).value,
+        sector: ($("c-sector") as HTMLInputElement).value,
+        revenue: ($("c-revenue") as HTMLInputElement).value,
+        description: ($("c-desc") as HTMLInputElement).value,
       },
     }).parts;
   });
@@ -135,7 +149,10 @@ function act(noteId: string, action: string, input?: string) {
     case "buy":
       return send("Buy", async () => {
         const v = await vaultOf(noteId);
-        return buyParts({ dep, vaultUtxo: v.utxo, vault: v.datum, units: BigInt(input ?? "1"), owner: me.pkh });
+        return buyParts({
+          dep, vaultUtxo: v.utxo, vault: v.datum, units: BigInt(input ?? "1"), owner: me.pkh,
+          settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep),
+        });
       });
     case "close":
       return send("Close funding", async () => {
@@ -160,6 +177,16 @@ function act(noteId: string, action: string, input?: string) {
         const [pos] = (await findPositions(provider, dep, noteId, me.pkh)).filter((p) => pendingPayout(p.datum, v.datum) > 0n);
         if (!pos) throw new Error("Nothing to claim.");
         return claimParts({ dep, vaultUtxo: v.utxo, vault: v.datum, positionUtxo: pos.utxo, position: pos.datum, ownerAddress: me.address }).parts;
+      });
+    case "refund":
+      return send("Refund", async () => {
+        const v = await vaultOf(noteId);
+        const [pos] = await findPositions(provider, dep, noteId, me.pkh);
+        if (!pos) throw new Error("You hold no units of this note.");
+        return refundParts({
+          dep, vaultUtxo: v.utxo, vault: v.datum, positionUtxo: pos.utxo, position: pos.datum,
+          ownerAddress: me.address, validFrom: slotStart(builder, Date.now() - 60_000),
+        });
       });
     case "pull":
       return send("Pull reserve", async () => {
@@ -189,10 +216,15 @@ async function refresh() {
       const isIssuer = me.pkh === v.terms.issuer;
       const btn = (action: string, label: string, input?: string) =>
         `<button data-note="${v.noteId}" data-action="${action}"${input ? ` data-input="${input}"` : ""}>${label}</button>`;
+      const expired = Date.now() > v.terms.fundingDeadline;
       const actions = !me.pkh ? "" : v.stage.kind === "funding"
-        ? `<input id="u-${v.noteId}" value="1" /> ${btn("buy", `Buy units (${usd(v.terms.unitPrice)} each)`, "u")}${isIssuer && v.sold > 0n ? btn("close", "Close funding") : ""}`
+        ? expired
+          ? `Funding window closed without closing the raise.${units > 0n ? btn("refund", `Refund ${usd(units * v.terms.unitPrice)}`) : ""}`
+          : `<input id="u-${v.noteId}" value="1" /> ${btn("buy", `Buy units (${usd(v.terms.unitPrice)} each)`, "u")}${isIssuer && v.sold > 0n ? btn("close", "Close funding") : ""}<br>closes ${new Date(v.terms.fundingDeadline).toLocaleString()}`
         : `<input id="d-${v.noteId}" value="1000" /> ${btn("deposit", "Deposit revenue ($)", "d")}${btn("pull", "Pull reserve")}${pending > 0n ? btn("claim", `Claim ${usd(pending)}`) : ""}`;
-      return `<tr><td><code>${v.noteId.slice(0, 12)}…</code>${isIssuer ? "<br>(you issued)" : ""}</td>
+      const company = await fetchCompany(provider as never, dep, v.noteId);
+      const who = company ? `<b>${company.name}</b><br>${company.sector} · ${company.revenue}<br><small>${company.description}</small><br>` : "";
+      return `<tr><td>${who}<code>${v.noteId.slice(0, 12)}…</code>${isIssuer ? "<br>(you issued)" : ""}</td>
         <td>${status(v)}<br>cap ${Number(v.terms.capBps) / 10_000}× · reserve ${Number(v.terms.reserveBps) / 100}%</td>
         <td>${units > 0n ? `${units} units` : "—"}</td><td>${actions}</td></tr>`;
     }));
@@ -212,5 +244,47 @@ async function refresh() {
   }
 }
 
-$("refresh").addEventListener("click", refresh);
+async function refreshKyc() {
+  try {
+    const investors = decodeAllowlist(await findAllowlist(provider, dep));
+    $("kyc").textContent = !me.pkh
+      ? `${investors.length} verified investors.`
+      : investors.includes(me.pkh)
+        ? `✓ Verified investor (${investors.length} on the allow-list).`
+        : `Not verified: you cannot buy notes until the admin adds you (${investors.length} on the allow-list).`;
+  } catch (e) {
+    $("kyc").textContent = `Could not read the allow-list: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+$("kyc-add").addEventListener("click", async () => {
+  if (!wallet) return;
+  const addr = ($("kyc-addr") as HTMLInputElement).value.trim();
+  try {
+    const pkh = deserializeAddress(addr).pubKeyHash;
+    const current = decodeAllowlist(await findAllowlist(provider, dep));
+    if (current.includes(pkh)) return log("Already on the allow-list.");
+    log("Allow-list: proposing and applying (2 transactions, ~1-2 min)…");
+    await setAllowlist({
+      builder,
+      provider,
+      wallet: wallet as never,
+      networkId: 0,
+      confirm: async (h: string) => {
+        for (let i = 0; i < 60; i++) {
+          try { if ((await provider.fetchUTxOs(h)).length > 0) return; } catch { /* not yet */ }
+          await new Promise((r) => setTimeout(r, 5_000));
+        }
+        throw new Error(`tx ${h} not confirmed`);
+      },
+    }, dep, [...current, pkh]);
+    log(`Allow-list: ${addr.slice(0, 20)}… added.`);
+    await refreshKyc();
+  } catch (e) {
+    log(`Allow-list: ✗ ${e instanceof Error ? e.message : String(e)}`);
+  }
+});
+
+$("refresh").addEventListener("click", () => { refresh(); refreshKyc(); });
+refreshKyc();
 refresh();
