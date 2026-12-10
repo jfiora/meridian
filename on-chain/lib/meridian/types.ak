@@ -21,6 +21,15 @@ pub type ProtocolSettings {
   treasury_name: AssetName,
   issue_fee_bps: Int,
   payout_fee_bps: Int,
+  /// The Settings instance holding the investor allow-list (KYC'd investors).
+  allowlist_policy: PolicyId,
+  allowlist_name: AssetName,
+}
+
+/// The `current` value of the allow-list Settings UTxO: investors who passed
+/// KYC / qualified-investor checks. Only they can buy note units.
+pub type Allowlist {
+  investors: List<VerificationKeyHash>,
 }
 
 pub type NoteTerms {
@@ -33,6 +42,9 @@ pub type NoteTerms {
   reserve_bps: Int,
   maturity: Int,
   recovery: Int,
+  /// Buys and CloseFunding must happen before this; after it, a note still
+  /// in Funding can be refunded by its investors (no funds stuck forever).
+  funding_deadline: Int,
 }
 
 pub type Stage {
@@ -57,6 +69,7 @@ pub type SpendAction {
   PullReserve { vault_out: Int }
   Claim { vault_out: Int, position_out: Int }
   ClosePosition
+  Refund { vault_out: Int, position_out: Int }
 }
 
 pub type MintAction {

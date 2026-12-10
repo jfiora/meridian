@@ -32,7 +32,7 @@ UTxO, read as a reference input. Fees are deposited into a ContractsLibrary
 | Distribution | Reward-per-unit accumulator `acc` scaled by `10^12` | O(1) deposits regardless of the number of holders; rounding dust stays in the vault. |
 | Reserve | Linear vesting (ContractsLibrary) with `beneficiary = Script(meridian)`, `locker = issuer`, at the vesting script address **tagged with `Script(note_id)` as stake credential** | Investors receive a guaranteed floor that streams into the vault until maturity; issuer can only recover the leftover after `recovery_time`. The tag binds each reserve to exactly one note without storing an output reference (a datum cannot reference the hash of its own transaction). |
 | Fees | `issue_fee_bps` (half at close, half at repayment) + `payout_fee_bps` on every deposit, paid into the treasury Smart wallet | Matches the business model; treasury controlled by an M-of-N floor. |
-| Compliance | Stage 1: units never leave position UTxOs (no transfers). Stage 2: units become CIP-113 programmable tokens with an allow-list transfer rule. | Keeps the core verifiable first; see §8. |
+| Compliance | Primary market: only allow-listed (KYC'd) investors can buy; the allow-list is a ContractsLibrary Settings UTxO. Units never leave position UTxOs (no transfers yet). Stage 2: CIP-113 programmable units with the same allow-list as transfer rule. | Enforced on-chain today, extendable to transfers; see §8. |
 
 ## 3. Roles
 
@@ -46,7 +46,11 @@ UTxO, read as a reference input. Fees are deposited into a ContractsLibrary
 
 ### 4.1 Settings (`current` field of the ContractsLibrary `SettingsDatum`)
 
-`ProtocolSettings { treasury_policy, treasury_name, issue_fee_bps, payout_fee_bps }`
+`ProtocolSettings { treasury_policy, treasury_name, issue_fee_bps, payout_fee_bps, allowlist_policy, allowlist_name }`
+
+### 4.1b Investor allow-list (`current` of a second Settings UTxO)
+
+`Allowlist { investors: List<VerificationKeyHash> }` — investors who passed KYC / qualified-investor checks. Changed through the Settings propose → apply flow by its `propose_auth` / `apply_auth` (a key today; any pluggable credential: multisig, DAO).
 
 ### 4.2 Vault datum
 
@@ -62,6 +66,7 @@ Vault {
     reserve_bps: Int,               -- 0 <= reserve_bps < 10000
     maturity: Int,                  -- POSIX ms, > creation time
     recovery: Int,                  -- POSIX ms, > maturity
+    funding_deadline: Int,          -- POSIX ms, creation < deadline <= maturity
   },
   sold: Int,
   stage: Funding
@@ -83,12 +88,13 @@ Value: min-ADA + exactly `units` of `0x01 ‖ note_id`.
 
 | Action | Script inputs | Rules |
 |---|---|---|
-| **CreateNote** (mint) | none | Spends `seed`; mints exactly 1 note NFT; vault output with valid terms, `sold = 0`, `Funding`, zero stable; issuer signs; `maturity > now`, `recovery > maturity`. |
-| **Buy** `{units, vault_out, position_out}` | vault only | Stage `Funding`; `units > 0`, `sold + units ≤ max_units`; vault stable `+= units × unit_price`; mints exactly `units` unit tokens; position output with `snapshot = 0`, owner signs. |
-| **CloseFunding** `{vault_out, reserve_out}` | vault only | Issuer signs; `sold > 0`; `raised = sold × unit_price`; reserve `R = raised × reserve_bps / 10000` locked at `reserve_address = (Script(vesting), stake: Script(note_id))` with `beneficiary = Script(meridian)`, `locker = issuer`, `start = tx lower bound`, `end = maturity`, `recovery = recovery`; treasury receives `≥ raised × issue_fee_bps / 20000`; vault keeps zero stable, stage `Active{0, 0, raised}`. |
+| **CreateNote** (mint) | none | Spends `seed`; mints exactly 1 note NFT; vault output with valid terms, `sold = 0`, `Funding`, zero stable; issuer signs; `now < funding_deadline <= maturity < recovery`. Company data (name, sector, revenue, description) travels as transaction metadata (label 2026), not in the datum. |
+| **Buy** `{units, vault_out, position_out}` | vault only | Stage `Funding`; **owner is on the allow-list** (reference input identified by the NFT named in Settings); tx valid only before `funding_deadline` (finite upper bound ≤ deadline); `units > 0`, `sold + units ≤ max_units`; vault stable `+= units × unit_price`; mints exactly `units` unit tokens; position output with `snapshot = 0`, owner signs. |
+| **CloseFunding** `{vault_out, reserve_out}` | vault only | Issuer signs; valid only before `funding_deadline`; `sold > 0`; `raised = sold × unit_price`; reserve `R = raised × reserve_bps / 10000` locked at `reserve_address = (Script(vesting), stake: Script(note_id))` with `beneficiary = Script(meridian)`, `locker = issuer`, `start = tx lower bound`, `end = maturity`, `recovery = recovery`; treasury receives `≥ raised × issue_fee_bps / 20000`; vault keeps zero stable, stage `Active{0, 0, raised}`. |
 | **Deposit** `{amount, vault_out}` | vault only | Stage `Active`, `paid < cap`; `fee = amount × payout_fee_bps / 10000`, `net = amount − fee`, `paid + net ≤ cap`; vault stable `+= net`; `acc += net × SCALE / sold`; treasury receives `≥ fee` (+ the second half of the issue fee when `paid + net = cap`). |
 | **PullReserve** `{vault_out}` | vault (+ exactly one vesting UTxO, at this note's `reserve_address`) | Stage `Active`; `pulled = stable(vesting input) − Σ stable(outputs at reserve_address)`; `pulled > 0`; `paid + pulled ≤ cap`; vault stable `+= pulled`, `acc += pulled × SCALE / sold`. The withdraw-0 handler authorizes the vesting claim only alongside a vault `PullReserve`. |
 | **Claim** `{vault_out, position_out}` | vault + exactly one position | Owner signs; `payout = units × (acc − snapshot) / SCALE`; vault stable `−= payout`; position continues with `snapshot = acc`; owner's key address receives `≥ payout`. |
+| **Refund** `{vault_out, position_out = -1}` | vault + exactly one position | Stage still `Funding` and `now ≥ funding_deadline` (never closed); owner signs; burns exactly the position's `units`; vault pays `units × unit_price` to the owner's key, `sold −= units`. No funds can be stuck in an abandoned raise. |
 | **ClosePosition** | position only | Owner signs; vault (reference input) is `Active`, repaid (`paid = cap`) and `snapshot = acc`; burns exactly `units`. |
 
 Every action fixes the exact number of `meridian` script inputs and the exact
@@ -114,11 +120,14 @@ Every action fixes the exact number of `meridian` script inputs and the exact
 | Claim someone else's position | Owner signature required. |
 | Divert the reserve, or pull another note's reserve into this vault | Withdraw handler requires a vault `PullReserve`; exactly one vesting input, at this note's tagged address; vault must gain exactly what left it. |
 | Over-repay / under-pay the fee | `paid + net ≤ cap`; treasury delta checked against Settings. |
+| Non-KYC'd buyer / forged allow-list | Buy requires the owner on the allow-list read from the Settings UTxO whose NFT the protocol Settings names. |
+| Issuer never closes the raise (funds stuck) | `funding_deadline`: buys and close only before it, refunds only after it. |
 | Junk tokens to bloat the vault | Vault output may only hold ADA, the NFT and the note's stablecoin. |
 | Issuer stops paying | Reserve keeps streaming to investors until maturity. (On-chain default detection is out of scope for stage 1.) |
 
 ## 8. Out of scope / future
 
-- Stage 2: CIP-113 programmable units with allow-list transfers (secondary market between whitelisted wallets).
+- Stage 2: CIP-113 programmable units, re-using the same allow-list for transfers (secondary market between whitelisted wallets).
+- Allow-list scale: one Settings UTxO holds the whole list (~50 investors with 10 ADA of min-UTxO, since a proposal carries the current and next lists). Beyond that, a Merkle-Patricia-Forestry root or an on-chain linked list (Anastasia Labs design patterns) with membership proofs.
 - On-chain default detection (minimum revenue per 30 days) and maturity enforcement.
 - Meridian Pay (customer payment split in one transaction) — already possible because deposits are permissionless.

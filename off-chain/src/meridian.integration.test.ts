@@ -5,12 +5,14 @@ import { MeshWallet, TxBuilder, YaciProvider } from "@meshsdk/core";
 import { slotStart } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
-import { type Ctx, deployProtocol, keyHashOf, mintStable, run, seedOf } from "./deploy.js";
+import { type Ctx, deployProtocol, keyHashOf, mintStable, run, seedOf, setAllowlist } from "./deploy.js";
 import {
   claimParts,
   closeFundingParts,
   createNoteParts,
   depositParts,
+  fetchCompany,
+  findAllowlist,
   findPositions,
   findReserve,
   findSettings,
@@ -20,6 +22,8 @@ import {
   type NoteTerms,
   pullReserveParts,
   buyParts,
+  refundParts,
+  type Deployment,
 } from "./meridian.js";
 import { resolveNetwork } from "./node.js";
 
@@ -88,6 +92,7 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
     const issuer = await newWallet();
     const alice = await newWallet();
     const bob = await newWallet();
+    const carol = await newWallet(); // not KYC'd at first
 
     // ---- deploy
     const usdcx = Buffer.from("USDCx").toString("hex");
@@ -95,6 +100,7 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
       { address: issuer.address, amount: 1_000_000n },
       { address: alice.address, amount: 1_000_000n },
       { address: bob.address, amount: 1_000_000n },
+      { address: carol.address, amount: 1_000_000n },
     ]);
     const stable = stablePolicy + usdcx;
     const dep = await deployProtocol(issuer.ctx, {
@@ -102,7 +108,15 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
       threshold: 1,
       issueFeeBps: 150n,
       payoutFeeBps: 50n,
+      investors: [alice.pkh, bob.pkh],
     });
+    const buy = async (who: typeof alice, noteId: string, units: bigint) => {
+      const v = await findVault(provider, dep, noteId);
+      await run(who.ctx, buyParts({
+        dep, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh,
+        settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep),
+      }));
+    };
 
     // ---- create the note: 1,000 per unit, up to 100 units, 1.10x cap, 10% reserve
     const now = Date.now();
@@ -116,20 +130,27 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
       reserveBps: 1_000n,
       maturity: now + 120_000,
       recovery: now + 240_000,
+      fundingDeadline: now + 100_000,
     };
     const { parts: createParts, noteId } = createNoteParts({
       dep,
       seed: await seedOf(issuer.ctx),
       terms,
       validFrom: slotStart(builder, now - 30_000),
+      company: {
+        name: "Acme Route Optimizer",
+        sector: "B2B SaaS · Logistics",
+        revenue: "$3.0M ARR",
+        description: "Route planning for mid-size fleets in LatAm. 140 customers, 4% monthly churn, paying in USD. A long description that needs more than sixty-four bytes of metadata.",
+      },
     });
     await run(issuer.ctx, createParts);
+    const company = await fetchCompany(provider as never, dep, noteId);
+    if (company) expect(company.description).toContain("sixty-four bytes");
+    else console.warn("fetchCompany: the devnet indexer does not serve asset/metadata endpoints");
 
     // ---- two investors buy 4 and 6 units
-    for (const [who, units] of [[alice, 4n], [bob, 6n]] as const) {
-      const v = await findVault(provider, dep, noteId);
-      await run(who.ctx, buyParts({ dep, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh }));
-    }
+    for (const [who, units] of [[alice, 4n], [bob, 6n]] as const) await buy(who, noteId, units);
     let vault = await findVault(provider, dep, noteId);
     expect(vault.datum.sold).toBe(10n);
     expect(await stableOf(provider, vault.utxo.output.address, stable)).toBeGreaterThanOrEqual(10_000n);
@@ -198,5 +219,64 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
     });
     expect(payout).toBe((pulled * 4n) / 10n);
     await run(alice.ctx, parts);
-  }, 600_000);
+
+    await compliance(dep, { provider, builder, issuer, carol, stablePolicy, usdcx, buy });
+  }, 900_000);
 });
+
+/**
+ * Compliance and liveness: a non-allow-listed investor cannot buy; once the
+ * allow-list (a ContractsLibrary Settings UTxO) is updated they can; and a raise
+ * never closed by its deadline is refunded in full.
+ */
+async function compliance(
+  dep: Deployment,
+  x: {
+    provider: YaciProvider;
+    builder: TxBuilder;
+    issuer: { ctx: Ctx; pkh: string };
+    carol: { ctx: Ctx; pkh: string; address: string };
+    stablePolicy: string;
+    usdcx: string;
+    buy: (who: never, noteId: string, units: bigint) => Promise<void>;
+  },
+) {
+  const { provider, builder, issuer, carol } = x;
+  const now = Date.now();
+  const { parts, noteId } = createNoteParts({
+    dep,
+    seed: await seedOf(issuer.ctx),
+    validFrom: slotStart(builder, now - 30_000),
+    terms: {
+      issuer: issuer.pkh, stablePolicy: x.stablePolicy, stableName: x.usdcx, unitPrice: 1_000n, maxUnits: 100n,
+      capBps: 11_000n, reserveBps: 0n, fundingDeadline: now + 90_000, maturity: now + 120_000, recovery: now + 240_000,
+    },
+  });
+  await run(issuer.ctx, parts);
+
+  // Carol is not on the allow-list: the validator rejects her purchase.
+  await expect(x.buy(carol as never, noteId, 3n)).rejects.toThrow();
+
+  // KYC passed: the allow-list authority adds her (Settings propose → apply).
+  const before = (await findAllowlist(provider, dep));
+  expect(before).toBeDefined();
+  await setAllowlist(issuer.ctx, dep, [...(await import("./meridian.js")).decodeAllowlist(before), carol.pkh]);
+  await x.buy(carol as never, noteId, 3n);
+
+  // The issuer never closes: after the deadline Carol gets her 3,000 back.
+  const unit = x.stablePolicy + x.usdcx;
+  const balance = async () =>
+    (await provider.fetchAddressUTxOs(carol.address)).flatMap((u) => u.output.amount)
+      .filter((a) => a.unit === unit).reduce((s, a) => s + BigInt(a.quantity), 0n);
+  const beforeRefund = await balance();
+  const deadline = now + 90_000;
+  while (Date.now() < deadline + 5_000) await new Promise((r) => setTimeout(r, 2_000));
+  const v = await findVault(provider, dep, noteId);
+  const [pos] = await findPositions(provider, dep, noteId, carol.pkh);
+  await run(carol.ctx, refundParts({
+    dep, vaultUtxo: v.utxo, vault: v.datum, positionUtxo: pos.utxo, position: pos.datum,
+    ownerAddress: carol.address, validFrom: slotStart(builder, deadline + 1_000),
+  }));
+  expect(await balance()).toBe(beforeRefund + 3_000n);
+  expect((await findVault(provider, dep, noteId)).datum.sold).toBe(0n);
+}

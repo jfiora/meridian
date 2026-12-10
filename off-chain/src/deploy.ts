@@ -15,7 +15,11 @@ import {
   type UTxO,
 } from "@meshsdk/core";
 import {
+  applyParts,
   launchParts,
+  proposalTiming,
+  proposeParts,
+  slotStart,
   registerWithdrawalScript,
   SETTINGS_TOKEN_NAME,
   settingsScript,
@@ -28,7 +32,10 @@ import {
 } from "@contracts-library/meshjs";
 
 import {
+  allowlistToData,
+  decodeAllowlist,
   type Deployment,
+  findAllowlist,
   meridianScript,
   type ProtocolSettings,
   protocolSettingsToData,
@@ -56,14 +63,16 @@ export async function keyHashOf(ctx: Pick<Ctx, "wallet">): Promise<string> {
   return deserializeAddress(await ctx.wallet.getChangeAddress()).pubKeyHash;
 }
 
-/** A pure-ADA wallet UTxO to use as a one-shot seed. */
+/** A wallet UTxO to use as a one-shot seed. */
 export async function seedOf(ctx: Ctx): Promise<UTxO> {
   const utxos = await ctx.provider.fetchAddressUTxOs(await ctx.wallet.getChangeAddress());
-  const pure = utxos
-    .filter((u) => u.output.amount.length === 1)
-    .sort((a, b) => Number(BigInt(b.output.amount[0].quantity) - BigInt(a.output.amount[0].quantity)));
-  if (!pure[0]) throw new Error("No pure-ADA UTxO to use as a seed.");
-  return pure[0];
+  // Any UTxO works as a one-shot seed (its tokens go back as change); prefer
+  // a pure-ADA one, then the one with the most lovelace.
+  const lovelace = (u: UTxO) => BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+  const sorted = [...utxos].sort((a, b) =>
+    (a.output.amount.length === 1 ? 0 : 1) - (b.output.amount.length === 1 ? 0 : 1) || Number(lovelace(b) - lovelace(a)));
+  if (!sorted[0]) throw new Error("The wallet has no UTxOs.");
+  return sorted[0];
 }
 
 /**
@@ -87,7 +96,14 @@ export async function mintStable(
 
 export async function deployProtocol(
   ctx: Ctx,
-  opts: { members: string[]; threshold: number; issueFeeBps: bigint; payoutFeeBps: bigint },
+  opts: {
+    members: string[];
+    threshold: number;
+    issueFeeBps: bigint;
+    payoutFeeBps: bigint;
+    /** Payment key hashes of the KYC'd investors allowed to buy. */
+    investors: string[];
+  },
 ): Promise<Deployment> {
   const admin = { kind: "key" as const, hash: await keyHashOf(ctx) };
 
@@ -132,12 +148,33 @@ export async function deployProtocol(
     networkId: ctx.networkId,
   }));
 
-  // 3. The protocol's own Settings: fees and treasury.
+  // 3. The investor allow-list: its own Settings instance.
+  const seedA = await seedOf(ctx);
+  const allowlist = settingsScript({
+    seedUtxo: seedA.input,
+    proposeAuth: admin,
+    applyAuth: admin,
+    applyDelay: 0,
+    settingsTokenName: SETTINGS_TOKEN_NAME,
+  });
+  await run(ctx, launchParts({
+    script: allowlist,
+    seedUtxo: seedA,
+    datum: { current: allowlistToData(opts.investors), next: null, nextApply: null },
+    applyAuth: admin,
+    networkId: ctx.networkId,
+    // A proposal holds both the current and the next list: room for ~50 investors.
+    minUtxoLovelace: 10_000_000n,
+  }));
+
+  // 4. The protocol's own Settings: fees, treasury and allow-list.
   const settings: ProtocolSettings = {
     treasuryPolicy: resolveScriptHash(treasury.code, treasury.version),
     treasuryName: walletTokenName,
     issueFeeBps: opts.issueFeeBps,
     payoutFeeBps: opts.payoutFeeBps,
+    allowlistPolicy: resolveScriptHash(allowlist.code, allowlist.version),
+    allowlistName: SETTINGS_TOKEN_NAME,
   };
   const seed3 = await seedOf(ctx);
   const protocolSettings = settingsScript({
@@ -166,9 +203,44 @@ export async function deployProtocol(
       datum: walletDatum,
       address: smartWalletScriptAddress(treasury, ctx.networkId),
     },
+    allowlist: { script: allowlist, address: settingsScriptAddress(allowlist, ctx.networkId) },
   };
 
-  // 4. Register the meridian stake credential once (withdraw-0 needs it).
+  // 5. Register the meridian stake credential once (withdraw-0 needs it).
   await run(ctx, [registerWithdrawalScript(meridianScript(dep))]);
   return dep;
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Replace the investor allow-list, through the ContractsLibrary Settings
+ * propose → apply flow (apply delay 0: two transactions). `ctx.wallet` must be
+ * the allow-list's propose/apply authority.
+ */
+export async function setAllowlist(ctx: Ctx, dep: Deployment, investors: string[]): Promise<void> {
+  const admin = { kind: "key" as const, hash: await keyHashOf(ctx) };
+  const before = await findAllowlist(ctx.provider, dep);
+  const current = allowlistToData(decodeAllowlist(before));
+  const next = allowlistToData(investors);
+  const validFrom = slotStart(ctx.builder, Date.now() - 10_000);
+  await run(ctx, proposeParts({
+    script: dep.allowlist.script,
+    settingsUtxo: before,
+    datum: { current, next: null, nextApply: null },
+    newValue: next,
+    validFrom,
+    proposeAuth: admin,
+    applyDelay: 0,
+  }));
+  const { nextApply } = proposalTiming({ validFrom, applyDelay: 0 });
+  while (Date.now() < nextApply + 3_000) await pause(2_000);
+  const proposed = await findAllowlist(ctx.provider, dep);
+  await run(ctx, applyParts({
+    script: dep.allowlist.script,
+    settingsUtxo: proposed,
+    datum: { current, next, nextApply },
+    validFrom: ctx.builder.timeAt(ctx.builder.slotAt(nextApply, "up")),
+    applyAuth: admin,
+  }));
 }

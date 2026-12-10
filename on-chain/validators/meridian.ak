@@ -21,12 +21,14 @@ use cardano/transaction.{
 use contracts_library/settings/types as settings_types
 use contracts_library/vesting/types.{VestedAsset, VestingDatum} as vesting_types
 use meridian/checks.{
-  continuing, now, own_mint, pays_owner, position_value_ok, read_settings,
-  script_inputs, signed, stable_of, treasury_receives, vault_value_ok,
+  allowlisted, continuing, now, own_mint, pays_owner, position_value_ok,
+  read_settings, script_inputs, signed, stable_of, treasury_receives,
+  valid_before, vault_value_ok,
 }
 use meridian/types.{
   Active, Buy, Claim, CloseFunding, ClosePosition, CreateNote, Deposit, Funding,
-  MeridianDatum, MintAction, NoteTerms, Position, PullReserve, SpendAction, Stage,
+  MeridianDatum, MintAction, NoteTerms, Position, PullReserve, Refund,
+  SpendAction, Stage,
   Units, Vault, bps, cap_of, max_start_skew, nft_name, reserve_address, scale,
   unit_name,
 }
@@ -151,6 +153,8 @@ fn terms_valid(terms: NoteTerms, t: Int) -> Bool {
     terms.cap_bps >= bps,
     terms.reserve_bps >= 0,
     terms.reserve_bps < bps,
+    terms.funding_deadline > t,
+    terms.funding_deadline <= terms.maturity,
     terms.maturity > t,
     terms.recovery > terms.maturity,
   }
@@ -180,8 +184,12 @@ fn validate_vault(
       expect InlineDatum(praw) = pout.datum
       expect Position { note_id: pid, owner, units: punits, snapshot }: MeridianDatum =
         praw
+      let settings = read_settings(tx, settings_policy, settings_name)
       and {
         script_inputs(tx, own) == 1,
+        // Compliance: only allow-listed (KYC'd) investors can buy.
+        allowlisted(tx, settings, owner),
+        valid_before(tx, terms.funding_deadline),
         units > 0,
         sold + units <= terms.max_units,
         vdatum == Vault { note_id, terms, sold: sold + units, stage: Funding },
@@ -214,6 +222,7 @@ fn validate_vault(
       and {
         script_inputs(tx, own) == 1,
         signed(tx, terms.issuer),
+        valid_before(tx, terms.funding_deadline),
         sold > 0,
         in_stable == raised,
         vdatum == Vault {
@@ -343,6 +352,38 @@ fn validate_vault(
       }
     }
 
+    // A note never closed by its deadline: each investor takes back what
+    // they paid, burning their units (spec §5, Refund).
+    Refund { vault_out, position_out } -> {
+      expect Funding = stage
+      expect Some(pin) =
+        list.find(
+          tx.inputs,
+          fn(i) {
+            i.output_reference != own_input.output_reference && i.output.address.payment_credential == Script(
+              own,
+            )
+          },
+        )
+      expect InlineDatum(praw) = pin.output.datum
+      expect Position { note_id: pid, owner, units, .. }: MeridianDatum = praw
+      let refund = units * terms.unit_price
+      let (vout, vdatum) = continuing(tx, vault_out, own_input)
+      and {
+        script_inputs(tx, own) == 2,
+        now(tx) >= terms.funding_deadline,
+        pid == note_id,
+        position_value_ok(pin.output.value, own, note_id, units),
+        vdatum == Vault { note_id, terms, sold: sold - units, stage: Funding },
+        vault_value_ok(vout.value, own, note_id, terms, in_stable - refund),
+        own_mint(tx, own) == [Pair(unit_name(note_id), -units)],
+        signed(tx, owner),
+        pays_owner(tx, owner, terms, refund),
+        // The position is consumed for good: no continuation.
+        position_out == -1,
+      }
+    }
+
     ClosePosition -> False
   }
 }
@@ -398,7 +439,7 @@ fn validate_position(
     fn(value) { quantity_of(value, own, nft_name(note_id)) == 1 }
   when redeemer is {
     // The vault's Claim branch checks the payout and the continuation.
-    Claim { .. } -> and {
+    Claim { .. } | Refund { .. } -> and {
         signed(tx, owner),
         list.any(tx.inputs, fn(i) { is_vault(i.output.value) }),
       }
@@ -464,7 +505,25 @@ fn t_terms() -> NoteTerms {
     reserve_bps: 1000,
     maturity: 1000000,
     recovery: 2000000,
+    funding_deadline: 600,
   }
+}
+
+const t_allow = #"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+
+/// The investor allow-list (a ContractsLibrary Settings UTxO), under `policy`.
+fn t_allowlist_input(policy: ByteArray, investors: List<ByteArray>) -> Input {
+  let current: Data = types.Allowlist { investors }
+  let datum: Data =
+    settings_types.SettingsDatum { current, next: None, next_apply: None }
+  t_in(
+    t_ref(51),
+    t_out(
+      address.from_script(policy),
+      t_ada(2000000) |> assets.merge(assets.from_asset(policy, t_settings_nm, 1)),
+      InlineDatum(datum),
+    ),
+  )
 }
 
 fn t_ref(i: Int) -> OutputReference {
@@ -539,6 +598,8 @@ fn t_settings_input() -> Input {
       treasury_name: t_treasury_nm,
       issue_fee_bps: 150,
       payout_fee_bps: 50,
+      allowlist_policy: t_allow,
+      allowlist_name: t_settings_nm,
     }
   let datum: Data =
     settings_types.SettingsDatum { current, next: None, next_apply: None }
@@ -579,11 +640,11 @@ fn t_tx(
     ..transaction.placeholder,
     id: t_txid,
     inputs,
-    reference_inputs: [t_settings_input()],
+    reference_inputs: [t_settings_input(), t_allowlist_input(t_allow, [t_alice])],
     outputs,
     mint,
     extra_signatories: signers,
-    validity_range: interval.after(t_now),
+    validity_range: interval.between(t_now, 500),
   }
 }
 
@@ -693,6 +754,40 @@ test buy_fails_over_max_units() {
   !t_spend(t_vault(0, Funding), Buy { units: 101, vault_out: 0, position_out: 1 }, t_ref(0), tx)
 }
 
+test buy_fails_when_not_allowlisted() {
+  // Bob passed no KYC: he is not on the allow-list.
+  let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
+  let tx =
+    Transaction {
+      ..tx,
+      reference_inputs: [t_settings_input(), t_allowlist_input(t_allow, [t_bob])],
+    }
+  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+}
+
+test buy_fails_with_a_forged_allowlist() fail {
+  // Same datum, but the "allow-list" NFT is not the one named in Settings.
+  let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
+  let tx =
+    Transaction {
+      ..tx,
+      reference_inputs: [t_settings_input(), t_allowlist_input(t_bob, [t_alice])],
+    }
+  t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+}
+
+test buy_fails_after_the_funding_deadline() {
+  let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
+  let tx = Transaction { ..tx, validity_range: interval.between(t_now, 601) }
+  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+}
+
+test buy_fails_without_upper_validity_bound() {
+  let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
+  let tx = Transaction { ..tx, validity_range: interval.after(t_now) }
+  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+}
+
 test mint_units_fails_without_script_input() {
   let tx =
     t_tx([], [], assets.from_asset(t_own, unit_name(t_nid), 10), [t_alice])
@@ -743,6 +838,11 @@ test close_funding_ok() {
 
 test close_funding_fails_reserve_to_other_beneficiary() {
   !t_spend(t_vault(10, Funding), CloseFunding { vault_out: 0, reserve_out: 1 }, t_ref(0), t_close_tx(VerificationKey(t_issuer), 75))
+}
+
+test close_funding_fails_after_the_deadline() {
+  let tx = Transaction { ..t_close_tx(Script(t_own), 75), validity_range: interval.between(t_now, 700) }
+  !t_spend(t_vault(10, Funding), CloseFunding { vault_out: 0, reserve_out: 1 }, t_ref(0), tx)
 }
 
 test close_funding_fails_without_fee() {
@@ -942,6 +1042,56 @@ test withdraw_authorizes_only_with_pull_reserve() {
     meridian.withdraw(t_settings_pol, t_settings_nm, t_vest, Void, Script(t_own), Transaction { ..tx, redeemers: [Pair(Spend(t_ref(0)), pull)] }),
     !meridian.withdraw(t_settings_pol, t_settings_nm, t_vest, Void, Script(t_own), Transaction { ..tx, redeemers: [Pair(Spend(t_ref(0)), deposit)] }),
   }
+}
+
+// --------------------------------------------------------------------- Refund
+
+fn t_refund_tx(lower: Int, paid_back: Int, burned: Int) -> Transaction {
+  Transaction {
+    ..t_tx(
+      [
+        t_in(t_ref(0), t_vault_out(10, Funding, 10000)),
+        t_in(t_ref(1), t_position(t_alice, 4, 0)),
+      ],
+      [
+        t_vault_out(6, Funding, 10000 - paid_back),
+        t_out(t_key(t_alice), t_ada(2000000) |> assets.merge(t_stable_v(paid_back)), transaction.NoDatum),
+      ],
+      assets.from_asset(t_own, unit_name(t_nid), -burned),
+      [t_alice],
+    ),
+    validity_range: interval.after(lower),
+  }
+}
+
+fn t_refund(tx: Transaction) -> Bool {
+  let r = Refund { vault_out: 0, position_out: -1 }
+  and {
+    t_spend(t_vault(10, Funding), r, t_ref(0), tx),
+    t_spend(Position { note_id: t_nid, owner: t_alice, units: 4, snapshot: 0 }, r, t_ref(1), tx),
+  }
+}
+
+test refund_ok_after_the_deadline() {
+  // Never closed: alice takes back 4 × 1000 and burns her 4 units.
+  t_refund(t_refund_tx(600, 4000, 4))
+}
+
+test refund_fails_before_the_deadline() {
+  !t_refund(t_refund_tx(599, 4000, 4))
+}
+
+test refund_fails_taking_more_than_paid() {
+  !t_refund(t_refund_tx(600, 4001, 4))
+}
+
+test refund_fails_without_burning_the_units() {
+  !t_refund(t_refund_tx(600, 4000, 0))
+}
+
+test refund_fails_once_funding_closed() fail {
+  let tx = t_refund_tx(600, 4000, 4)
+  t_spend(t_vault(10, t_active(0, 0)), Refund { vault_out: 0, position_out: -1 }, t_ref(0), tx)
 }
 
 // -------------------------------------------------------------- ClosePosition

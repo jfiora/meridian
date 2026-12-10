@@ -8,7 +8,18 @@ use cardano/address.{Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, lovelace_of, quantity_of}
 use cardano/transaction.{InlineDatum, Input, Output, Transaction}
 use contracts_library/settings/types.{SettingsDatum} as settings_types
-use meridian/types.{MeridianDatum, NoteTerms, ProtocolSettings, nft_name, unit_name}
+use meridian/types.{
+  Allowlist, MeridianDatum, NoteTerms, ProtocolSettings, nft_name, unit_name,
+}
+
+/// The tx is only valid before `deadline` (its validity upper bound is at or
+/// before it), so whatever it does happened before the deadline.
+pub fn valid_before(tx: Transaction, deadline: Int) -> Bool {
+  when tx.validity_range.upper_bound.bound_type is {
+    Finite(t) -> t <= deadline
+    _ -> False
+  }
+}
 
 /// The finite lower bound of the validity range: the on-chain "now".
 pub fn now(tx: Transaction) -> Int {
@@ -122,6 +133,26 @@ pub fn read_settings(
   expect settings: SettingsDatum = raw
   expect current: ProtocolSettings = settings.current
   current
+}
+
+/// The owner is on the investor allow-list (a ContractsLibrary Settings UTxO
+/// named in the protocol settings, provided as a reference input).
+pub fn allowlisted(
+  tx: Transaction,
+  settings: ProtocolSettings,
+  investor: VerificationKeyHash,
+) -> Bool {
+  expect Some(input) =
+    list.find(
+      tx.reference_inputs,
+      fn(i) {
+        quantity_of(i.output.value, settings.allowlist_policy, settings.allowlist_name) == 1
+      },
+    )
+  expect InlineDatum(raw) = input.output.datum
+  expect wrapper: SettingsDatum = raw
+  expect allowlist: Allowlist = wrapper.current
+  list.has(allowlist.investors, investor)
 }
 
 /// The treasury Smart wallet (identified by its NFT) gains at least `fee` of

@@ -21,6 +21,7 @@ import {
   createNoteParts,
   type Deployment,
   depositParts,
+  findAllowlist,
   findPositions,
   findReserve,
   findSettings,
@@ -132,6 +133,7 @@ async function setup() {
     threshold: 1,
     issueFeeBps: 150n,
     payoutFeeBps: 50n,
+    investors: [alice.pkh, bob.pkh], // KYC'd investors
   });
   writeFileSync(file, json({ dep, stablePolicy }));
   console.log(`✓ Deployed. Saved to off-chain/${file}`);
@@ -155,6 +157,7 @@ async function runStory(resumeId?: string) {
     reserveBps: 500n, // 5% held back as a reserve
     maturity: now + 15 * 60_000,
     recovery: now + 30 * 60_000,
+    fundingDeadline: now + 10 * 60_000,
   };
   let noteId: string;
   if (resumeId) {
@@ -166,7 +169,19 @@ async function runStory(resumeId?: string) {
     noteId = unit.slice(58);
     console.log(`• Resuming note ${noteId.slice(0, 12)}…`);
   } else {
-    const created = createNoteParts({ dep, seed: await seedOf(issuer.ctx), terms, validFrom: slotStart(builder, now - 60_000) });
+    const created = createNoteParts({
+      dep,
+      seed: await seedOf(issuer.ctx),
+      terms,
+      validFrom: slotStart(builder, now - 60_000),
+      company: {
+        name: "Acme Route Optimizer",
+        sector: "B2B SaaS · Logistics",
+        revenue: "$3.0M ARR ($250k MRR)",
+        description: "Route planning for mid-size delivery fleets in LatAm. 140 customers billed in USD. Raising $250k for sales expansion in Mexico without giving up equity.",
+        website: "https://example.com/acme",
+      },
+    });
     noteId = created.noteId;
     await step(`Issuer creates note ${noteId.slice(0, 12)}…`, issuer.ctx, created.parts);
   }
@@ -177,7 +192,10 @@ async function runStory(resumeId?: string) {
       if ((await findPositions(provider, dep, noteId, who.pkh)).length > 0) continue;
       await step(`${name} buys ${units} units (${fmt(units * unitPrice)})`, who.ctx, async () => {
         const v = await findVault(provider, dep, noteId);
-        return buyParts({ dep, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh });
+        return buyParts({
+          dep, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh,
+          settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep),
+        });
       });
     }
     await step("Issuer closes the raise: $250k in, 5% reserve → Vesting, 0.75% fee → treasury", issuer.ctx, async () => {

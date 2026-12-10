@@ -9,6 +9,7 @@ import {
   applyParamsToScript,
   deserializeDatum,
   guard,
+  metadata,
   mConStr,
   mConStr0,
   mConStr1,
@@ -65,6 +66,7 @@ export type NoteTerms = {
   reserveBps: bigint;
   maturity: number; // POSIX ms
   recovery: number; // POSIX ms
+  fundingDeadline: number; // POSIX ms: buy/close before, refund after
 };
 
 export type Stage =
@@ -79,7 +81,19 @@ export type ProtocolSettings = {
   treasuryName: string; // hex
   issueFeeBps: bigint;
   payoutFeeBps: bigint;
+  allowlistPolicy: string;
+  allowlistName: string; // hex
 };
+
+/** Off-chain company profile, published as metadata of the CreateNote tx. */
+export type Company = {
+  name: string;
+  sector: string;
+  revenue: string; // e.g. "$2.1M ARR"
+  description: string;
+  website?: string;
+};
+export const COMPANY_METADATA_LABEL = 2026;
 
 /** Where the protocol lives: its Settings NFT and its treasury Smart wallet. */
 export type Deployment = {
@@ -90,6 +104,8 @@ export type Deployment = {
   /** Cached copy of the Settings `current` value. */
   settings: ProtocolSettings;
   treasury: { script: PlutusScript; datum: WalletDatum; address: string };
+  /** The investor allow-list: a ContractsLibrary Settings instance. */
+  allowlist: { script: PlutusScript; address: string };
 };
 
 // ------------------------------------------------------------------ encoders
@@ -109,6 +125,7 @@ export function termsToData(t: NoteTerms): Data {
     t.reserveBps,
     t.maturity,
     t.recovery,
+    t.fundingDeadline,
   ]);
 }
 
@@ -127,7 +144,19 @@ export function positionToData(p: PositionDatum): Data {
 }
 
 export function protocolSettingsToData(s: ProtocolSettings): Data {
-  return mConStr0([s.treasuryPolicy, s.treasuryName, s.issueFeeBps, s.payoutFeeBps]);
+  return mConStr0([
+    s.treasuryPolicy,
+    s.treasuryName,
+    s.issueFeeBps,
+    s.payoutFeeBps,
+    s.allowlistPolicy,
+    s.allowlistName,
+  ]);
+}
+
+/** The `current` value of the allow-list Settings UTxO. */
+export function allowlistToData(investors: string[]): Data {
+  return mConStr0([investors]);
 }
 
 const R = {
@@ -138,6 +167,7 @@ const R = {
   pullReserve: (vaultOut: number) => mConStr(3, [vaultOut]),
   claim: (vaultOut: number, positionOut: number) => mConStr(4, [vaultOut, positionOut]),
   closePosition: () => mConStr(5, []),
+  refund: (vaultOut: number) => mConStr(6, [vaultOut, -1]),
   createNote: (seed: OutRef, vaultOut: number) => mConStr0([outRefToData(seed), vaultOut]),
   units: () => mConStr1([]),
 };
@@ -161,6 +191,7 @@ function decodeTerms(d: PD): NoteTerms {
     reserveBps: int(f[6]),
     maturity: Number(int(f[7])),
     recovery: Number(int(f[8])),
+    fundingDeadline: Number(int(f[9])),
   };
 }
 
@@ -185,6 +216,12 @@ export function decodeMeridianDatum(
     kind: "position",
     datum: { noteId: bytes(f[0]), owner: bytes(f[1]), units: int(f[2]), snapshot: int(f[3]) },
   };
+}
+
+/** The investors of an allow-list Settings UTxO (its `current` value). */
+export function decodeAllowlist(utxo: UTxO): string[] {
+  const d = deserializeDatum<PD>(utxo.output.plutusData!);
+  return (d.fields![0].fields![0].list ?? []).map(bytes);
 }
 
 /** The `start_time` of a ContractsLibrary vesting UTxO's datum. */
@@ -312,11 +349,27 @@ function treasuryParts(dep: Deployment, treasuryUtxo: UTxO, terms: NoteTerms, fe
 
 // ------------------------------------------------------------------ actions
 
+/** Metadata strings are at most 64 bytes: split long text into a list. */
+function chunk64(text: string): string | string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const ch of text) {
+    if (new TextEncoder().encode(cur + ch).length > 64) {
+      out.push(cur);
+      cur = "";
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out.length === 1 ? out[0] : out;
+}
+
 export function createNoteParts(p: {
   dep: Deployment;
   seed: UTxO;
   terms: NoteTerms;
   validFrom: number;
+  company?: Company;
 }): { parts: PartEntry[]; noteId: string } {
   const script = meridianScript(p.dep);
   const policy = scriptHashOf(script);
@@ -339,7 +392,20 @@ export function createNoteParts(p: {
       }),
       guard.pubKey({ keyHash: p.terms.issuer }),
       validity({ from: p.validFrom }),
-    ],
+      p.company &&
+        metadata({
+          metadataLabel: COMPANY_METADATA_LABEL,
+          value: {
+            v: 1,
+            note: noteId,
+            name: chunk64(p.company.name),
+            sector: chunk64(p.company.sector),
+            revenue: chunk64(p.company.revenue),
+            description: chunk64(p.company.description),
+            ...(p.company.website ? { website: chunk64(p.company.website) } : {}),
+          },
+        }),
+    ].filter(Boolean) as PartEntry[],
   };
 }
 
@@ -349,6 +415,10 @@ export function buyParts(p: {
   vault: VaultDatum;
   units: bigint;
   owner: string;
+  settingsUtxo: UTxO;
+  allowlistUtxo: UTxO;
+  /** POSIX ms the tx expires at; at most the funding deadline. Default: now + 10 min, capped. */
+  validUntil?: number;
 }): PartEntry[] {
   const { vault, units } = p;
   const script = meridianScript(p.dep);
@@ -376,7 +446,18 @@ export function buyParts(p: {
       datum: { type: "inline", data: positionToData(position) },
     }),
     guard.pubKey({ keyHash: p.owner }),
+    referenceInput({ utxo: p.settingsUtxo }),
+    referenceInput({ utxo: p.allowlistUtxo }),
+    validity({ until: untilBefore(vault.terms, p.validUntil) }),
   ];
+}
+
+/** A validity upper bound safely before the funding deadline. */
+function untilBefore(terms: NoteTerms, wanted?: number): number {
+  const latest = terms.fundingDeadline - 2_000; // slack for slot rounding
+  const until = Math.min(wanted ?? Date.now() + 10 * 60_000, latest);
+  if (until <= Date.now()) throw new Error("The funding deadline has passed.");
+  return until;
 }
 
 export function closeFundingParts(p: {
@@ -432,8 +513,41 @@ export function closeFundingParts(p: {
     referenceInput({ utxo: p.settingsUtxo }),
     treasuryParts(p.dep, p.treasuryUtxo, vault.terms, fee),
     guard.pubKey({ keyHash: vault.terms.issuer }),
-    validity({ from: p.validFrom }),
+    validity({ from: p.validFrom, until: untilBefore(vault.terms) }),
   ].filter(Boolean) as PartEntry[];
+}
+
+/** A raise never closed by its deadline: the investor takes back what they paid. */
+export function refundParts(p: {
+  dep: Deployment;
+  vaultUtxo: UTxO;
+  vault: VaultDatum;
+  positionUtxo: UTxO;
+  position: PositionDatum;
+  ownerAddress: string;
+  /** Slot-aligned POSIX ms at or after the funding deadline. */
+  validFrom: number;
+}): PartEntry[] {
+  const { vault, position } = p;
+  if (vault.stage.kind !== "funding") throw new Error("Only a note still in funding can be refunded.");
+  const script = meridianScript(p.dep);
+  const refund = position.units * vault.terms.unitPrice;
+  const inStable = valueOf(p.vaultUtxo)[stableUnit(vault.terms)] ?? 0n;
+  const redeemer = { data: (tx: { output: (l: string) => number }) => R.refund(tx.output("vault")) };
+  return [
+    spend.plutus({ utxo: p.vaultUtxo, script, redeemer }),
+    spend.plutus({ utxo: p.positionUtxo, script, redeemer }),
+    mint.plutus({ script, redeemer: { data: R.units() }, assets: { [unitName(vault.noteId)]: -position.units } }),
+    output({
+      label: "vault",
+      address: p.vaultUtxo.output.address,
+      value: withStable(valueOf(p.vaultUtxo), vault.terms, inStable - refund),
+      datum: { type: "inline", data: vaultToData({ ...vault, sold: vault.sold - position.units }) },
+    }),
+    output({ address: p.ownerAddress, value: { [stableUnit(vault.terms)]: refund } }),
+    guard.pubKey({ keyHash: position.owner }),
+    validity({ from: p.validFrom }),
+  ];
 }
 
 export function depositParts(p: {
@@ -682,4 +796,29 @@ export async function listVaults(fetcher: Fetcher, dep: Deployment): Promise<{ u
     .map((u) => ({ utxo: u, d: decodeMeridianDatum(u.output.plutusData!) }))
     .filter((x) => x.d.kind === "vault")
     .map((x) => ({ utxo: x.utxo, datum: x.d.datum as VaultDatum }));
+}
+
+export const findAllowlist = (fetcher: Fetcher, dep: Deployment) =>
+  findByUnit(fetcher, dep.allowlist.address, dep.settings.allowlistPolicy + dep.settings.allowlistName);
+
+/** Any Blockfrost-compatible provider (BlockfrostProvider, YaciProvider). */
+export type RawGetter = { get(path: string): Promise<any> };
+
+/**
+ * The company profile published with a note (metadata of its CreateNote tx),
+ * or null. Reads the NFT's first mint through the Blockfrost-style API.
+ */
+export async function fetchCompany(api: RawGetter, dep: Deployment, noteId: string): Promise<Company | null> {
+  try {
+    const unit = scriptHashOf(meridianScript(dep)) + nftName(noteId);
+    const asset = await api.get(`assets/${unit}`);
+    const entries = await api.get(`txs/${asset.initial_mint_tx_hash}/metadata`);
+    const entry = (entries as { label: string; json_metadata: any }[]).find((e) => e.label === String(COMPANY_METADATA_LABEL));
+    if (!entry) return null;
+    const j = entry.json_metadata;
+    const text = (v: unknown) => (Array.isArray(v) ? v.join("") : String(v ?? ""));
+    return { name: text(j.name), sector: text(j.sector), revenue: text(j.revenue), description: text(j.description), website: j.website ? text(j.website) : undefined };
+  } catch {
+    return null;
+  }
 }
