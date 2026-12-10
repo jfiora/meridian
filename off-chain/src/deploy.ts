@@ -31,6 +31,8 @@ import {
   type WalletDatum,
 } from "@contracts-library/meshjs";
 
+import { type Cip113Deployment } from "./cip113/deploy.js";
+import { registerUnitsParts, unitsModule } from "./cip113/units.js";
 import {
   allowlistToData,
   decodeAllowlist,
@@ -107,6 +109,8 @@ export async function deployProtocol(
     payoutFeeBps: bigint;
     /** Payment key hashes of the KYC'd investors allowed to buy. */
     investors: string[];
+    /** Stage 2: register note units as CIP-113 programmable tokens in this core. */
+    cip113?: Cip113Deployment;
   },
 ): Promise<Deployment> {
   const admin = { kind: "key" as const, hash: await keyHashOf(ctx) };
@@ -171,15 +175,9 @@ export async function deployProtocol(
     minUtxoLovelace: 10_000_000n,
   }));
 
-  // 4. The protocol's own Settings: fees, treasury and allow-list.
-  const settings: ProtocolSettings = {
-    treasuryPolicy: resolveScriptHash(treasury.code, treasury.version),
-    treasuryName: walletTokenName,
-    issueFeeBps: opts.issueFeeBps,
-    payoutFeeBps: opts.payoutFeeBps,
-    allowlistPolicy: resolveScriptHash(allowlist.code, allowlist.version),
-    allowlistName: SETTINGS_TOKEN_NAME,
-  };
+  // 4. The protocol's own Settings: fees, treasury, allow-list (+ CIP-113 units).
+  //    Its policy depends only on the seed, so the Meridian hash, the units
+  //    module and the units policy are known before the datum is written.
   const seed3 = await seedOf(ctx);
   const protocolSettings = settingsScript({
     seedUtxo: seed3.input,
@@ -188,12 +186,34 @@ export async function deployProtocol(
     applyDelay: 0,
     settingsTokenName: SETTINGS_TOKEN_NAME,
   });
+  const settingsPolicy = resolveScriptHash(protocolSettings.code, protocolSettings.version);
+  const meridian = meridianScript({ settingsPolicy, settingsName: SETTINGS_TOKEN_NAME });
+  const units = opts.cip113
+    ? unitsModule({
+        core: opts.cip113,
+        admin: admin.hash,
+        meridianHash: resolveScriptHash(meridian.code, meridian.version),
+        settingsPolicy,
+        settingsName: SETTINGS_TOKEN_NAME,
+      })
+    : undefined;
+  const settings: ProtocolSettings = {
+    treasuryPolicy: resolveScriptHash(treasury.code, treasury.version),
+    treasuryName: walletTokenName,
+    issueFeeBps: opts.issueFeeBps,
+    payoutFeeBps: opts.payoutFeeBps,
+    allowlistPolicy: resolveScriptHash(allowlist.code, allowlist.version),
+    allowlistName: SETTINGS_TOKEN_NAME,
+    unitsPolicy: units?.unitsPolicy ?? "",
+    plbHash: units?.plbHash ?? "",
+  };
   await run(ctx, launchParts({
     script: protocolSettings,
     seedUtxo: seed3,
     datum: { current: protocolSettingsToData(settings), next: null, nextApply: null },
     applyAuth: admin,
     networkId: ctx.networkId,
+    minUtxoLovelace: 3_000_000n,
   }));
 
   const dep: Deployment = {
@@ -212,6 +232,20 @@ export async function deployProtocol(
 
   // 5. Register the meridian stake credential once (withdraw-0 needs it).
   await run(ctx, [registerWithdrawalScript(meridianScript(dep))]);
+
+  // 6. Stage 2: register the units module (stake credentials + registry insert).
+  if (opts.cip113 && units) {
+    await run(ctx, [registerWithdrawalScript(units.issuance), registerWithdrawalScript(units.transfer)]);
+    const origin = opts.cip113.refs.originNode;
+    await run(ctx, registerUnitsParts({
+      core: opts.cip113,
+      units,
+      admin: admin.hash,
+      covering: origin,
+      coveringNext: "ff".repeat(30),
+    }));
+    dep.cip113 = { core: opts.cip113, units };
+  }
   return dep;
 }
 
