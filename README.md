@@ -83,7 +83,7 @@ balances. The same commands work against a local devnet started with
 ## Frontend
 
 ```bash
-cp frontend/.env.example frontend/.env   # optional: a Blockfrost project id; Koios is the keyless default
+cp frontend/.env.example frontend/.env.local   # set a Blockfrost project id, Demeter Blockfrost key or Koios token
 just -f frontend/Justfile dev            # http://localhost:5173 — connect Lace/Eternl on preprod
 ```
 

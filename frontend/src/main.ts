@@ -34,13 +34,20 @@ type PartEntry = ReturnType<typeof buyParts>;
 
 const { dep } = parseDeployment(deploymentJson);
 const env = import.meta.env;
-const provider = env.VITE_BLOCKFROST_PROJECT_ID
+const configured = env.VITE_BLOCKFROST_PROJECT_ID
   ? new BlockfrostProvider(env.VITE_BLOCKFROST_PROJECT_ID)
   : env.VITE_DEMETER_BLOCKFROST_KEY
     ? new BlockfrostProvider(`https://${env.VITE_DEMETER_BLOCKFROST_KEY}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`)
     : env.VITE_KOIOS_TOKEN
       ? new KoiosProvider("preprod", env.VITE_KOIOS_TOKEN)
-      : new KoiosProvider("https://preprod.koios.rest/api/v1");
+      : undefined;
+if (!configured) {
+  document.body.innerHTML =
+    "<h1>Meridian</h1><p>Set a chain provider key in <code>frontend/.env.local</code> " +
+    "(see <code>frontend/.env.example</code>): a Blockfrost project id, a Demeter Blockfrost key or a Koios token. Then restart the dev server.</p>";
+  throw new Error("No provider configured");
+}
+const provider = configured;
 const builder = new TxBuilder({ network: "preprod", provider });
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -92,9 +99,10 @@ $("mint").addEventListener("click", () =>
 $("create").addEventListener("click", () => {
   const num = (id: string) => Number(($(id) as HTMLInputElement).value);
   send("Create note", async () => {
-    const utxos = await provider.fetchAddressUTxOs(me.address);
-    const seed = utxos.find((u) => u.output.amount.length === 1);
-    if (!seed) throw new Error("Need a pure-ADA UTxO in the wallet to seed the note.");
+    // Any UTxO of the wallet works as the one-shot seed; prefer a pure-ADA one.
+    const utxos = await wallet!.getUtxos();
+    const seed = utxos.find((u) => u.output.amount.length === 1) ?? utxos[0];
+    if (!seed) throw new Error("The wallet has no UTxOs on preprod.");
     const now = Date.now();
     return createNoteParts({
       dep,
