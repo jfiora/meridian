@@ -83,6 +83,9 @@ export type ProtocolSettings = {
   payoutFeeBps: bigint;
   allowlistPolicy: string;
   allowlistName: string; // hex
+  /** Stage 2: CIP-113 units policy and Programmable Logic Base hash. */
+  unitsPolicy: string;
+  plbHash: string;
 };
 
 /** Off-chain company profile, published as metadata of the CreateNote tx. */
@@ -106,6 +109,8 @@ export type Deployment = {
   treasury: { script: PlutusScript; datum: WalletDatum; address: string };
   /** The investor allow-list: a ContractsLibrary Settings instance. */
   allowlist: { script: PlutusScript; address: string };
+  /** Stage 2: the CIP-113 core and Meridian's units module, when deployed. */
+  cip113?: { core: unknown; units: unknown };
 };
 
 // ------------------------------------------------------------------ encoders
@@ -151,6 +156,8 @@ export function protocolSettingsToData(s: ProtocolSettings): Data {
     s.payoutFeeBps,
     s.allowlistPolicy,
     s.allowlistName,
+    s.unitsPolicy,
+    s.plbHash,
   ]);
 }
 
@@ -159,7 +166,7 @@ export function allowlistToData(investors: string[]): Data {
   return mConStr0([investors]);
 }
 
-const R = {
+export const R = {
   buy: (units: bigint, vaultOut: number, positionOut: number) =>
     mConStr0([units, vaultOut, positionOut]),
   closeFunding: (vaultOut: number, reserveOut: number) => mConStr1([vaultOut, reserveOut]),
@@ -320,15 +327,15 @@ export function maxDeposit(vault: VaultDatum, settings: ProtocolSettings): bigin
 
 // ------------------------------------------------------------------ helpers
 
-type ValueRecord = Record<string, bigint>;
+export type ValueRecord = Record<string, bigint>;
 
-function valueOf(utxo: UTxO): ValueRecord {
+export function valueOf(utxo: UTxO): ValueRecord {
   const v: ValueRecord = {};
   for (const a of utxo.output.amount) v[a.unit] = (v[a.unit] ?? 0n) + BigInt(a.quantity);
   return v;
 }
 
-function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueRecord {
+export function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueRecord {
   const unit = terms.stablePolicy + terms.stableName;
   const out = { ...v };
   if (amount > 0n) out[unit] = amount;
@@ -336,10 +343,10 @@ function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueReco
   return out;
 }
 
-const stableUnit = (t: NoteTerms) => t.stablePolicy + t.stableName;
+export const stableUnit = (t: NoteTerms) => t.stablePolicy + t.stableName;
 const outRef = (u: UTxO): OutRef => ({ txHash: u.input.txHash, outputIndex: u.input.outputIndex });
 
-function treasuryParts(dep: Deployment, treasuryUtxo: UTxO, terms: NoteTerms, fee: bigint): PartEntry[] {
+export function treasuryParts(dep: Deployment, treasuryUtxo: UTxO, terms: NoteTerms, fee: bigint): PartEntry[] {
   if (fee <= 0n) return [];
   return walletDepositParts({
     script: dep.treasury.script,
@@ -455,7 +462,7 @@ export function buyParts(p: {
 }
 
 /** A validity upper bound safely before the funding deadline. */
-function untilBefore(terms: NoteTerms, wanted?: number): number {
+export function untilBefore(terms: NoteTerms, wanted?: number): number {
   const latest = terms.fundingDeadline - 2_000; // slack for slot rounding
   const until = Math.min(wanted ?? Date.now() + 10 * 60_000, latest);
   if (until <= Date.now()) throw new Error("The funding deadline has passed.");
