@@ -1,0 +1,74 @@
+/*
+ * Meridian design tokens, from the Brand Manual v2.0 (December 2026).
+ * Quantum (dark) is the default theme; add data-theme="paper" for light.
+ * Font: Inter (SIL OFL) — https://rsms.me/inter. Fallback: Helvetica Neue, Arial.
+ */
+:root {
+  /* Core palette */
+  --mer-quantum: #141318;      /* home ground, ~60% of a dark layout */
+  --mer-dark-alloy: #25232c;   /* cards and surfaces */
+  --mer-violet-steel: #6f687e; /* globe, orbits, hairlines. Lines only, never text on Quantum */
+  --mer-silver-lilac: #b7b1cb; /* accent: peak, buttons, key figures. Never text on white */
+  --mer-quartz: #eeeaf4;       /* text on dark, light panels */
+
+  /* Support palette (proposal) */
+  --mer-haze: #9d97af;         /* secondary text on dark */
+  --mer-dusk: #5e5870;         /* secondary text on light */
+  --mer-deep-violet: #4e4766;  /* accent on white */
+  --mer-horizon-gold: #e3a04a; /* investor highlights */
+  --mer-ember: #e07a68;        /* risk only */
+
+  /* Semantic tokens: Quantum theme */
+  --mer-bg: var(--mer-quantum);
+  --mer-surface: var(--mer-dark-alloy);
+  --mer-line: #34313d;
+  --mer-text: var(--mer-quartz);
+  --mer-text-muted: var(--mer-haze);
+  --mer-accent: var(--mer-silver-lilac);
+  --mer-accent-ink: var(--mer-quantum);
+  --mer-globe: var(--mer-violet-steel);
+  --mer-highlight: var(--mer-horizon-gold);
+  --mer-risk: var(--mer-ember);
+
+  /* Charts, in order 1 → 4 (validated for colour-blind readers) */
+  --mer-chart-1: #9d8ad5;
+  --mer-chart-2: #d18e35;
+  --mer-chart-3: #04a19b;
+  --mer-chart-4: #c65b48;
+
+  /* Type */
+  --mer-font: "Inter", "Helvetica Neue", Arial, sans-serif;
+  --mer-display-xl: 600 64px/68px var(--mer-font);
+  --mer-display-l: 600 44px/48px var(--mer-font);
+  --mer-h1: 600 32px/38px var(--mer-font);
+  --mer-h2: 600 24px/30px var(--mer-font);
+  --mer-body-l: 400 17px/26px var(--mer-font);
+  --mer-body: 400 15px/22px var(--mer-font);
+  --mer-caption: 500 12px/16px var(--mer-font);
+  --mer-eyebrow: 700 11px/16px var(--mer-font); /* + letter-spacing: 0.18em; uppercase */
+
+  /* Shape */
+  --mer-radius-pill: 999px;
+  --mer-hairline: 1px solid var(--mer-line);
+}
+
+/* Paper theme: tables, long text, light documents. */
+[data-theme="paper"] {
+  --mer-bg: #ffffff;
+  --mer-surface: var(--mer-quartz);
+  --mer-line: #ddd8e6;
+  --mer-text: var(--mer-quantum);
+  --mer-text-muted: var(--mer-dusk);
+  --mer-accent: var(--mer-deep-violet);
+  --mer-accent-ink: #ffffff;
+  --mer-globe: var(--mer-silver-lilac);
+  --mer-highlight: #8c5c10;
+  --mer-risk: #b23e2b;
+  --mer-chart-1: #6e62aa;
+  --mer-chart-2: #c48225;
+  --mer-chart-3: #018d87;
+  --mer-chart-4: #ae3f2c;
+}
+
+/* Figures always use tabular numbers. */
+.mer-figure { font-variant-numeric: tabular-nums; }

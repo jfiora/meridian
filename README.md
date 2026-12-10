@@ -45,7 +45,12 @@ devnet/      Yaci DevKit: ephemeral devnet for `just test`
 frontend/    Minimal web UI (CIP-30 wallet, preprod)
 spec/        Protocol specification
 blueprint/   CIP-57 blueprint (built from on-chain)
+brand/       Meridian brand kit: logos, design tokens, templates (see brand/README.md)
 ```
+
+## Brand
+
+Logos, colors, type and templates live in [`brand/`](brand/README.md). Use those files; never retype the wordmark.
 
 ## Build and test
 
