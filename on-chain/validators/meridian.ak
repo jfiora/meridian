@@ -28,7 +28,7 @@ use meridian/checks.{
 use meridian/types.{
   Active, Buy, Claim, CloseFunding, ClosePosition, CreateNote, Deposit, Funding,
   MeridianDatum, MintAction, NoteTerms, Position, PullReserve, Refund,
-  SpendAction, Stage,
+  SpendAction, Stage, Transfer,
   Units, Vault, bps, cap_of, max_start_skew, nft_name, reserve_address, scale,
   unit_name,
 }
@@ -72,7 +72,18 @@ validator meridian(
           tx,
         )
       Position { note_id, owner, units, snapshot } ->
-        validate_position(own, note_id, owner, units, snapshot, redeemer, tx)
+        validate_position(
+          settings_policy,
+          settings_name,
+          own,
+          own_input,
+          note_id,
+          owner,
+          units,
+          snapshot,
+          redeemer,
+          tx,
+        )
     }
   }
 
@@ -385,6 +396,7 @@ fn validate_vault(
     }
 
     ClosePosition -> False
+    Transfer { .. } -> False
   }
 }
 
@@ -427,7 +439,10 @@ fn reserve_locked(
 // ------------------------------------------------------------------- Position
 
 fn validate_position(
+  settings_policy: PolicyId,
+  settings_name: AssetName,
   own: PolicyId,
+  own_input: Input,
   note_id: ByteArray,
   owner: ByteArray,
   units: Int,
@@ -443,6 +458,46 @@ fn validate_position(
         signed(tx, owner),
         list.any(tx.inputs, fn(i) { is_vault(i.output.value) }),
       }
+    // Compliant secondary market: units only move to allow-listed investors.
+    // The accumulator snapshot travels with the units, so unclaimed revenue
+    // moves with them (like accrued interest on a bond).
+    Transfer { units: moved, to, new_out, keep_out } -> {
+      let settings = read_settings(tx, settings_policy, settings_name)
+      expect Some(nout) = list.at(tx.outputs, new_out)
+      let kept = units - moved
+      let keep_ok =
+        when keep_out is {
+          Some(i) -> {
+            expect Some(kout) = list.at(tx.outputs, i)
+            and {
+              kept > 0,
+              i != new_out,
+              kout.address == own_input.output.address,
+              kout.reference_script == None,
+              kout.datum == InlineDatum(
+                Position { note_id, owner, units: kept, snapshot },
+              ),
+              position_value_ok(kout.value, own, note_id, kept),
+            }
+          }
+          None -> kept == 0
+        }
+      and {
+        script_inputs(tx, own) == 1,
+        own_mint(tx, own) == [],
+        signed(tx, owner),
+        moved > 0,
+        moved <= units,
+        allowlisted(tx, settings, to),
+        nout.address == own_input.output.address,
+        nout.reference_script == None,
+        nout.datum == InlineDatum(
+          Position { note_id, owner: to, units: moved, snapshot },
+        ),
+        position_value_ok(nout.value, own, note_id, moved),
+        keep_ok,
+      }
+    }
     ClosePosition -> {
       expect Some(vref) =
         list.find(tx.reference_inputs, fn(i) { is_vault(i.output.value) })
@@ -1092,6 +1147,71 @@ test refund_fails_without_burning_the_units() {
 test refund_fails_once_funding_closed() fail {
   let tx = t_refund_tx(600, 4000, 4)
   t_spend(t_vault(10, t_active(0, 0)), Refund { vault_out: 0, position_out: -1 }, t_ref(0), tx)
+}
+
+// ------------------------------------------------------------------- Transfer
+
+fn t_transfer_tx(
+  to: ByteArray,
+  moved_units: Int,
+  new_snapshot: Int,
+  keep: Option<Int>,
+  signers: List<ByteArray>,
+) -> Transaction {
+  let base = [t_position(to, moved_units, new_snapshot)]
+  let outputs =
+    when keep is {
+      Some(k) -> list.concat(base, [t_position(t_alice, k, 0)])
+      None -> base
+    }
+  t_tx([t_in(t_ref(1), t_position(t_alice, 4, 0))], outputs, assets.zero, signers)
+}
+
+fn t_transfer(tx: Transaction, moved: Int, to: ByteArray, keep_out: Option<Int>) -> Bool {
+  t_spend(
+    Position { note_id: t_nid, owner: t_alice, units: 4, snapshot: 0 },
+    Transfer { units: moved, to, new_out: 0, keep_out },
+    t_ref(1),
+    tx,
+  )
+}
+
+// In these tests the allow-list holds only t_alice; transfers go alice → alice
+// (allowed) or alice → bob (not allowed).
+test transfer_all_units_to_an_allowlisted_investor() {
+  t_transfer(t_transfer_tx(t_alice, 4, 0, None, [t_alice]), 4, t_alice, None)
+}
+
+test transfer_part_of_a_position() {
+  t_transfer(t_transfer_tx(t_alice, 1, 0, Some(3), [t_alice]), 1, t_alice, Some(1))
+}
+
+test transfer_fails_to_a_non_allowlisted_wallet() {
+  !t_transfer(t_transfer_tx(t_bob, 4, 0, None, [t_alice]), 4, t_bob, None)
+}
+
+test transfer_fails_without_the_owner_signature() {
+  !t_transfer(t_transfer_tx(t_alice, 4, 0, None, [t_bob]), 4, t_alice, None)
+}
+
+test transfer_fails_resetting_the_snapshot_to_claim_twice() {
+  // A new owner may not re-claim revenue already paid to these units.
+  let tx = t_transfer_tx(t_alice, 4, 0, None, [t_alice])
+  !t_spend(
+    Position { note_id: t_nid, owner: t_alice, units: 4, snapshot: t_acc },
+    Transfer { units: 4, to: t_alice, new_out: 0, keep_out: None },
+    t_ref(1),
+    Transaction { ..tx, inputs: [t_in(t_ref(1), t_position(t_alice, 4, t_acc))] },
+  )
+}
+
+test transfer_fails_inflating_units() {
+  !t_transfer(t_transfer_tx(t_alice, 5, 0, None, [t_alice]), 5, t_alice, None)
+}
+
+test transfer_fails_dropping_the_kept_units() {
+  // Moving 1 of 4 without a continuation for the other 3.
+  !t_transfer(t_transfer_tx(t_alice, 1, 0, None, [t_alice]), 1, t_alice, None)
 }
 
 // -------------------------------------------------------------- ClosePosition

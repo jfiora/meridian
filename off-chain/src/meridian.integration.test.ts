@@ -23,6 +23,7 @@ import {
   pullReserveParts,
   buyParts,
   refundParts,
+  transferPositionParts,
   type Deployment,
 } from "./meridian.js";
 import { resolveNetwork } from "./node.js";
@@ -219,6 +220,22 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
     });
     expect(payout).toBe((pulled * 4n) / 10n);
     await run(alice.ctx, parts);
+
+    // ---- secondary market: Bob sells 2 of his 6 units to Alice (both KYC'd)
+    const sell = async (to: string, units: bigint) => {
+      const [bobPos] = await findPositions(provider, dep, noteId, bob.pkh);
+      await run(bob.ctx, transferPositionParts({
+        dep, positionUtxo: bobPos.utxo, position: bobPos.datum, units, to,
+        settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep),
+      }));
+    };
+    await sell(alice.pkh, 2n);
+    const unitsOf = async (pkh: string) =>
+      (await findPositions(provider, dep, noteId, pkh)).reduce((s, p) => s + p.datum.units, 0n);
+    expect(await unitsOf(bob.pkh)).toBe(4n);
+    expect(await unitsOf(alice.pkh)).toBe(6n);
+    // Carol is not KYC'd (yet): units cannot be sold to her.
+    await expect(sell(carol.pkh, 1n)).rejects.toThrow();
 
     await compliance(dep, { provider, builder, issuer, carol, stablePolicy, usdcx, buy });
   }, 900_000);

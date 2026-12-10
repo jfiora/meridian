@@ -168,6 +168,8 @@ const R = {
   claim: (vaultOut: number, positionOut: number) => mConStr(4, [vaultOut, positionOut]),
   closePosition: () => mConStr(5, []),
   refund: (vaultOut: number) => mConStr(6, [vaultOut, -1]),
+  transfer: (units: bigint, to: string, newOut: number, keepOut: number | null) =>
+    mConStr(7, [units, to, newOut, keepOut === null ? none : some(keepOut)]),
   createNote: (seed: OutRef, vaultOut: number) => mConStr0([outRefToData(seed), vaultOut]),
   units: () => mConStr1([]),
 };
@@ -694,6 +696,53 @@ export function claimParts(p: {
       guard.pubKey({ keyHash: position.owner }),
     ].filter(Boolean) as PartEntry[],
   };
+}
+
+/**
+ * Move `units` of a position to an allow-listed investor `to` (payment key
+ * hash). The accumulator snapshot travels with the units, so any unclaimed
+ * revenue moves with them; claim first to keep it.
+ */
+export function transferPositionParts(p: {
+  dep: Deployment;
+  positionUtxo: UTxO;
+  position: PositionDatum;
+  units: bigint;
+  to: string;
+  settingsUtxo: UTxO;
+  allowlistUtxo: UTxO;
+}): PartEntry[] {
+  const { position, units } = p;
+  if (units <= 0n || units > position.units) throw new Error(`Can move 1 to ${position.units} units.`);
+  const script = meridianScript(p.dep);
+  const policy = scriptHashOf(script);
+  const kept = position.units - units;
+  const unit = policy + unitName(position.noteId);
+  return [
+    spend.plutus({
+      utxo: p.positionUtxo,
+      script,
+      redeemer: {
+        data: (tx) => R.transfer(units, p.to, tx.output("new"), kept > 0n ? tx.output("kept") : null),
+      },
+    }),
+    output({
+      label: "new",
+      address: p.positionUtxo.output.address,
+      value: { lovelace: POSITION_LOVELACE, [unit]: units },
+      datum: { type: "inline", data: positionToData({ ...position, owner: p.to, units }) },
+    }),
+    kept > 0n &&
+      output({
+        label: "kept",
+        address: p.positionUtxo.output.address,
+        value: { lovelace: POSITION_LOVELACE, [unit]: kept },
+        datum: { type: "inline", data: positionToData({ ...position, units: kept }) },
+      }),
+    referenceInput({ utxo: p.settingsUtxo }),
+    referenceInput({ utxo: p.allowlistUtxo }),
+    guard.pubKey({ keyHash: position.owner }),
+  ].filter(Boolean) as PartEntry[];
 }
 
 export function closePositionParts(p: {

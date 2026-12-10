@@ -70,6 +70,9 @@ pub type SpendAction {
   Claim { vault_out: Int, position_out: Int }
   ClosePosition
   Refund { vault_out: Int, position_out: Int }
+  /// Move `units` of a position to `to` (an allow-listed investor). The rest,
+  /// if any, stays with the owner at `keep_out`.
+  Transfer { units: Int, to: VerificationKeyHash, new_out: Int, keep_out: Option<Int> }
 }
 
 pub type MintAction {

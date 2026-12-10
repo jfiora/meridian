@@ -32,7 +32,7 @@ UTxO, read as a reference input. Fees are deposited into a ContractsLibrary
 | Distribution | Reward-per-unit accumulator `acc` scaled by `10^12` | O(1) deposits regardless of the number of holders; rounding dust stays in the vault. |
 | Reserve | Linear vesting (ContractsLibrary) with `beneficiary = Script(meridian)`, `locker = issuer`, at the vesting script address **tagged with `Script(note_id)` as stake credential** | Investors receive a guaranteed floor that streams into the vault until maturity; issuer can only recover the leftover after `recovery_time`. The tag binds each reserve to exactly one note without storing an output reference (a datum cannot reference the hash of its own transaction). |
 | Fees | `issue_fee_bps` (half at close, half at repayment) + `payout_fee_bps` on every deposit, paid into the treasury Smart wallet | Matches the business model; treasury controlled by an M-of-N floor. |
-| Compliance | Primary market: only allow-listed (KYC'd) investors can buy; the allow-list is a ContractsLibrary Settings UTxO. Units never leave position UTxOs (no transfers yet). Stage 2: CIP-113 programmable units with the same allow-list as transfer rule. | Enforced on-chain today, extendable to transfers; see §8. |
+| Compliance | Primary market: only allow-listed (KYC'd) investors can buy; the allow-list is a ContractsLibrary Settings UTxO. Units move between positions only through `Transfer`, to allow-listed investors (compliant secondary market). Stage 2: CIP-113 programmable units with the same allow-list as transfer rule. | Enforced on-chain today, extendable to transfers; see §8. |
 
 ## 3. Roles
 
@@ -95,6 +95,7 @@ Value: min-ADA + exactly `units` of `0x01 ‖ note_id`.
 | **PullReserve** `{vault_out}` | vault (+ exactly one vesting UTxO, at this note's `reserve_address`) | Stage `Active`; `pulled = stable(vesting input) − Σ stable(outputs at reserve_address)`; `pulled > 0`; `paid + pulled ≤ cap`; vault stable `+= pulled`, `acc += pulled × SCALE / sold`. The withdraw-0 handler authorizes the vesting claim only alongside a vault `PullReserve`. |
 | **Claim** `{vault_out, position_out}` | vault + exactly one position | Owner signs; `payout = units × (acc − snapshot) / SCALE`; vault stable `−= payout`; position continues with `snapshot = acc`; owner's key address receives `≥ payout`. |
 | **Refund** `{vault_out, position_out = -1}` | vault + exactly one position | Stage still `Funding` and `now ≥ funding_deadline` (never closed); owner signs; burns exactly the position's `units`; vault pays `units × unit_price` to the owner's key, `sold −= units`. No funds can be stuck in an abandoned raise. |
+| **Transfer** `{units, to, new_out, keep_out}` | position only | Owner signs; `0 < units ≤ position.units`; **`to` is on the allow-list**; new position `{note_id, to, units, snapshot}` (same snapshot: unclaimed revenue travels with the units); the rest, if any, stays with the owner at `keep_out`; no mint. Compliant secondary market. |
 | **ClosePosition** | position only | Owner signs; vault (reference input) is `Active`, repaid (`paid = cap`) and `snapshot = acc`; burns exactly `units`. |
 
 Every action fixes the exact number of `meridian` script inputs and the exact
@@ -122,12 +123,13 @@ Every action fixes the exact number of `meridian` script inputs and the exact
 | Over-repay / under-pay the fee | `paid + net ≤ cap`; treasury delta checked against Settings. |
 | Non-KYC'd buyer / forged allow-list | Buy requires the owner on the allow-list read from the Settings UTxO whose NFT the protocol Settings names. |
 | Issuer never closes the raise (funds stuck) | `funding_deadline`: buys and close only before it, refunds only after it. |
+| Selling units to a non-KYC'd wallet, or resetting a snapshot to claim twice | Transfer requires the recipient on the allow-list and copies the snapshot verbatim. |
 | Junk tokens to bloat the vault | Vault output may only hold ADA, the NFT and the note's stablecoin. |
 | Issuer stops paying | Reserve keeps streaming to investors until maturity. (On-chain default detection is out of scope for stage 1.) |
 
 ## 8. Out of scope / future
 
-- Stage 2: CIP-113 programmable units, re-using the same allow-list for transfers (secondary market between whitelisted wallets).
+- Stage 2: CIP-113 programmable units (custody at the Programmable Logic Base, transfer logic = this allow-list), so wallets and custodians that speak CIP-113 can hold and move notes.
 - Allow-list scale: one Settings UTxO holds the whole list (~50 investors with 10 ADA of min-UTxO, since a proposal carries the current and next lists). Beyond that, a Merkle-Patricia-Forestry root or an on-chain linked list (Anastasia Labs design patterns) with membership proofs.
 - On-chain default detection (minimum revenue per 30 days) and maturity enforcement.
 - Meridian Pay (customer payment split in one transaction) — already possible because deposits are permissionless.

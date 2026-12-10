@@ -28,6 +28,7 @@ import {
   pullReserveParts,
   refundParts,
   setAllowlist,
+  transferPositionParts,
   slotStart,
   TEST_STABLE_NAME,
   testStablePolicy,
@@ -188,6 +189,17 @@ function act(noteId: string, action: string, input?: string) {
           ownerAddress: me.address, validFrom: slotStart(builder, Date.now() - 60_000),
         });
       });
+    case "transfer":
+      return send("Transfer units", async () => {
+        const [units, address] = (input ?? "").split("|");
+        const to = deserializeAddress(address.trim()).pubKeyHash;
+        const [pos] = (await findPositions(provider, dep, noteId, me.pkh)).sort((a, b) => Number(b.datum.units - a.datum.units));
+        if (!pos) throw new Error("You hold no units of this note.");
+        return transferPositionParts({
+          dep, positionUtxo: pos.utxo, position: pos.datum, units: BigInt(units), to,
+          settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep),
+        });
+      });
     case "pull":
       return send("Pull reserve", async () => {
         const v = await vaultOf(noteId);
@@ -226,7 +238,7 @@ async function refresh() {
       const who = company ? `<b>${company.name}</b><br>${company.sector} · ${company.revenue}<br><small>${company.description}</small><br>` : "";
       return `<tr><td>${who}<code>${v.noteId.slice(0, 12)}…</code>${isIssuer ? "<br>(you issued)" : ""}</td>
         <td>${status(v)}<br>cap ${Number(v.terms.capBps) / 10_000}× · reserve ${Number(v.terms.reserveBps) / 100}%</td>
-        <td>${units > 0n ? `${units} units` : "—"}</td><td>${actions}</td></tr>`;
+        <td>${units > 0n ? `${units} units<br><input id="tu-${v.noteId}" value="1" style="width:40px" /> to <input id="ta-${v.noteId}" placeholder="addr_test1…" style="width:140px" />${btn("transfer", "Transfer", "t")}` : "—"}</td><td>${actions}</td></tr>`;
     }));
     $("notes").innerHTML = vaults.length
       ? `<table><tr><th>Note</th><th>Status</th><th>You hold</th><th>Actions</th></tr>${rows.join("")}</table>`
@@ -235,7 +247,8 @@ async function refresh() {
       const el = b as HTMLButtonElement;
       el.addEventListener("click", () => {
         const prefix = el.dataset.input;
-        const value = prefix ? ($(`${prefix}-${el.dataset.note}`) as HTMLInputElement).value : undefined;
+        const read = (id: string) => ($(`${id}-${el.dataset.note}`) as HTMLInputElement).value;
+        const value = prefix === "t" ? `${read("tu")}|${read("ta")}` : prefix ? read(prefix) : undefined;
         act(el.dataset.note!, el.dataset.action!, value);
       });
     });
