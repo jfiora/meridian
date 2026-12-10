@@ -24,6 +24,10 @@ pub type ProtocolSettings {
   /// The Settings instance holding the investor allow-list (KYC'd investors).
   allowlist_policy: PolicyId,
   allowlist_name: AssetName,
+  /// CIP-113: the programmable policy of note units (issuance_mint applied
+  /// with Meridian's issuance logic) and the Programmable Logic Base hash.
+  units_policy: PolicyId,
+  plb_hash: ByteArray,
 }
 
 /// The `current` value of the allow-list Settings UTxO: investors who passed
@@ -78,6 +82,14 @@ pub type SpendAction {
 pub type MintAction {
   CreateNote { seed: OutputReference, vault_out: Int }
   Units
+}
+
+/// Redeemer of Meridian's CIP-113 issuance logic (withdraw-0).
+pub type IssuanceAction {
+  /// Registry insert / node update / third-party action: the admin signs.
+  Admin
+  /// Mint or burn note units alongside a Meridian vault action.
+  MintBurn
 }
 
 /// Asset name of a note's NFT: 0x00 ‖ note_id.
