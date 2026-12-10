@@ -4,7 +4,7 @@ use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use aiken/interval.{Finite}
-use cardano/address.{Script, VerificationKey}
+use cardano/address.{Inline, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, lovelace_of, quantity_of}
 use cardano/transaction.{InlineDatum, Input, Output, Transaction}
 use contracts_library/settings/types.{SettingsDatum} as settings_types
@@ -176,6 +176,42 @@ pub fn treasury_receives(
       after.address == before.output.address,
       stable_of(after.value, terms) - stable_of(before.output.value, terms) >= fee,
     }
+  }
+}
+
+/// The note units (CIP-113 policy) minted or burned by this transaction.
+pub fn units_mint(tx: Transaction, settings: ProtocolSettings) -> Pairs<AssetName, Int> {
+  assets.tokens(tx.mint, settings.units_policy) |> dict.to_pairs()
+}
+
+/// Inputs holding any note units (they can only sit at the PLB).
+pub fn unit_inputs(tx: Transaction, settings: ProtocolSettings) -> List<Input> {
+  list.filter(
+    tx.inputs,
+    fn(i) { dict.size(assets.tokens(i.output.value, settings.units_policy)) > 0 },
+  )
+}
+
+/// A PLB holding of exactly `units` of the note, owned (CIP-113 stake
+/// credential) by `owner`'s key, holding nothing else but ADA.
+pub fn holding_ok(
+  output: Output,
+  settings: ProtocolSettings,
+  note_id: ByteArray,
+  owner: VerificationKeyHash,
+  units: Int,
+) -> Bool {
+  and {
+    output.address.payment_credential == Script(settings.plb_hash),
+    output.address.stake_credential == Some(Inline(VerificationKey(owner))),
+    output.reference_script == None,
+    (assets.tokens(output.value, settings.units_policy) |> dict.to_pairs()) == [
+      Pair(unit_name(note_id), units),
+    ],
+    list.all(
+      assets.policies(output.value),
+      fn(p) { p == assets.ada_policy_id || p == settings.units_policy },
+    ),
   }
 }
 

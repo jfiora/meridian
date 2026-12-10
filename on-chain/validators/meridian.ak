@@ -12,7 +12,7 @@ use aiken/collection/list
 use aiken/crypto.{ScriptHash, blake2b_224}
 use cardano/address.{Credential, Script, VerificationKey}
 use cardano/address
-use cardano/assets.{AssetName, PolicyId, quantity_of}
+use cardano/assets.{AssetName, PolicyId}
 use cardano/transaction
 use cardano/certificate.{Certificate, RegisterCredential}
 use cardano/transaction.{
@@ -20,10 +20,11 @@ use cardano/transaction.{
 }
 use contracts_library/settings/types as settings_types
 use contracts_library/vesting/types.{VestedAsset, VestingDatum} as vesting_types
+use cardano/assets.{lovelace_of}
 use meridian/checks.{
-  allowlisted, continuing, now, own_mint, pays_owner, position_value_ok,
+  allowlisted, continuing, holding_ok, now, own_mint, pays_owner,
   read_settings, script_inputs, signed, stable_of, treasury_receives,
-  valid_before, vault_value_ok,
+  unit_inputs, units_mint, valid_before, vault_value_ok,
 }
 use meridian/types.{
   Active, Buy, Claim, CloseFunding, ClosePosition, CreateNote, Deposit, Funding,
@@ -41,9 +42,9 @@ validator meridian(
   mint(redeemer: MintAction, policy_id: PolicyId, tx: Transaction) {
     when redeemer is {
       CreateNote { seed, vault_out } -> validate_create(policy_id, seed, vault_out, tx)
-      // Unit mints/burns are fully checked by the vault (Buy) or position
-      // (ClosePosition) spend that must accompany them.
-      Units -> script_inputs(tx, policy_id) > 0
+      // Stage 2: units are CIP-113 programmable tokens minted by the core's
+      // issuance_mint (see meridian_units.ak); Meridian mints only note NFTs.
+      Units -> False
     }
   }
 
@@ -71,19 +72,8 @@ validator meridian(
           redeemer,
           tx,
         )
-      Position { note_id, owner, units, snapshot } ->
-        validate_position(
-          settings_policy,
-          settings_name,
-          own,
-          own_input,
-          note_id,
-          owner,
-          units,
-          snapshot,
-          redeemer,
-          tx,
-        )
+      // Stage 2: holdings live at the CIP-113 Programmable Logic Base.
+      Position { .. } -> False
     }
   }
 
@@ -190,12 +180,12 @@ fn validate_vault(
   when redeemer is {
     Buy { units, vault_out, position_out } -> {
       expect Funding = stage
+      let settings = read_settings(tx, settings_policy, settings_name)
       let (vout, vdatum) = continuing(tx, vault_out, own_input)
       expect Some(pout) = list.at(tx.outputs, position_out)
       expect InlineDatum(praw) = pout.datum
       expect Position { note_id: pid, owner, units: punits, snapshot }: MeridianDatum =
         praw
-      let settings = read_settings(tx, settings_policy, settings_name)
       and {
         script_inputs(tx, own) == 1,
         // Compliance: only allow-listed (KYC'd) investors can buy.
@@ -211,13 +201,14 @@ fn validate_vault(
           terms,
           in_stable + units * terms.unit_price,
         ),
-        own_mint(tx, own) == [Pair(unit_name(note_id), units)],
-        pout.address.payment_credential == Script(own),
-        pout.reference_script == None,
+        own_mint(tx, own) == [],
+        // Exactly these CIP-113 units are minted (through issuance_mint).
+        units_mint(tx, settings) == [Pair(unit_name(note_id), units)],
         pid == note_id,
         punits == units,
         snapshot == 0,
-        position_value_ok(pout.value, own, note_id, units),
+        // ...into a PLB holding owned by the buyer's key.
+        holding_ok(pout, settings, note_id, owner, units),
         signed(tx, owner),
       }
     }
@@ -244,6 +235,7 @@ fn validate_vault(
         },
         vault_value_ok(vout.value, own, note_id, terms, 0),
         own_mint(tx, own) == [],
+        units_mint(tx, settings) == [],
         reserve == 0 || reserve_locked(
           tx,
           reserve_out,
@@ -286,6 +278,7 @@ fn validate_vault(
         },
         vault_value_ok(vout.value, own, note_id, terms, in_stable + net),
         own_mint(tx, own) == [],
+        units_mint(tx, settings) == [],
         treasury_receives(tx, settings, terms, fee + tail_fee),
       }
     }
@@ -309,6 +302,7 @@ fn validate_vault(
           },
         )
       let pulled = stable_of(vesting_in.output.value, terms) - left
+      let settings = read_settings(tx, settings_policy, settings_name)
       let (vout, vdatum) = continuing(tx, vault_out, own_input)
       and {
         script_inputs(tx, own) == 1,
@@ -328,36 +322,37 @@ fn validate_vault(
         },
         vault_value_ok(vout.value, own, note_id, terms, in_stable + pulled),
         own_mint(tx, own) == [],
+        units_mint(tx, settings) == [],
       }
     }
 
     Claim { vault_out, position_out } -> {
       expect Active { acc, .. } = stage
-      expect Some(pin) =
-        list.find(
-          tx.inputs,
-          fn(i) {
-            i.output_reference != own_input.output_reference && i.output.address.payment_credential == Script(
-              own,
-            )
-          },
-        )
+      let settings = read_settings(tx, settings_policy, settings_name)
+      // Exactly one holding of note units is spent: no double satisfaction.
+      expect [pin] = unit_inputs(tx, settings)
       expect InlineDatum(praw) = pin.output.datum
       expect Position { note_id: pid, owner, units, snapshot }: MeridianDatum =
         praw
       let payout = units * ( acc - snapshot ) / scale
       let (vout, vdatum) = continuing(tx, vault_out, own_input)
-      let (pout, pdatum) = continuing(tx, position_out, pin)
+      expect Some(pout) = list.at(tx.outputs, position_out)
       and {
-        script_inputs(tx, own) == 2,
+        script_inputs(tx, own) == 1,
         pid == note_id,
         snapshot <= acc,
-        position_value_ok(pin.output.value, own, note_id, units),
+        holding_ok(pin.output, settings, note_id, owner, units),
         vdatum == Vault { note_id, terms, sold, stage },
         vault_value_ok(vout.value, own, note_id, terms, in_stable - payout),
-        pdatum == Position { note_id, owner, units, snapshot: acc },
-        position_value_ok(pout.value, own, note_id, units),
+        // The holding continues at the same PLB address, snapshot advanced.
+        pout.address == pin.output.address,
+        pout.datum == InlineDatum(
+          Position { note_id, owner, units, snapshot: acc },
+        ),
+        holding_ok(pout, settings, note_id, owner, units),
+        lovelace_of(pout.value) >= lovelace_of(pin.output.value),
         own_mint(tx, own) == [],
+        units_mint(tx, settings) == [],
         signed(tx, owner),
         payout == 0 || pays_owner(tx, owner, terms, payout),
       }
@@ -367,30 +362,24 @@ fn validate_vault(
     // they paid, burning their units (spec §5, Refund).
     Refund { vault_out, position_out } -> {
       expect Funding = stage
-      expect Some(pin) =
-        list.find(
-          tx.inputs,
-          fn(i) {
-            i.output_reference != own_input.output_reference && i.output.address.payment_credential == Script(
-              own,
-            )
-          },
-        )
+      let settings = read_settings(tx, settings_policy, settings_name)
+      expect [pin] = unit_inputs(tx, settings)
       expect InlineDatum(praw) = pin.output.datum
       expect Position { note_id: pid, owner, units, .. }: MeridianDatum = praw
       let refund = units * terms.unit_price
       let (vout, vdatum) = continuing(tx, vault_out, own_input)
       and {
-        script_inputs(tx, own) == 2,
+        script_inputs(tx, own) == 1,
         now(tx) >= terms.funding_deadline,
         pid == note_id,
-        position_value_ok(pin.output.value, own, note_id, units),
+        holding_ok(pin.output, settings, note_id, owner, units),
         vdatum == Vault { note_id, terms, sold: sold - units, stage: Funding },
         vault_value_ok(vout.value, own, note_id, terms, in_stable - refund),
-        own_mint(tx, own) == [Pair(unit_name(note_id), -units)],
+        own_mint(tx, own) == [],
+        // The units are burned through the CIP-113 issuance_mint.
+        units_mint(tx, settings) == [Pair(unit_name(note_id), -units)],
         signed(tx, owner),
         pays_owner(tx, owner, terms, refund),
-        // The position is consumed for good: no continuation.
         position_out == -1,
       }
     }
@@ -433,87 +422,6 @@ fn reserve_locked(
     vd.end_time == terms.maturity,
     vd.recovery_time == terms.recovery,
     vd.start_time < vd.end_time,
-  }
-}
-
-// ------------------------------------------------------------------- Position
-
-fn validate_position(
-  settings_policy: PolicyId,
-  settings_name: AssetName,
-  own: PolicyId,
-  own_input: Input,
-  note_id: ByteArray,
-  owner: ByteArray,
-  units: Int,
-  snapshot: Int,
-  redeemer: SpendAction,
-  tx: Transaction,
-) -> Bool {
-  let is_vault =
-    fn(value) { quantity_of(value, own, nft_name(note_id)) == 1 }
-  when redeemer is {
-    // The vault's Claim branch checks the payout and the continuation.
-    Claim { .. } | Refund { .. } -> and {
-        signed(tx, owner),
-        list.any(tx.inputs, fn(i) { is_vault(i.output.value) }),
-      }
-    // Compliant secondary market: units only move to allow-listed investors.
-    // The accumulator snapshot travels with the units, so unclaimed revenue
-    // moves with them (like accrued interest on a bond).
-    Transfer { units: moved, to, new_out, keep_out } -> {
-      let settings = read_settings(tx, settings_policy, settings_name)
-      expect Some(nout) = list.at(tx.outputs, new_out)
-      let kept = units - moved
-      let keep_ok =
-        when keep_out is {
-          Some(i) -> {
-            expect Some(kout) = list.at(tx.outputs, i)
-            and {
-              kept > 0,
-              i != new_out,
-              kout.address == own_input.output.address,
-              kout.reference_script == None,
-              kout.datum == InlineDatum(
-                Position { note_id, owner, units: kept, snapshot },
-              ),
-              position_value_ok(kout.value, own, note_id, kept),
-            }
-          }
-          None -> kept == 0
-        }
-      and {
-        script_inputs(tx, own) == 1,
-        own_mint(tx, own) == [],
-        signed(tx, owner),
-        moved > 0,
-        moved <= units,
-        allowlisted(tx, settings, to),
-        nout.address == own_input.output.address,
-        nout.reference_script == None,
-        nout.datum == InlineDatum(
-          Position { note_id, owner: to, units: moved, snapshot },
-        ),
-        position_value_ok(nout.value, own, note_id, moved),
-        keep_ok,
-      }
-    }
-    ClosePosition -> {
-      expect Some(vref) =
-        list.find(tx.reference_inputs, fn(i) { is_vault(i.output.value) })
-      expect InlineDatum(vraw) = vref.output.datum
-      expect Vault { terms, stage, .. }: MeridianDatum = vraw
-      expect Active { acc, paid, raised } = stage
-      and {
-        vref.output.address.payment_credential == Script(own),
-        script_inputs(tx, own) == 1,
-        signed(tx, owner),
-        own_mint(tx, own) == [Pair(unit_name(note_id), -units)],
-        snapshot == acc,
-        paid == cap_of(terms, raised),
-      }
-    }
-    _ -> False
   }
 }
 
@@ -561,6 +469,18 @@ fn t_terms() -> NoteTerms {
     maturity: 1000000,
     recovery: 2000000,
     funding_deadline: 600,
+  }
+}
+
+const t_units = #"c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7"
+
+const t_plb = #"b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7"
+
+/// A CIP-113 holding: at the PLB, owned (stake credential) by `owner`'s key.
+fn t_plb_address(owner: ByteArray) -> address.Address {
+  address.Address {
+    payment_credential: Script(t_plb),
+    stake_credential: Some(address.Inline(VerificationKey(owner))),
   }
 }
 
@@ -627,7 +547,7 @@ fn t_vault_value(stable: Int) -> assets.Assets {
 }
 
 fn t_position_value(units: Int) -> assets.Assets {
-  t_ada(2000000) |> assets.merge(assets.from_asset(t_own, unit_name(t_nid), units))
+  t_ada(2000000) |> assets.merge(assets.from_asset(t_units, unit_name(t_nid), units))
 }
 
 fn t_vault(sold: Int, stage: Stage) -> MeridianDatum {
@@ -640,7 +560,7 @@ fn t_vault_out(sold: Int, stage: Stage, stable: Int) -> transaction.Output {
 
 fn t_position(owner: ByteArray, units: Int, snapshot: Int) -> transaction.Output {
   t_out(
-    t_script(),
+    t_plb_address(owner),
     t_position_value(units),
     InlineDatum(Position { note_id: t_nid, owner, units, snapshot }),
   )
@@ -655,6 +575,8 @@ fn t_settings_input() -> Input {
       payout_fee_bps: 50,
       allowlist_policy: t_allow,
       allowlist_name: t_settings_nm,
+      units_policy: t_units,
+      plb_hash: t_plb,
     }
   let datum: Data =
     settings_types.SettingsDatum { current, next: None, next_apply: None }
@@ -770,22 +692,36 @@ fn t_buy_tx(units: Int, paid: Int, minted: Int, unit_nm: ByteArray) -> Transacti
     [
       t_vault_out(units, Funding, paid),
       t_out(
-        t_script(),
-        t_ada(2000000) |> assets.merge(assets.from_asset(t_own, unit_nm, minted)),
+        t_plb_address(t_alice),
+        t_ada(2000000) |> assets.merge(assets.from_asset(t_units, unit_nm, minted)),
         InlineDatum(Position { note_id: t_nid, owner: t_alice, units, snapshot: 0 }),
       ),
     ],
-    assets.from_asset(t_own, unit_nm, minted),
+    assets.from_asset(t_units, unit_nm, minted),
     [t_alice],
   )
 }
 
 test buy_ok() {
   let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
-  and {
-    t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx),
-    t_mint(Units, tx),
-  }
+  t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+}
+
+test buy_fails_with_holding_owned_by_someone_else() {
+  // The units land at a PLB address whose stake credential is not the buyer.
+  let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
+  let outputs =
+    list.map(
+      tx.outputs,
+      fn(o) {
+        if o.address == t_plb_address(t_alice) {
+          transaction.Output { ..o, address: t_plb_address(t_bob) }
+        } else {
+          o
+        }
+      },
+    )
+  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), Transaction { ..tx, outputs })
 }
 
 test buy_fails_underpaid() {
@@ -843,10 +779,23 @@ test buy_fails_without_upper_validity_bound() {
   !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
 }
 
-test mint_units_fails_without_script_input() {
+test meridian_never_mints_units_itself() {
+  // Stage 2: units are minted by the CIP-113 issuance_mint, never by Meridian.
   let tx =
-    t_tx([], [], assets.from_asset(t_own, unit_name(t_nid), 10), [t_alice])
+    t_tx([t_in(t_ref(0), t_vault_out(0, Funding, 0))], [], assets.from_asset(t_own, unit_name(t_nid), 10), [t_alice])
   !t_mint(Units, tx)
+}
+
+test deposit_fails_minting_units_on_the_side() {
+  // Free units minted alongside a legit deposit (issuance logic sees a
+  // Meridian input) are rejected by the vault.
+  let tx = t_deposit_tx(0, 2000, 1990, 10, 1990 * scale / 10, False)
+  !t_spend(
+    t_vault(10, t_active(0, 0)),
+    Deposit { amount: 2000, vault_out: 0 },
+    t_ref(0),
+    Transaction { ..tx, mint: assets.from_asset(t_units, unit_name(t_nid), 5) },
+  )
 }
 
 // --------------------------------------------------------------- CloseFunding
@@ -988,15 +937,7 @@ fn t_claim_tx(payout: Int, new_snapshot: Int, extra_position: Bool, signers: Lis
 }
 
 fn t_claim(tx: Transaction) -> Bool {
-  and {
-    t_spend(t_vault(10, t_active(t_acc, 1990)), Claim { vault_out: 0, position_out: 1 }, t_ref(0), tx),
-    t_spend(
-      Position { note_id: t_nid, owner: t_alice, units: 4, snapshot: 0 },
-      Claim { vault_out: 0, position_out: 1 },
-      t_ref(1),
-      tx,
-    ),
-  }
+  t_spend(t_vault(10, t_active(t_acc, 1990)), Claim { vault_out: 0, position_out: 1 }, t_ref(0), tx)
 }
 
 test claim_ok() {
@@ -1016,8 +957,8 @@ test claim_fails_without_owner_signature() {
   !t_claim(t_claim_tx(796, t_acc, False, [t_bob]))
 }
 
-test claim_fails_with_two_positions_double_satisfaction() {
-  !t_claim(t_claim_tx(796, t_acc, True, [t_alice, t_bob]))
+test claim_fails_with_two_positions_double_satisfaction() fail {
+  t_claim(t_claim_tx(796, t_acc, True, [t_alice, t_bob]))
 }
 
 // ---------------------------------------------------------------- PullReserve
@@ -1112,7 +1053,7 @@ fn t_refund_tx(lower: Int, paid_back: Int, burned: Int) -> Transaction {
         t_vault_out(6, Funding, 10000 - paid_back),
         t_out(t_key(t_alice), t_ada(2000000) |> assets.merge(t_stable_v(paid_back)), transaction.NoDatum),
       ],
-      assets.from_asset(t_own, unit_name(t_nid), -burned),
+      assets.from_asset(t_units, unit_name(t_nid), -burned),
       [t_alice],
     ),
     validity_range: interval.after(lower),
@@ -1120,11 +1061,7 @@ fn t_refund_tx(lower: Int, paid_back: Int, burned: Int) -> Transaction {
 }
 
 fn t_refund(tx: Transaction) -> Bool {
-  let r = Refund { vault_out: 0, position_out: -1 }
-  and {
-    t_spend(t_vault(10, Funding), r, t_ref(0), tx),
-    t_spend(Position { note_id: t_nid, owner: t_alice, units: 4, snapshot: 0 }, r, t_ref(1), tx),
-  }
+  t_spend(t_vault(10, Funding), Refund { vault_out: 0, position_out: -1 }, t_ref(0), tx)
 }
 
 test refund_ok_after_the_deadline() {
@@ -1147,104 +1084,6 @@ test refund_fails_without_burning_the_units() {
 test refund_fails_once_funding_closed() fail {
   let tx = t_refund_tx(600, 4000, 4)
   t_spend(t_vault(10, t_active(0, 0)), Refund { vault_out: 0, position_out: -1 }, t_ref(0), tx)
-}
-
-// ------------------------------------------------------------------- Transfer
-
-fn t_transfer_tx(
-  to: ByteArray,
-  moved_units: Int,
-  new_snapshot: Int,
-  keep: Option<Int>,
-  signers: List<ByteArray>,
-) -> Transaction {
-  let base = [t_position(to, moved_units, new_snapshot)]
-  let outputs =
-    when keep is {
-      Some(k) -> list.concat(base, [t_position(t_alice, k, 0)])
-      None -> base
-    }
-  t_tx([t_in(t_ref(1), t_position(t_alice, 4, 0))], outputs, assets.zero, signers)
-}
-
-fn t_transfer(tx: Transaction, moved: Int, to: ByteArray, keep_out: Option<Int>) -> Bool {
-  t_spend(
-    Position { note_id: t_nid, owner: t_alice, units: 4, snapshot: 0 },
-    Transfer { units: moved, to, new_out: 0, keep_out },
-    t_ref(1),
-    tx,
-  )
-}
-
-// In these tests the allow-list holds only t_alice; transfers go alice → alice
-// (allowed) or alice → bob (not allowed).
-test transfer_all_units_to_an_allowlisted_investor() {
-  t_transfer(t_transfer_tx(t_alice, 4, 0, None, [t_alice]), 4, t_alice, None)
-}
-
-test transfer_part_of_a_position() {
-  t_transfer(t_transfer_tx(t_alice, 1, 0, Some(3), [t_alice]), 1, t_alice, Some(1))
-}
-
-test transfer_fails_to_a_non_allowlisted_wallet() {
-  !t_transfer(t_transfer_tx(t_bob, 4, 0, None, [t_alice]), 4, t_bob, None)
-}
-
-test transfer_fails_without_the_owner_signature() {
-  !t_transfer(t_transfer_tx(t_alice, 4, 0, None, [t_bob]), 4, t_alice, None)
-}
-
-test transfer_fails_resetting_the_snapshot_to_claim_twice() {
-  // A new owner may not re-claim revenue already paid to these units.
-  let tx = t_transfer_tx(t_alice, 4, 0, None, [t_alice])
-  !t_spend(
-    Position { note_id: t_nid, owner: t_alice, units: 4, snapshot: t_acc },
-    Transfer { units: 4, to: t_alice, new_out: 0, keep_out: None },
-    t_ref(1),
-    Transaction { ..tx, inputs: [t_in(t_ref(1), t_position(t_alice, 4, t_acc))] },
-  )
-}
-
-test transfer_fails_inflating_units() {
-  !t_transfer(t_transfer_tx(t_alice, 5, 0, None, [t_alice]), 5, t_alice, None)
-}
-
-test transfer_fails_dropping_the_kept_units() {
-  // Moving 1 of 4 without a continuation for the other 3.
-  !t_transfer(t_transfer_tx(t_alice, 1, 0, None, [t_alice]), 1, t_alice, None)
-}
-
-// -------------------------------------------------------------- ClosePosition
-
-fn t_close_position_tx(paid: Int, snapshot: Int) -> (Transaction, MeridianDatum) {
-  let vault = t_vault_out(10, t_active(t_acc, paid), 0)
-  let datum = Position { note_id: t_nid, owner: t_alice, units: 4, snapshot }
-  let tx =
-    Transaction {
-      ..t_tx(
-        [t_in(t_ref(1), t_position(t_alice, 4, snapshot))],
-        [],
-        assets.from_asset(t_own, unit_name(t_nid), -4),
-        [t_alice],
-      ),
-      reference_inputs: [t_in(t_ref(0), vault)],
-    }
-  (tx, datum)
-}
-
-test close_position_ok_when_repaid_and_claimed() {
-  let (tx, datum) = t_close_position_tx(11000, t_acc)
-  t_spend(datum, ClosePosition, t_ref(1), tx)
-}
-
-test close_position_fails_before_repayment() {
-  let (tx, datum) = t_close_position_tx(10999, t_acc)
-  !t_spend(datum, ClosePosition, t_ref(1), tx)
-}
-
-test close_position_fails_with_unclaimed_revenue() {
-  let (tx, datum) = t_close_position_tx(11000, 0)
-  !t_spend(datum, ClosePosition, t_ref(1), tx)
 }
 
 // ------------------------------------------------------------------ Property
