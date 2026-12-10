@@ -47,7 +47,7 @@ export type Blueprint = {
 
 export const SCALE = 10n ** 12n;
 export const BPS = 10_000n;
-export const VAULT_LOVELACE = 2_000_000n;
+export const VAULT_LOVELACE = 3_000_000n;
 export const POSITION_LOVELACE = 2_000_000n;
 
 // ---------------------------------------------------------------------- types

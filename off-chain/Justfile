@@ -27,5 +27,13 @@ test: _install
 dev: _install
     npm run start
 
+# Demo (preprod via DEMETER_API_KEY, or a devnet started with `just -f ../devnet/Justfile dev`).
+# Needs MNEMONIC in .env.local. `demo-setup` once, then `demo` as many times as you like.
+demo-setup: _install
+    npx tsx src/demo.ts setup
+
+demo: _install
+    npx tsx src/demo.ts run
+
 clean:
     @rm -rf node_modules dist

@@ -28,3 +28,6 @@ Thumbs.db
 .yaci-devnet.log
 devnet/logs/
 devnet/yaci-cli.history
+
+# Local devnet deployments (throwaway)
+off-chain/deployment.devnet.json
