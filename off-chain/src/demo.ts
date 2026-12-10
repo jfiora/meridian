@@ -26,6 +26,8 @@ import {
   findSettings,
   findTreasury,
   findVault,
+  meridianAddress,
+  pendingPayout,
   type NoteTerms,
   pullReserveParts,
 } from "./meridian.js";
@@ -85,10 +87,25 @@ async function context() {
   return { provider, builder, issuer: await account(0), alice: await account(1), bob: await account(2) };
 }
 
-async function step(label: string, ctx: Ctx, parts: Parameters<typeof run>[1]) {
+// Public providers sometimes answer a request with an empty list (rate limits):
+// retry a step a few times before giving up. A step that was submitted is
+// never retried, so nothing can happen twice.
+async function step(label: string, ctx: Ctx, parts: Parameters<typeof run>[1] | (() => Promise<Parameters<typeof run>[1]>)) {
   process.stdout.write(`• ${label} ... `);
-  const h = await run(ctx, parts);
-  console.log(explorer(h));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const built = await ctx.builder.build(typeof parts === "function" ? await parts() : parts, { payer: ctx.wallet });
+      await built.sign();
+      await built.submit();
+      await ctx.confirm(built.txHash);
+      console.log(explorer(built.txHash));
+      return;
+    } catch (e) {
+      if (attempt >= 4) throw e;
+      process.stdout.write(`(retry ${attempt}) `);
+      await wait(15_000);
+    }
+  }
 }
 
 async function setup() {
@@ -120,7 +137,7 @@ async function setup() {
   console.log(`✓ Deployed. Saved to off-chain/${file}`);
 }
 
-async function runStory() {
+async function runStory(resumeId?: string) {
   if (!existsSync(file)) throw new Error(`No ${file}: run \`npx tsx src/demo.ts setup\` first.`);
   const { dep, stablePolicy } = parse<{ dep: Deployment; stablePolicy: string }>(readFileSync(file, "utf-8"));
   const { provider, builder, issuer, alice, bob } = await context();
@@ -139,44 +156,82 @@ async function runStory() {
     maturity: now + 15 * 60_000,
     recovery: now + 30 * 60_000,
   };
-  const { parts, noteId } = createNoteParts({ dep, seed: await seedOf(issuer.ctx), terms, validFrom: slotStart(builder, now - 60_000) });
-  await step(`Issuer creates note ${noteId.slice(0, 12)}…`, issuer.ctx, parts);
+  let noteId: string;
+  if (resumeId) {
+    // Accept a prefix of the note id, as printed by `run`.
+    const vaults = await provider.fetchAddressUTxOs(meridianAddress(dep));
+    const unit = vaults.flatMap((u) => u.output.amount.map((a) => a.unit))
+      .find((u) => u.slice(56).startsWith("00" + resumeId));
+    if (!unit) throw new Error(`No note starting with ${resumeId}.`);
+    noteId = unit.slice(58);
+    console.log(`• Resuming note ${noteId.slice(0, 12)}…`);
+  } else {
+    const created = createNoteParts({ dep, seed: await seedOf(issuer.ctx), terms, validFrom: slotStart(builder, now - 60_000) });
+    noteId = created.noteId;
+    await step(`Issuer creates note ${noteId.slice(0, 12)}…`, issuer.ctx, created.parts);
+  }
+  const unitPrice = (await findVault(provider, dep, noteId)).datum.terms.unitPrice;
 
-  for (const [who, name, units] of [[alice, "Alice", 1_000n], [bob, "Bob", 1_500n]] as const) {
-    const v = await findVault(provider, dep, noteId);
-    await step(`${name} buys ${units} units (${fmt(units * terms.unitPrice)})`, who.ctx,
-      buyParts({ dep, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh }));
+  if ((await findVault(provider, dep, noteId)).datum.stage.kind === "funding") {
+    for (const [who, name, units] of [[alice, "Alice", 1_000n], [bob, "Bob", 1_500n]] as const) {
+      if ((await findPositions(provider, dep, noteId, who.pkh)).length > 0) continue;
+      await step(`${name} buys ${units} units (${fmt(units * unitPrice)})`, who.ctx, async () => {
+        const v = await findVault(provider, dep, noteId);
+        return buyParts({ dep, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh });
+      });
+    }
+    await step("Issuer closes the raise: $250k in, 5% reserve → Vesting, 0.75% fee → treasury", issuer.ctx, async () => {
+      const v = await findVault(provider, dep, noteId);
+      return closeFundingParts({
+        dep, vaultUtxo: v.utxo, vault: v.datum, settings: dep.settings,
+        settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
+        validFrom: slotStart(builder, Date.now() - 60_000),
+      });
+    });
   }
 
+  // Steps below read fresh chain state inside the step, so a retry (or a
+  // resumed run) never repeats what is already on-chain.
   let v = await findVault(provider, dep, noteId);
-  await step("Issuer closes the raise: $250k in, 5% reserve → Vesting, 0.75% fee → treasury", issuer.ctx,
-    closeFundingParts({
-      dep, vaultUtxo: v.utxo, vault: v.datum, settings: dep.settings,
-      settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
-      validFrom: slotStart(builder, Date.now() - 60_000),
-    }));
+  if (v.datum.stage.kind === "active" && v.datum.stage.paid === 0n) {
+    await step(`Month 1 revenue: 12% of $250k MRR = ${fmt(usd(30_000))} into the vault`, issuer.ctx, async () => {
+      const vv = await findVault(provider, dep, noteId);
+      return depositParts({
+        dep, vaultUtxo: vv.utxo, vault: vv.datum, amount: usd(30_000), settings: dep.settings,
+        settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
+      });
+    });
+  }
 
-  v = await findVault(provider, dep, noteId);
-  await step(`Month 1 revenue: 12% of $250k MRR = ${fmt(usd(30_000))} into the vault`, issuer.ctx,
-    depositParts({
-      dep, vaultUtxo: v.utxo, vault: v.datum, amount: usd(30_000), settings: dep.settings,
-      settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
-    }));
-
+  const claim = async (who: typeof alice, name: string) => {
+    let payout = 0n;
+    await step(`${name} claims`, who.ctx, async () => {
+      const vv = await findVault(provider, dep, noteId);
+      const [pos] = await findPositions(provider, dep, noteId, who.pkh);
+      if (!pos) throw new Error(`no position for ${name} yet`);
+      const c = claimParts({ dep, vaultUtxo: vv.utxo, vault: vv.datum, positionUtxo: pos.utxo, position: pos.datum, ownerAddress: who.address });
+      if (c.payout === 0n) throw new Error(`${name} has nothing to claim`);
+      payout = c.payout;
+      return c.parts;
+    });
+    console.log(`    → ${name} received ${fmt(payout)}`);
+  };
   for (const [who, name] of [[alice, "Alice"], [bob, "Bob"]] as const) {
     const vv = await findVault(provider, dep, noteId);
     const [pos] = await findPositions(provider, dep, noteId, who.pkh);
-    const c = claimParts({ dep, vaultUtxo: vv.utxo, vault: vv.datum, positionUtxo: pos.utxo, position: pos.datum, ownerAddress: who.address });
-    await step(`${name} claims ${fmt(c.payout)}`, who.ctx, c.parts);
+    if (!pos || pendingPayout(pos.datum, vv.datum) > 0n) await claim(who, name);
   }
 
-  v = await findVault(provider, dep, noteId);
-  const pull = pullReserveParts({
-    dep, vaultUtxo: v.utxo, vault: v.datum,
-    vestingUtxo: (await findReserve(provider, dep, noteId))!,
-    validFrom: slotStart(builder, Date.now() - 60_000),
+  let pulled = 0n;
+  await step("Anyone streams the vested reserve into the vault", bob.ctx, async () => {
+    const vv = await findVault(provider, dep, noteId);
+    const reserve = await findReserve(provider, dep, noteId);
+    if (!reserve) throw new Error("reserve not found yet");
+    const pull = pullReserveParts({ dep, vaultUtxo: vv.utxo, vault: vv.datum, vestingUtxo: reserve, validFrom: slotStart(builder, Date.now() - 60_000) });
+    pulled = pull.pulled;
+    return pull.parts;
   });
-  await step(`Anyone streams the vested reserve into the vault: ${fmt(pull.pulled)}`, bob.ctx, pull.parts);
+  console.log(`    → ${fmt(pulled)} of reserve now distributable to holders`);
 
   v = await findVault(provider, dep, noteId);
   if (v.datum.stage.kind === "active") {
@@ -188,7 +243,7 @@ async function runStory() {
 }
 
 const cmd = process.argv[2];
-(cmd === "setup" ? setup() : cmd === "run" ? runStory() : Promise.reject(new Error("usage: demo.ts setup|run")))
+(cmd === "setup" ? setup() : cmd === "run" ? runStory(process.argv[3]) : Promise.reject(new Error("usage: demo.ts setup|run")))
   .catch((e) => {
     console.error(`\n✗ ${e instanceof Error ? e.message : e}`);
     process.exit(1);

@@ -36,7 +36,8 @@ export type ChainProvider = BlockfrostProvider | YaciProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string };
+  | { kind: "blockfrost"; url: string }
+  | { kind: "blockfrost"; projectId: string };
 
 export type MeridianEnv = {
   network: Network;
@@ -80,9 +81,15 @@ export function loadEnv(
   if (indexerUrl) {
     const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
+  } else if ((process.env.BLOCKFROST_PROJECT_ID ?? "").trim()) {
+    // A blockfrost.io project id (e.g. "preprod…") — the provider picks the
+    // network from its prefix.
+    provider = { kind: "blockfrost", projectId: process.env.BLOCKFROST_PROJECT_ID!.trim() };
   } else {
     const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
-    if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
+    if (!apiKey) missing.push("DEMETER_API_KEY or BLOCKFROST_PROJECT_ID (or start a local devnet: INDEXER_URL)");
+    else if (apiKey.startsWith("utxorpc"))
+      missing.push("DEMETER_API_KEY is a UTxO RPC key: create a *Blockfrost* port in Demeter and use its key");
     provider = {
       kind: "blockfrost",
       url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
@@ -112,8 +119,8 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
   }
-  // A URL (not a project id) selects Mesh's custom-endpoint mode.
-  return new BlockfrostProvider(config.url);
+  // A URL selects Mesh's custom-endpoint mode (Demeter); a project id, blockfrost.io.
+  return new BlockfrostProvider("url" in config ? config.url : config.projectId);
 }
 
 /**
