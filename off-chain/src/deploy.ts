@@ -51,8 +51,12 @@ export type Ctx = {
 };
 
 /** Build with `ctx.wallet` as payer, sign, submit and wait for it. */
-export async function run(ctx: Ctx, parts: PartEntry[]): Promise<string> {
-  const built = await ctx.builder.build(parts, { payer: ctx.wallet });
+export async function run(
+  ctx: Ctx,
+  parts: PartEntry[],
+  options: { canSelect?: (utxo: { txHash: string; outputIndex: number }) => boolean } = {},
+): Promise<string> {
+  const built = await ctx.builder.build(parts, { payer: ctx.wallet, ...options });
   await built.sign();
   await built.submit();
   await ctx.confirm(built.txHash);
