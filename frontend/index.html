@@ -3,62 +3,142 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#141318" />
     <title>Meridian (preprod)</title>
-    <style>
-      body { font-family: system-ui, sans-serif; max-width: 980px; margin: 24px auto; padding: 0 16px; }
-      section { border: 1px solid #ccc; padding: 12px 16px; margin: 12px 0; }
-      table { border-collapse: collapse; width: 100%; font-size: 14px; }
-      td, th { border-bottom: 1px solid #eee; padding: 6px; text-align: left; vertical-align: top; }
-      input { width: 90px; }
-      code { font-size: 12px; }
-      #log { font-family: monospace; font-size: 12px; white-space: pre-wrap; }
-      button { margin: 2px; }
-    </style>
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/global.css" />
+    <link rel="stylesheet" href="/src/styles/layout.css" />
+    <link rel="stylesheet" href="/src/styles/components.css" />
+    <link rel="stylesheet" href="/src/styles/dashboard.css" />
+    <link rel="stylesheet" href="/src/styles/workspace.css" />
   </head>
   <body>
-    <h1>Meridian</h1>
-    <p>Revenue-backed notes on Cardano preprod. Unstyled prototype.</p>
+    <header class="masthead shell">
+      <h1><a href="#dashboard-title"><img src="/brand/meridian-horizontal-dark.svg" alt="Meridian" width="150" /></a></h1>
+      <nav class="top-nav" aria-label="Meridian">
+        <a href="#notes-title" id="nav-explore">Explore</a>
+        <a href="#activity-title" id="nav-activity">Activity</a>
+      </nav>
+      <div class="header-actions">
+        <span class="badge network-badge">Cardano preprod</span>
+        <details class="wallet-menu">
+          <summary id="wallet-title">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="5" width="14" height="10" rx="2"/><path d="M17 8h-4a2 2 0 0 0 0 4h4"/></svg>
+            Wallet
+          </summary>
+          <div class="wallet-popover">
+            <div id="wallets" class="button-group"></div>
+            <p id="me" class="muted" role="status">Not connected.</p>
+            <button id="mint" class="button-secondary" disabled>Mint 10,000 test tUSDCx</button>
+            <section class="compliance-card" aria-labelledby="kyc-title">
+              <h2 id="kyc-title" class="financial-label">Investor verification</h2>
+              <p id="kyc" class="muted" role="status">Connect a wallet to see your status.</p>
+              <details class="operations-panel">
+                <summary>Manage allow-list</summary>
+                <div class="operation-content">
+                  <label class="field" for="kyc-addr">Investor address
+                    <input id="kyc-addr" placeholder="addr_test1…" />
+                  </label>
+                  <button id="kyc-add" class="button-secondary" disabled>Add to allow-list (admin only)</button>
+                </div>
+              </details>
+            </section>
+          </div>
+        </details>
+      </div>
+    </header>
+    <main class="shell">
+      <div id="explore-view">
+        <div class="overview" id="financial-overview" aria-busy="true">
+          <section class="capital-panel" aria-labelledby="dashboard-title">
+            <div class="capital-heading">
+              <h2 class="financial-label" id="capital-title">Capital overview</h2>
+              <h3 class="intro" id="dashboard-title">Revenue-backed notes</h3>
+            </div>
+            <div id="capital-chart" class="chart-content"><p class="chart-skeleton">Loading capital data…</p></div>
+          </section>
+          <section class="allocation-panel" aria-labelledby="allocation-title">
+            <h2 class="financial-label" id="allocation-title">Capital by issuer</h2>
+            <div id="allocation-chart" class="chart-content"><p class="chart-skeleton">Loading allocation…</p></div>
+          </section>
+        </div>
 
-    <section>
-      <h2>Wallet</h2>
-      <div id="wallets"></div>
-      <p id="me">Not connected.</p>
-      <button id="mint" disabled>Mint 10,000 test tUSDCx</button>
-    </section>
+        <section class="explore-section" aria-labelledby="notes-title">
+          <div class="section-header">
+            <h2 id="notes-title">Explore notes</h2>
+            <div class="button-group">
+              <button id="refresh" class="button-secondary">Refresh</button>
+              <button id="open-create" type="button">Create note</button>
+            </div>
+          </div>
+          <div id="notes" aria-busy="true"><p class="chart-skeleton">Loading notes…</p></div>
+        </section>
 
-    <section>
-      <h2>Investor allow-list (KYC)</h2>
-      <p id="kyc">Connect a wallet to see your status.</p>
-      Add address <input id="kyc-addr" style="width: 420px" placeholder="addr_test1…" />
-      <button id="kyc-add" disabled>Add to allow-list (admin only)</button>
-    </section>
+      </div>
 
-    <section>
-      <h2>Create a note</h2>
-      Price per unit ($) <input id="price" value="100" />
-      Max units <input id="max" value="100" />
-      Cap (×) <input id="cap" value="1.10" />
-      Reserve (%) <input id="reserve" value="5" />
-      Funding window (min) <input id="window" value="30" />
-      Maturity (min) <input id="maturity" value="60" />
-      Collateral (tUSDCx) <input id="collateral" value="1000" title="Pledged with the note: back to you on repayment, to the trustee on default" /><br />
-      Company <input id="c-name" style="width: 180px" value="Acme Route Optimizer" />
-      Sector <input id="c-sector" style="width: 160px" value="B2B SaaS · Logistics" />
-      Revenue <input id="c-revenue" style="width: 120px" value="$3.0M ARR" /><br />
-      Description <input id="c-desc" style="width: 600px" value="Route planning for mid-size delivery fleets in LatAm." />
-      <button id="create" disabled>Create note (you are the issuer)</button>
-    </section>
+      <section id="activity-view" class="activity-panel" aria-labelledby="activity-title" hidden>
+        <p class="financial-label">Current session</p>
+        <h2 id="activity-title" tabindex="-1">Transaction activity</h2>
+        <p class="activity-empty muted">No activity in this session yet. Actions you take in Meridian appear here.</p>
+        <ol id="activity-timeline" aria-label="Recent operations" aria-live="polite"></ol>
+        <details class="operations-panel technical-log">
+          <summary>Technical log</summary>
+          <div id="log" role="log" aria-relevant="additions text"></div>
+        </details>
+      </section>
 
-    <section>
-      <h2>Notes <button id="refresh">Refresh</button></h2>
-      <div id="notes">Loading…</div>
-    </section>
-
-    <section>
-      <h2>Log</h2>
-      <div id="log"></div>
-    </section>
-
+      <dialog id="create-dialog" aria-labelledby="create-title">
+        <div class="dialog-header">
+          <h2 id="create-title">Create a note</h2>
+          <button id="close-create" type="button" class="button-secondary" aria-label="Close create note" autofocus>Close</button>
+        </div>
+        <div class="create-layout">
+          <div class="create-fields">
+            <fieldset>
+              <legend>Company information</legend>
+              <div class="fields company-fields">
+                <label class="field" for="c-name">Company<input id="c-name" value="Acme Route Optimizer" /></label>
+                <label class="field" for="c-sector">Sector<input id="c-sector" value="B2B SaaS · Logistics" /></label>
+                <label class="field" for="c-revenue">Revenue<input id="c-revenue" value="$3.0M ARR" /></label>
+                <label class="field field-wide" for="c-desc">Description<input id="c-desc" value="Route planning for mid-size delivery fleets in LatAm." /></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Financing terms</legend>
+              <div class="fields">
+                <label class="field" for="price">Price per unit ($)<input id="price" value="100" inputmode="decimal" /></label>
+                <label class="field" for="max">Max units<input id="max" value="100" inputmode="numeric" /></label>
+                <label class="field" for="cap">Cap (×)<input id="cap" value="1.10" inputmode="decimal" /></label>
+                <label class="field" for="reserve">Reserve (%)<input id="reserve" value="5" inputmode="decimal" /></label>
+                <label class="field field-wide" for="collateral">Collateral (tUSDCx)
+                  <input id="collateral" value="1000" inputmode="decimal" title="Pledged with the note: back to you on repayment, to the trustee on default" />
+                </label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Timing</legend>
+              <div class="fields">
+                <label class="field" for="window">Funding window (min)<input id="window" value="30" inputmode="numeric" /></label>
+                <label class="field" for="maturity">Maturity (min)<input id="maturity" value="60" inputmode="numeric" /></label>
+              </div>
+            </fieldset>
+          </div>
+          <section class="raise-summary" aria-labelledby="raise-title">
+            <h3 id="raise-title" class="financial-label">At maximum funding</h3>
+            <p class="financial-label">Gross funding</p>
+            <p id="raise-gross" class="raise-total">—</p>
+            <dl>
+              <div><dt>Reserve withheld</dt><dd id="raise-reserve">—</dd></div>
+              <div><dt>Issuance fee at close</dt><dd id="raise-fee">—</dd></div>
+              <div><dt>Net proceeds at close</dt><dd id="raise-net">—</dd></div>
+              <div><dt>Contractual repayment cap</dt><dd id="raise-cap">—</dd></div>
+            </dl>
+            <p class="muted">Net proceeds deduct the reserve and the issuance fee charged at close. Network fees and later fees are outside this estimate.</p>
+          </section>
+        </div>
+        <div class="dialog-footer"><button id="create" disabled>Create note (you are the issuer)</button></div>
+      </dialog>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

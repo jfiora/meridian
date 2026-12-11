@@ -1,0 +1,110 @@
+.top-nav a[aria-current="page"] {
+  background: var(--surface);
+  color: var(--text);
+}
+.wallet-popover { max-height: min(80dvh, 34rem); overflow: auto; }
+.compliance-card {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3);
+  background: var(--surface-interactive);
+  border-radius: var(--radius-card);
+}
+.compliance-card .operations-panel { background: transparent; border-top: 1px solid var(--divider); border-radius: 0; }
+.compliance-card .operations-panel summary { padding-inline: 0; }
+.compliance-card .operation-content { padding-inline: 0; }
+
+#create-dialog {
+  width: min(calc(100% - 2rem), 60rem);
+  max-height: min(90dvh, 52rem);
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-card);
+  overflow: auto;
+}
+#create-dialog::backdrop { background: color-mix(in srgb, var(--background) 78%, transparent); }
+.dialog-header, .dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  background: var(--surface);
+  position: sticky;
+  z-index: 1;
+}
+.dialog-header { top: 0; border-bottom: 1px solid var(--divider); }
+.dialog-header h2 { font-size: 1.2rem; }
+.dialog-footer { bottom: 0; justify-content: end; border-top: 1px solid var(--divider); }
+.create-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+.create-fields { display: grid; gap: var(--space-5); min-width: 0; }
+.create-fields .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.raise-summary { padding: var(--space-4); border-radius: var(--radius-card); background: var(--background); }
+.raise-summary h3 { margin-bottom: var(--space-3); }
+.raise-summary .raise-total { font-size: clamp(1.5rem, 4vw, 2.1rem); letter-spacing: -.04em; }
+.raise-summary dl { margin: var(--space-3) 0; }
+.raise-summary dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--divider);
+}
+.raise-summary dd { margin: 0; color: var(--text); text-align: end; }
+.raise-summary dt, .raise-summary .muted { color: var(--text-muted); font-size: var(--text-sm); }
+
+.activity-panel { max-width: 54rem; margin: var(--space-6) auto 0; }
+.activity-panel h2 { margin: var(--space-2) 0 var(--space-4); font-size: var(--text-title); }
+#activity-timeline { list-style: none; padding: 0; margin: 0; }
+.activity-entry {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--divider);
+}
+.activity-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--surface-interactive);
+  color: var(--accent);
+}
+.activity-entry time { color: var(--text-muted); font-size: var(--text-sm); }
+.activity-entry[data-status="Failed"] .activity-state { color: var(--risk); }
+.activity-entry[data-status="Submitted"] .activity-state { color: var(--accent); }
+.technical-log { margin-top: var(--space-4); }
+.technical-log #log { padding-inline: var(--space-4); }
+
+@media (max-width: 43rem) {
+  #create-dialog {
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .create-layout { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); }
+  .dialog-footer { padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); }
+  .dialog-footer button { width: 100%; }
+  .activity-entry { grid-template-columns: 2rem minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); }
+  .activity-icon { grid-row: 1 / span 2; }
+  .activity-entry time { grid-column: 2; grid-row: 2; }
+  .activity-state { grid-column: 3; grid-row: 1 / span 2; }
+}
