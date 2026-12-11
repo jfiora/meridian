@@ -1,0 +1,89 @@
+// Line icons from the Figma file: 24px grid, 1.5px stroke, rounded ends.
+import Svg, { Circle, Ellipse, Path, Polyline, Rect } from "react-native-svg";
+
+import { color } from "@/theme";
+
+const shapes = {
+  portfolio: <Path d="M4 20V11M10 20V5M16 20v-6M21 20H3" />,
+  explore: (
+    <>
+      <Circle cx={12} cy={12} r={9} />
+      <Ellipse cx={12} cy={12} rx={4} ry={9} />
+      <Path d="M3 12h18" />
+    </>
+  ),
+  activity: <Path d="M3 12h4l3-7 4 14 3-7h4" />,
+  wallet: (
+    <>
+      <Rect x={3} y={6} width={18} height={14} rx={2} />
+      <Path d="M3 10h18M16 15h2" />
+    </>
+  ),
+  "chevron-right": <Path d="m9 6 6 6-6 6" />,
+  "arrow-left": <Path d="M19 12H5M11 6l-6 6 6 6" />,
+  bell: (
+    <>
+      <Path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4l2-2Z" />
+      <Path d="M10 21a2 2 0 0 0 4 0" />
+    </>
+  ),
+  shield: (
+    <>
+      <Path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6l-7-3Z" />
+      <Path d="m9 12 2 2 4-4" />
+    </>
+  ),
+  info: (
+    <>
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="M12 11v5M12 8h.01" />
+    </>
+  ),
+  external: <Path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
+  plus: <Path d="M12 5v14M5 12h14" />,
+  "arrow-down": <Path d="M12 5v14M6 13l6 6 6-6" />,
+  "arrow-up": <Path d="M12 19V5M6 11l6-6 6 6" />,
+  copy: (
+    <>
+      <Rect x={9} y={9} width={11} height={11} rx={2} />
+      <Path d="M5 15V6a1 1 0 0 1 1-1h9" />
+    </>
+  ),
+  check: <Path d="m5 12 5 5 9-10" />,
+  user: (
+    <>
+      <Circle cx={12} cy={8} r={4} />
+      <Path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5" />
+    </>
+  ),
+  coins: (
+    <>
+      <Ellipse cx={12} cy={7} rx={7} ry={3} />
+      <Path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5" />
+    </>
+  ),
+  filter: <Path d="M4 6h16M7 12h10M10 18h4" />,
+} as const;
+
+export type IconName = keyof typeof shapes;
+
+export function Icon({ name, size = 24, tint = color.textMuted, weight = 1.5 }: { name: IconName; size?: number; tint?: string; weight?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={tint} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round">
+      {shapes[name]}
+    </Svg>
+  );
+}
+
+// Meridian symbol: globe in Violet Steel, Λ peak in Silver Lilac (or gold).
+export function Symbol({ size = 32, peak = color.accent }: { size?: number; peak?: string }) {
+  const k = 400 / size;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 400 400" fill="none">
+      <Circle cx={200} cy={200} r={177.5} stroke={color.lineStrong} strokeWidth={Math.max(5, 1.2 * k)} />
+      <Ellipse cx={200} cy={200} rx={83} ry={177.5} stroke={color.lineStrong} strokeWidth={Math.max(5, 1.2 * k)} />
+      <Path d="M25 107h350M22.5 200h355M25 293h350" stroke={color.lineStrong} strokeWidth={Math.max(5, 1.2 * k)} />
+      <Polyline points="122.5,248.5 200,89.5 277.5,248.5" stroke={peak} strokeWidth={Math.max(14, 3.2 * k)} strokeLinejoin="round" />
+    </Svg>
+  );
+}
