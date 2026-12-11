@@ -55,7 +55,7 @@ const ORBITS = [
 const NOTE_POLICY = "c32d6f8f854e9418e17c72c5944f5d72a698cacb66eb55821aadd493";
 const GITHUB = "https://github.com/jfiora/meridian";
 const X = "https://x.com/MeridianOnADA";
-const APP_URL = import.meta.env.VITE_APP_URL || "/app.html";
+const APP_URL = import.meta.env.VITE_APP_URL || "https://app.joinmeridian.xyz";
 
 const ROLES = [
   {
