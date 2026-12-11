@@ -44,6 +44,7 @@ const explorer = (h: string) =>
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fmt = (n: bigint) => `${(Number(n) / 1e6).toLocaleString("en-US")} USDCx`;
 const USDCX = Buffer.from("USDCx").toString("hex");
+const TRUCK = Buffer.from("TRUCK").toString("hex");
 
 const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x), 2);
 const parse = <T>(s: string): T =>
@@ -125,6 +126,9 @@ async function setup() {
     { address: bob.address, amount: 1_000_000_000_000n },
   ]);
   console.log(stablePolicy);
+  process.stdout.write("• Tokenize the issuer's collateral: 2 delivery trucks ... ");
+  await mintStable(issuer.ctx, TRUCK, [{ address: issuer.address, amount: 2n }]);
+  console.log("TRUCK × 2");
   console.log("• Deploy: CIP-113 core → treasury (Settings + Smart wallet) → allow-list → protocol Settings → units module → reference scripts ...");
   const dep = await deployProtocol(issuer.ctx, {
     members: [issuer.pkh],
@@ -172,6 +176,8 @@ async function runStory(resumeId?: string) {
       seed: await seedOf(issuer.ctx),
       terms,
       validFrom: slotStart(builder, now - 60_000),
+      // Pledged with the note: back to Acme once repaid, to the trustee on default.
+      collateral: { [stablePolicy + TRUCK]: 2n },
       company: {
         name: "Acme Route Optimizer",
         sector: "B2B SaaS · Logistics",
@@ -181,7 +187,7 @@ async function runStory(resumeId?: string) {
       },
     });
     noteId = created.noteId;
-    await step(`Issuer creates note ${noteId.slice(0, 12)}…`, issuer.ctx, created.parts);
+    await step(`Issuer creates note ${noteId.slice(0, 12)}… pledging 2 tokenized trucks as collateral`, issuer.ctx, created.parts);
   }
   const unitPrice = (await findVault(provider, dep, noteId)).datum.terms.unitPrice;
   // Note units are CIP-113 programmable tokens held at the programmable logic base.
