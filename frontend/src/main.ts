@@ -2,6 +2,8 @@
 // note, buy, close, deposit revenue, claim, pull the reserve. Every action uses
 // the same builders as the off-chain library and the e2e test.
 
+import { percent, renderOverview } from "./dashboard";
+import { appendActivity, setupWorkspace } from "./workspace";
 import deploymentJson from "../../off-chain/deployment.preprod.json?raw";
 import {
   BlockfrostProvider,
@@ -20,7 +22,7 @@ import {
   findAllowlist,
   findHoldings,
   findPledges,
-  noteStatus,
+  noteStatus as protocolNoteStatus,
   releaseParts,
   seizeParts,
   findReserve,
@@ -54,18 +56,27 @@ const configured = env.VITE_BLOCKFROST_PROJECT_ID
       ? new KoiosProvider("preprod", env.VITE_KOIOS_TOKEN)
       : undefined;
 if (!configured) {
-  document.body.innerHTML =
-    "<h1>Meridian</h1><p>Set a chain provider key in <code>frontend/.env.local</code> " +
-    "(see <code>frontend/.env.example</code>): a Blockfrost project id, a Demeter Blockfrost key or a Koios token. Then restart the dev server.</p>";
+  document.querySelector("main")!.innerHTML =
+    "<section class=\"panel\"><h2>Chain provider required</h2><p>Set a chain provider key in <code>frontend/.env.local</code> " +
+    "(see <code>frontend/.env.example</code>): a Blockfrost project id, a Demeter Blockfrost key or a Koios token. Then restart the dev server.</p></section>";
   throw new Error("No provider configured");
 }
+setupWorkspace(dep.settings.issueFeeBps);
 const provider = configured;
 const builder = new TxBuilder({ network: "preprod", provider });
 
 const $ = (id: string) => document.getElementById(id)!;
 const USD = 1_000_000n; // 6 decimals
 const usd = (n: bigint) => `$${(Number(n) / 1e6).toLocaleString("en-US")}`;
-const log = (msg: string) => ($("log").textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + $("log").textContent);
+function log(msg: string) {
+  const date = new Date();
+  appendActivity(msg, date);
+  const entry = document.createElement("span");
+  entry.textContent = `${date.toLocaleTimeString()}  ${msg}\n`;
+  if (msg.includes(": submitted ")) entry.className = "log-submitted";
+  if (msg.includes(": ✗ ")) entry.className = "log-error";
+  $("log").prepend(entry);
+}
 
 let wallet: BrowserWallet | undefined;
 let me = { address: "", pkh: "" };
@@ -164,7 +175,6 @@ async function vaultOf(noteId: string) {
 }
 
 function act(noteId: string, action: string, input?: string) {
-  const amount = BigInt(Math.round(Number(input ?? "0") * 1e6));
   switch (action) {
     case "buy":
       return send("Buy", async () => {
@@ -184,6 +194,7 @@ function act(noteId: string, action: string, input?: string) {
       });
     case "deposit":
       return send("Deposit revenue", async () => {
+        const amount = BigInt(Math.round(Number(input ?? "0") * 1e6));
         const v = await vaultOf(noteId);
         return depositParts({
           dep, vaultUtxo: v.utxo, vault: v.datum, amount, settings: dep.settings,
@@ -250,15 +261,46 @@ function act(noteId: string, action: string, input?: string) {
   }
 }
 
-// ---------------------------------------------------------------- notes table
+// ---------------------------------------------------------------- notes
 
-const LABEL = { funding: "Funding", refundable: "Raise failed · refunds open", repaying: "Repaying", repaid: "✓ Repaid", late: "Late (past maturity)", default: "⚠ Default (past recovery)" };
+function noteProgress(label: string, value: bigint, total: bigint) {
+  if (total <= 0n) return "";
+  const progress = percent(value, total);
+  return `<div class="note-progress"><progress aria-label="${label}" max="100" value="${progress}"></progress><span>${progress}%</span></div>`;
+}
 
-function status(v: VaultDatum) {
-  const s = LABEL[noteStatus(v)];
-  if (v.stage.kind === "funding") return `${s} · ${v.sold}/${v.terms.maxUnits} units sold`;
+const noteBadges: Record<ReturnType<typeof protocolNoteStatus>, { label: string; tone: string }> = {
+  funding: { label: "Funding", tone: "funding" },
+  refundable: { label: "Funding expired", tone: "expired" },
+  repaying: { label: "Repaying", tone: "active" },
+  repaid: { label: "Repaid", tone: "active" },
+  late: { label: "Late", tone: "expired" },
+  default: { label: "Default", tone: "expired" },
+};
+
+function noteBadge(status: ReturnType<typeof protocolNoteStatus>) {
+  const { label, tone } = noteBadges[status];
+  return `<span class="badge badge-${tone}">${label}</span>`;
+}
+
+function noteStatus(v: VaultDatum) {
+  if (v.stage.kind === "funding") {
+    return `<p class="financial-label">Funding</p>
+      <p class="metric">${usd(v.sold * v.terms.unitPrice)} <span class="metric-target">of ${usd(v.terms.maxUnits * v.terms.unitPrice)}</span></p>
+      ${noteProgress("Funding progress", v.sold, v.terms.maxUnits)}
+      <p class="muted">${v.sold} of ${v.terms.maxUnits} units sold · ${Date.now() > v.terms.fundingDeadline ? "Funding closed" : `Closes ${new Date(v.terms.fundingDeadline).toLocaleString()}`}</p>`;
+  }
   const cap = capOf(v.terms, v.stage.raised);
-  return `${s} · raised ${usd(v.stage.raised)} · repaid ${usd(v.stage.paid)} / ${usd(cap)}`;
+  return `<p class="financial-label">Repaid</p>
+    <p class="metric">${usd(v.stage.paid)} <span class="metric-target">/ ${usd(cap)}</span></p>
+    ${noteProgress("Repayment progress", v.stage.paid, cap)}
+    <p class="note-raised"><span class="financial-label">Raised</span> <strong>${usd(v.stage.raised)}</strong></p>`;
+}
+
+function escapeText(value: string) {
+  const element = document.createElement("span");
+  element.textContent = value;
+  return element.innerHTML;
 }
 
 function collateralText(pledges: { output: { amount: { unit: string; quantity: string }[] } }[]) {
@@ -269,35 +311,125 @@ function collateralText(pledges: { output: { amount: { unit: string; quantity: s
 }
 
 async function refresh() {
+  $("notes").setAttribute("aria-busy", "true");
+  document.getElementById("financial-overview")?.setAttribute("aria-busy", "true");
   try {
     const vaults = await listVaults(provider, dep);
-    const rows = await Promise.all(vaults.map(async ({ datum: v }) => {
+    const cards = await Promise.all(vaults.map(async ({ datum: v }) => {
       const mine = me.pkh ? await holdingsOf(v.noteId, me.pkh) : [];
       const units = mine.reduce((s, p) => s + p.datum.units, 0n);
       const pending = mine.reduce((s, p) => s + pendingPayout(p.datum, v), 0n);
       const isIssuer = me.pkh === v.terms.issuer;
       const btn = (action: string, label: string, input?: string) =>
-        `<button data-note="${v.noteId}" data-action="${action}"${input ? ` data-input="${input}"` : ""}>${label}</button>`;
-      const expired = Date.now() > v.terms.fundingDeadline;
+        `<button class="${action === "buy" || action === "claim" ? "" : "button-secondary"}" data-note="${v.noteId}" data-action="${action}"${input ? ` data-input="${input}"` : ""}>${label}</button>`;
+      const status = protocolNoteStatus(v);
+      const expired = status === "refundable";
       const actions = !me.pkh ? "" : v.stage.kind === "funding"
         ? expired
-          ? `Funding window closed without closing the raise.${units > 0n ? btn("refund", `Refund ${usd(units * v.terms.unitPrice)}`) : ""}`
-          : `<input id="u-${v.noteId}" value="1" /> ${btn("buy", `Buy units (${usd(v.terms.unitPrice)} each)`, "u")}${isIssuer && v.sold > 0n ? btn("close", "Close funding") : ""}<br>closes ${new Date(v.terms.fundingDeadline).toLocaleString()}`
-        : `<input id="d-${v.noteId}" value="1000" /> ${btn("deposit", "Deposit revenue ($)", "d")}${btn("pull", "Pull reserve")}${pending > 0n ? btn("claim", `Claim ${usd(pending)}`) : ""}`;
+          ? `<p class="muted">Funding window closed without closing the raise.</p>${units > 0n ? btn("refund", `Refund ${usd(units * v.terms.unitPrice)}`) : ""}`
+          : `<div class="action-fields">
+              <label class="field">Units to buy<input id="u-${v.noteId}" value="1" inputmode="numeric" /></label>
+              <div class="button-group">${btn("buy", `Buy units (${usd(v.terms.unitPrice)} each)`, "u")}${isIssuer && v.sold > 0n ? btn("close", "Close funding") : ""}</div>
+            </div>`
+        : `<div class="action-fields">
+            <label class="field">Revenue ($)<input id="d-${v.noteId}" value="1000" inputmode="decimal" /></label>
+            <div class="button-group">${btn("deposit", "Deposit revenue ($)", "d")}${btn("pull", "Pull reserve")}${pending > 0n ? btn("claim", `Claim ${usd(pending)}`) : ""}</div>
+          </div>`;
       const pledges = await findPledges(provider, dep, v.noteId);
-      const st = noteStatus(v);
-      const collateralBtns = pledges.length === 0 ? "" :
-        (isIssuer && (st === "repaid" || st === "refundable") ? btn("release", "Release collateral") : "") +
-        (st === "default" ? btn("seize", "Seize collateral → trustee") : "");
+      const collateralButtons = pledges.length === 0 ? "" :
+        (isIssuer && (status === "repaid" || status === "refundable") ? btn("release", "Release collateral") : "") +
+        (status === "default" ? btn("seize", "Seize collateral → trustee") : "");
       const company = await fetchCompany(provider as never, dep, v.noteId);
-      const who = company ? `<b>${company.name}</b><br>${company.sector} · ${company.revenue}<br><small>${company.description}</small><br>` : "";
-      return `<tr><td>${who}<code>${v.noteId.slice(0, 12)}…</code>${isIssuer ? "<br>(you issued)" : ""}</td>
-        <td>${status(v)}<br>cap ${Number(v.terms.capBps) / 10_000}× · reserve ${Number(v.terms.reserveBps) / 100}% · ${collateralText(pledges)}${collateralBtns ? `<br>${collateralBtns}` : ""}</td>
-        <td>${units > 0n ? `${units} units<br><input id="tu-${v.noteId}" value="1" style="width:40px" /> to <input id="ta-${v.noteId}" placeholder="addr_test1…" style="width:140px" />${btn("transfer", "Transfer", "t")}` : "—"}</td><td>${actions}</td></tr>`;
+      const shortId = `${v.noteId.slice(0, 12)}…`;
+      const who = company
+        ? `<h3>${escapeText(company.name)}</h3>
+           <p class="muted">${escapeText(company.sector)} · ${escapeText(company.revenue)}</p>
+           <p class="note-description">${escapeText(company.description)}</p>
+           <code>${shortId}</code>`
+        : `<h3><code>${shortId}</code></h3>`;
+      const holdings = units > 0n
+        ? `<div class="note-section">
+            <h4>You hold <strong>${units} units</strong></h4>
+            <details class="transfer-details">
+              <summary>Transfer units</summary>
+              <div class="action-fields">
+                <label class="field">Units to transfer<input id="tu-${v.noteId}" value="1" inputmode="numeric" /></label>
+                <label class="field field-grow">Recipient address<input id="ta-${v.noteId}" placeholder="addr_test1…" /></label>
+                ${btn("transfer", "Transfer", "t")}
+              </div>
+            </details>
+          </div>`
+        : "";
+      const hasActions = Boolean(holdings || actions || collateralButtons);
+      return `<article class="note-card">
+        <div class="note-faces">
+          <div class="note-front">
+            <header class="note-company"><div>${who}${isIssuer ? '<p class="muted">You issued this note.</p>' : ""}</div>${noteBadge(status)}</header>
+            <div class="note-status">${noteStatus(v)}
+              ${pending > 0n && v.stage.kind !== "funding" ? `<p class="note-raised claimable"><span class="financial-label">Ready to claim</span> <strong>${usd(pending)}</strong></p>` : ""}
+              <dl class="note-terms">
+                <div><dt>Cap</dt><dd>${Number(v.terms.capBps) / 10_000}×</dd></div>
+                <div><dt>Reserve</dt><dd>${Number(v.terms.reserveBps) / 100}%</dd></div>
+              </dl>
+              <p class="muted note-collateral">${collateralText(pledges)}</p>
+            </div>
+          </div>
+          ${hasActions ? `<div class="note-back" id="note-actions-${v.noteId}" inert>
+            <div class="note-action-panel">
+              ${actions ? `<div class="note-section">${actions}</div>` : ""}
+              ${collateralButtons ? `<div class="note-section button-group">${collateralButtons}</div>` : ""}
+              ${holdings}
+            </div>
+          </div>` : ""}
+        </div>
+        ${hasActions ? `<div class="note-details">
+          <button class="note-flip-toggle" type="button" aria-expanded="false" aria-controls="note-actions-${v.noteId}">Holdings and actions</button>
+        </div>` : ""}
+      </article>`;
     }));
-    $("notes").innerHTML = vaults.length
-      ? `<table><tr><th>Note</th><th>Status</th><th>You hold</th><th>Actions</th></tr>${rows.join("")}</table>`
-      : "No notes yet.";
+    if (vaults.length) {
+      $("notes").innerHTML = `<div class="notes-list">${cards.join("")}</div>`;
+    } else {
+      $("notes").textContent = "No notes yet.";
+    }
+    renderOverview(vaults.map(({ datum }) => datum));
+    $("notes").querySelectorAll<HTMLElement>(".note-card").forEach(card => {
+      const toggle = card.querySelector<HTMLButtonElement>(".note-flip-toggle");
+      const front = card.querySelector<HTMLElement>(".note-front");
+      const back = card.querySelector<HTMLElement>(".note-back");
+      const faces = card.querySelector<HTMLElement>(".note-faces");
+      if (!toggle || !front || !back || !faces) return;
+
+      let turn = 0;
+      const showBack = (flipped: boolean) => {
+        const currentTurn = ++turn;
+        if (faces.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+        front.inert = true;
+        back.inert = true;
+        card.classList.toggle("is-flipped", flipped);
+        toggle.setAttribute("aria-expanded", String(flipped));
+        toggle.textContent = flipped ? "Back to note" : "Holdings and actions";
+        const enableFace = () => {
+          if (currentTurn === turn) (flipped ? back : front).inert = false;
+        };
+        const transition = faces.getAnimations()[0];
+        if (transition) void transition.finished.then(enableFace, enableFace);
+        else enableFace();
+      };
+      toggle.addEventListener("click", () => {
+        const flipped = !card.classList.contains("is-flipped");
+        if (flipped) {
+          $("notes").querySelector<HTMLButtonElement>(".is-flipped .note-flip-toggle")?.click();
+        }
+        showBack(flipped);
+      });
+      card.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || !card.classList.contains("is-flipped")) return;
+        event.preventDefault();
+        toggle.focus({ preventScroll: true });
+        showBack(false);
+      });
+    });
     $("notes").querySelectorAll("button[data-action]").forEach((b) => {
       const el = b as HTMLButtonElement;
       el.addEventListener("click", () => {
@@ -309,6 +441,9 @@ async function refresh() {
     });
   } catch (e) {
     $("notes").textContent = `Could not load notes: ${e instanceof Error ? e.message : String(e)}`;
+    renderOverview();
+  } finally {
+    $("notes").setAttribute("aria-busy", "false");
   }
 }
 
