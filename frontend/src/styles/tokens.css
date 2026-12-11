@@ -17,7 +17,9 @@
   --text: #eeeaf4;
   --highlight: #e3a04a;
   --risk: #e07a68;
-  --text-muted: #a9a3b6;
+  --text-muted: #9d97af;
+  --track: #34313d;
+  --chart-primary: #9d8ad5;
   --on-accent: var(--background);
   --divider: color-mix(in srgb, var(--border) 45%, transparent);
   --accent-hover: color-mix(in srgb, var(--accent) 75%, var(--text));
@@ -27,14 +29,14 @@
   --font: Inter, system-ui, sans-serif;
   --font-code: ui-monospace, monospace;
   --text-sm: 0.8125rem;
-  --text-base: 0.875rem;
-  --text-heading: 1rem;
+  --text-base: 0.9375rem;
+  --text-heading: 1.125rem;
   --text-metric: 1.375rem;
   --text-title: 1.5rem;
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
-  --radius-field: 0.625rem;
+  --radius-field: 0.5rem;
   --radius-card: 0.75rem;
   --radius-pill: 999px;
   --space-1: 0.25rem;

@@ -2,6 +2,7 @@
 // note, buy, close, deposit revenue, claim, pull the reserve. Every action uses
 // the same builders as the off-chain library and the e2e test.
 
+import { formatAsset, makeInvestmentReview, renderPositions, showNoteDetails } from "./investor";
 import { percent, renderOverview } from "./dashboard";
 import { appendActivity, setupWorkspace } from "./workspace";
 import deploymentJson from "../../off-chain/deployment.preprod.json?raw";
@@ -65,6 +66,7 @@ if (!configured) {
   throw new Error("No provider configured");
 }
 setupWorkspace(dep.settings.issueFeeBps);
+const reviewInvestment = makeInvestmentReview();
 const provider = configured;
 const builder = new TxBuilder({ network: "preprod", provider });
 
@@ -74,6 +76,8 @@ const usd = (n: bigint) => `$${(Number(n) / 1e6).toLocaleString("en-US")}`;
 function log(msg: string) {
   const date = new Date();
   appendActivity(msg, date);
+  $("latest-operation").parentElement!.hidden = false;
+  $("latest-operation").textContent = msg;
   const entry = document.createElement("span");
   entry.textContent = `${date.toLocaleTimeString()}  ${msg}\n`;
   if (msg.includes(": submitted ")) entry.className = "log-submitted";
@@ -92,15 +96,22 @@ $("wallets").innerHTML = installed.length
   : "No CIP-30 wallet found. Install Lace or Eternl and switch it to preprod.";
 $("wallets").querySelectorAll("button").forEach((b) =>
   b.addEventListener("click", async () => {
-    wallet = await BrowserWallet.enable((b as HTMLButtonElement).dataset.wallet!);
-    const address = await wallet.getChangeAddress();
-    me = { address, pkh: deserializeAddress(address).pubKeyHash };
-    $("me").innerHTML = `Connected: <code>${address}</code>`;
-    ($("mint") as HTMLButtonElement).disabled = false;
-    ($("create") as HTMLButtonElement).disabled = false;
-    ($("kyc-add") as HTMLButtonElement).disabled = false;
-    await refresh();
-    await refreshKyc();
+    try {
+      const connected = await BrowserWallet.enable((b as HTMLButtonElement).dataset.wallet!);
+      const address = await connected.getChangeAddress();
+      const pkh = deserializeAddress(address).pubKeyHash;
+      wallet = connected;
+      me = { address, pkh };
+      $("me").innerHTML = `Connected: <code>${address}</code>`;
+      ($("mint") as HTMLButtonElement).disabled = false;
+      ($("create") as HTMLButtonElement).disabled = false;
+      ($("kyc-add") as HTMLButtonElement).disabled = false;
+      await refresh();
+      await refreshKyc();
+    } catch (error) {
+      log(`Connect wallet: ✗ ${error instanceof Error ? error.message : String(error)}`);
+      $("me").textContent = "Could not connect to the selected wallet.";
+    }
   }),
 );
 
@@ -306,7 +317,7 @@ function escapeText(value: string) {
   return element.innerHTML;
 }
 
-function collateralText(pledges: { output: { amount: { unit: string; quantity: string }[] } }[]) {
+function collateralText(pledges: { output: { amount: { unit: string; quantity: string }[] } }[], html = true) {
   const stable = testStablePolicy() + TEST_STABLE_NAME;
   const total = pledges.flatMap((p) => p.output.amount).filter((a) => a.unit === stable).reduce((s, a) => s + BigInt(a.quantity), 0n);
   // Other pledged assets (e.g. tokenized vehicles) by their readable token name.
@@ -319,11 +330,45 @@ function collateralText(pledges: { output: { amount: { unit: string; quantity: s
       : "token";
     named.set(name, (named.get(name) ?? 0n) + BigInt(a.quantity));
   }
-  const parts = [total > 0n ? usd(total) : "", ...Array.from(named, ([n, q]) => `${q} × ${escapeText(n)}`)].filter(Boolean);
+  const parts = [total > 0n ? usd(total) : "", ...Array.from(named, ([n, q]) => `${q} × ${html ? escapeText(n) : n}`)].filter(Boolean);
   return pledges.length ? `Collateral: ${parts.join(" + ") || "ADA only"}` : "No collateral";
 }
 
+async function refreshWalletAssets() {
+  const connected = wallet;
+  if (!connected) return;
+  $("wallet-assets").hidden = false;
+  const stableUnit = testStablePolicy() + TEST_STABLE_NAME;
+  try {
+    const utxos = await connected.getUtxos();
+    if (connected !== wallet) return;
+    const assets = utxos.flatMap(utxo => utxo.output.amount);
+    for (const [id, unit] of [["wallet-ada", "lovelace"], ["wallet-stable", stableUnit]]) {
+      $(id).textContent = formatAsset(assets.filter(asset => asset.unit === unit)
+        .reduce((sum, asset) => sum + BigInt(asset.quantity), 0n));
+    }
+  } catch {
+    if (connected !== wallet) return;
+    for (const id of ["wallet-ada", "wallet-stable"]) $(id).textContent = "Unavailable";
+  }
+}
+
+function filterNotes() {
+  const status = ($("note-filter") as HTMLSelectElement).value;
+  const cards = $("notes").querySelectorAll<HTMLElement>("[data-note-status]");
+  cards.forEach(card => {
+    card.hidden = status === "closing"
+      ? card.dataset.noteStatus !== "funding" || Number(card.dataset.fundingDeadline) > Date.now() + 10 * 86_400_000
+      : status !== "all" && card.dataset.noteStatus !== status;
+  });
+  $("notes-filter-empty").hidden = !cards.length || Array.from(cards).some(card => !card.hidden);
+}
+
+$("note-filter").addEventListener("change", filterNotes);
+
 async function refresh() {
+  void refreshWalletAssets();
+  $("notes-filter-empty").hidden = true;
   $("notes").setAttribute("aria-busy", "true");
   document.getElementById("financial-overview")?.setAttribute("aria-busy", "true");
   try {
@@ -376,7 +421,9 @@ async function refresh() {
           </div>`
         : "";
       const hasActions = Boolean(holdings || actions || collateralButtons);
-      return `<article class="note-card">
+      const position = { noteId: v.noteId, title: company?.name ?? shortId, units,
+        issueCost: units * v.terms.unitPrice, claimable: pending, status: noteBadges[status].label };
+      const html = `<article class="note-card" id="note-${v.noteId}" data-note-status="${status}" data-funding-deadline="${v.terms.fundingDeadline}">
         <div class="note-faces">
           <div class="note-front">
             <header class="note-company"><div>${who}${isIssuer ? '<p class="muted">You issued this note.</p>' : ""}</div>${noteBadge(status)}</header>
@@ -397,16 +444,45 @@ async function refresh() {
             </div>
           </div>` : ""}
         </div>
-        ${hasActions ? `<div class="note-details">
-          <button class="note-flip-toggle" type="button" aria-expanded="false" aria-controls="note-actions-${v.noteId}">Holdings and actions</button>
-        </div>` : ""}
+        <div class="note-details note-card-controls">
+          <button class="button-secondary" type="button" data-view-note="${v.noteId}" aria-haspopup="dialog">Note details</button>
+          ${hasActions ? `<button class="note-flip-toggle" type="button" aria-expanded="false" aria-controls="note-actions-${v.noteId}">Holdings and actions</button>` : ""}
+        </div>
       </article>`;
+      return { html, position, description: company?.description ?? "", collateral: collateralText(pledges, false) };
     }));
     if (vaults.length) {
-      $("notes").innerHTML = `<div class="notes-list">${cards.join("")}</div>`;
+      $("notes").innerHTML = `<div class="notes-list">${cards.map(({ html }) => html).join("")}</div>`;
     } else {
       $("notes").textContent = "No notes yet.";
     }
+    filterNotes();
+    renderPositions(Boolean(me.pkh), cards.map(({ position }) => position).filter(position => position.units > 0n));
+    const noteData = new Map(vaults.map(({ datum }, index) => [datum.noteId, { datum, title: cards[index].position.title }]));
+    $("notes").querySelectorAll<HTMLButtonElement>("button[data-view-note]").forEach(button => {
+      button.addEventListener("click", () => {
+        const index = vaults.findIndex(({ datum }) => datum.noteId === button.dataset.viewNote);
+        if (index < 0) return;
+        const { datum: { terms, sold, stage, noteId } } = vaults[index];
+        const { position, description, collateral } = cards[index];
+        const raised = stage.kind === "active" ? stage.raised : sold * terms.unitPrice;
+        const target = stage.kind === "active" ? stage.raised : terms.maxUnits * terms.unitPrice;
+        showNoteDetails(position.title, description, [
+          ["Status", position.status],
+          ["Units funded", `${sold} / ${terms.maxUnits}`],
+          ["Price per unit", formatAsset(terms.unitPrice) + " tUSDCx"],
+          ["Capital raised", formatAsset(raised) + " tUSDCx"],
+          ["Repayment cap", formatAsset(capOf(terms, target)) + " tUSDCx"],
+          ...(stage.kind === "active" ? [["Total note repayments", formatAsset(stage.paid) + " tUSDCx"] as const] : []),
+          ["Reserve", `${Number(terms.reserveBps) / 100}%`],
+          ["Collateral", collateral],
+          ["Funding deadline", new Date(terms.fundingDeadline).toLocaleString()],
+          ["Maturity", new Date(terms.maturity).toLocaleString()],
+          ["Recovery", new Date(terms.recovery).toLocaleString()],
+          ["Note ID", noteId],
+        ]);
+      });
+    });
     renderOverview(vaults.map(({ datum }) => datum), names);
     $("notes").querySelectorAll<HTMLElement>(".note-card").forEach(card => {
       const toggle = card.querySelector<HTMLButtonElement>(".note-flip-toggle");
@@ -451,12 +527,32 @@ async function refresh() {
         const prefix = el.dataset.input;
         const read = (id: string) => ($(`${id}-${el.dataset.note}`) as HTMLInputElement).value;
         const value = prefix === "t" ? `${read("tu")}|${read("ta")}` : prefix ? read(prefix) : undefined;
-        act(el.dataset.note!, el.dataset.action!, value);
+        const noteId = el.dataset.note!;
+        const operation = el.dataset.action!;
+        if (operation !== "buy") {
+          act(noteId, operation, value);
+          return;
+        }
+        const input = $(`u-${noteId}`) as HTMLInputElement;
+        const units = value?.trim() ?? "";
+        const { datum, title } = noteData.get(noteId)!;
+        const available = datum.terms.maxUnits - datum.sold;
+        if (!/^\d+$/.test(units) || BigInt(units) <= 0n || BigInt(units) > available) {
+          input.setCustomValidity(`Enter a whole number between 1 and ${available}.`);
+          input.reportValidity();
+          return;
+        }
+        input.setCustomValidity("");
+        const cost = BigInt(units) * datum.terms.unitPrice;
+        reviewInvestment([["Issuer", title], ["Units", units], ["Investment", formatAsset(cost) + " tUSDCx"],
+          ["Repayment cap", formatAsset(capOf(datum.terms, cost)) + " tUSDCx"]],
+          () => act(noteId, operation, units));
       });
     });
   } catch (e) {
     $("notes").textContent = `Could not load notes: ${e instanceof Error ? e.message : String(e)}`;
     renderOverview();
+    renderPositions(Boolean(me.pkh));
   } finally {
     $("notes").setAttribute("aria-busy", "false");
   }

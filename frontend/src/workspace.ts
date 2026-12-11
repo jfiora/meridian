@@ -5,6 +5,14 @@ const cents = new Intl.NumberFormat("en-US", {
 });
 
 export function setupWorkspace(issueFeeBps: bigint) {
+  document.querySelector<HTMLButtonElement>(".operation-feedback .meridian-mark")?.addEventListener("click", event => {
+    const image = (event.currentTarget as HTMLButtonElement).querySelector("img");
+    if (image && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      image.getAnimations().forEach(animation => animation.cancel());
+      image.animate([{ rotate: "0deg" }, { rotate: "-12deg", offset: .4 }, { rotate: "0deg" }],
+        { duration: 420, easing: "ease-in-out" });
+    }
+  });
   const walletMenu = document.querySelector<HTMLDetailsElement>(".wallet-menu")!;
   const walletToggle = document.getElementById("wallet-title")!;
   document.addEventListener("pointerdown", event => {
@@ -54,24 +62,31 @@ export function setupWorkspace(issueFeeBps: bigint) {
   document.getElementById("close-create")!.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => opener.focus());
 
-  const explore = document.getElementById("explore-view")!;
-  const activity = document.getElementById("activity-view")!;
-  const exploreLink = document.getElementById("nav-explore")!;
-  const activityLink = document.getElementById("nav-activity")!;
+  document.getElementById("portfolio-wallet")?.addEventListener("click", () => {
+    walletMenu.open = true;
+    walletToggle.focus();
+  });
+  const views = [
+    ["notes-title", "explore-view", "nav-explore"],
+    ["portfolio-title", "portfolio-view", "nav-portfolio"],
+    ["activity-title", "activity-view", "nav-activity"],
+  ] as const;
   const selectView = () => {
-    const activitySelected = location.hash === "#activity-title";
-    explore.hidden = activitySelected;
-    activity.hidden = !activitySelected;
-    (activitySelected ? activityLink : exploreLink).setAttribute("aria-current", "page");
-    (activitySelected ? exploreLink : activityLink).removeAttribute("aria-current");
-    return activitySelected;
+    const hash = location.hash.slice(1);
+    const active = views.find(([title]) => title === hash) ?? views[0];
+    for (const view of views) {
+      document.getElementById(view[1])!.hidden = view !== active;
+      const link = document.getElementById(view[2])!;
+      if (view === active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    return document.getElementById(hash || active[0]);
   };
   selectView();
   window.addEventListener("hashchange", () => {
-    const activitySelected = selectView();
-    const target = document.getElementById(activitySelected ? "activity-title" : location.hash.slice(1));
+    const target = selectView();
     target?.scrollIntoView({ block: "start" });
-    if (activitySelected) target?.focus({ preventScroll: true });
+    target?.focus({ preventScroll: true });
   });
 }
 
