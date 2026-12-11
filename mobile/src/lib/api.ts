@@ -3,8 +3,11 @@
 // set EXPO_PUBLIC_API_URL to point elsewhere (an ngrok URL, a server).
 
 import Constants from "expo-constants";
+import { Platform } from "react-native";
 
-const host = Constants.expoConfig?.hostUri?.split(":")[0];
+// On the web the API is on the same machine as the page; on a phone, the same
+// machine as Metro.
+const host = Platform.OS === "web" ? globalThis.location?.hostname : Constants.expoConfig?.hostUri?.split(":")[0];
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? (host ? `http://${host}:8787` : "http://localhost:8787")).replace(/\/$/, "");
 
 export type Stage = "Funding" | "Active" | "Repaid";
