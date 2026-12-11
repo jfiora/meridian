@@ -179,6 +179,8 @@ export const R = {
   refund: (vaultOut: number) => mConStr(6, [vaultOut, -1]),
   transfer: (units: bigint, to: string, newOut: number, keepOut: number | null) =>
     mConStr(7, [units, to, newOut, keepOut === null ? none : some(keepOut)]),
+  release: () => mConStr(8, []),
+  seize: () => mConStr(9, []),
   createNote: (seed: OutRef, vaultOut: number) => mConStr0([outRefToData(seed), vaultOut]),
   units: () => mConStr1([]),
 };
@@ -214,9 +216,13 @@ function decodeStage(d: PD): Stage {
 
 export function decodeMeridianDatum(
   cbor: string,
-): { kind: "vault"; datum: VaultDatum } | { kind: "position"; datum: PositionDatum } {
+):
+  | { kind: "vault"; datum: VaultDatum }
+  | { kind: "position"; datum: PositionDatum }
+  | { kind: "pledge"; datum: { noteId: string } } {
   const d = deserializeDatum<PD>(cbor);
   const f = d.fields!;
+  if (con(d) === 2) return { kind: "pledge", datum: { noteId: bytes(f[0]) } };
   if (con(d) === 0) {
     return {
       kind: "vault",
@@ -381,6 +387,8 @@ export function createNoteParts(p: {
   terms: NoteTerms;
   validFrom: number;
   company?: Company;
+  /** Collateral pledged with the note (e.g. tokenized vehicles), released on repayment. */
+  collateral?: Record<string, bigint>;
 }): { parts: PartEntry[]; noteId: string } {
   const script = meridianScript(p.dep);
   const policy = scriptHashOf(script);
@@ -401,6 +409,7 @@ export function createNoteParts(p: {
         value: { lovelace: VAULT_LOVELACE, [policy + nftName(noteId)]: 1n },
         datum: { type: "inline", data: vaultToData(vault) },
       }),
+      p.collateral && pledgeOutput(p.dep, noteId, p.collateral),
       guard.pubKey({ keyHash: p.terms.issuer }),
       validity({ from: p.validFrom }),
       p.company &&
@@ -418,6 +427,90 @@ export function createNoteParts(p: {
         }),
     ].filter(Boolean) as PartEntry[],
   };
+}
+
+// ---------------------------------------------------------------- collateral
+
+const PLEDGE_LOVELACE = 3_000_000n;
+
+export const pledgeToData = (noteId: string): Data => mConStr(2, [noteId]);
+
+function pledgeOutput(dep: Deployment, noteId: string, assets: Record<string, bigint>): PartEntry {
+  const lovelace = (assets.lovelace ?? 0n) > PLEDGE_LOVELACE ? assets.lovelace : PLEDGE_LOVELACE;
+  return output({
+    label: "pledge",
+    address: meridianAddress(dep),
+    value: { ...assets, lovelace },
+    datum: { type: "inline", data: pledgeToData(noteId) },
+  });
+}
+
+/** Pledge (more) collateral for a note; anyone may add, only the issuer gets it back. */
+export function pledgeParts(p: { dep: Deployment; noteId: string; assets: Record<string, bigint> }): PartEntry[] {
+  return [pledgeOutput(p.dep, p.noteId, p.assets)];
+}
+
+/** Pledge UTxOs of a note at the Meridian address. */
+export async function findPledges(fetcher: Fetcher, dep: Deployment, noteId: string): Promise<UTxO[]> {
+  return (await fetcher.fetchAddressUTxOs(meridianAddress(dep))).filter((u) => {
+    if (!u.output.plutusData) return false;
+    try {
+      const d = decodeMeridianDatum(u.output.plutusData);
+      return d.kind === "pledge" && d.datum.noteId === noteId;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Issuer takes the collateral back: the cap is repaid, or the raise failed. */
+export function releaseParts(p: {
+  dep: Deployment;
+  pledgeUtxo: UTxO;
+  vaultUtxo: UTxO;
+  vault: VaultDatum;
+  issuerAddress: string;
+  validFrom: number;
+}): PartEntry[] {
+  return [
+    spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.release() } }),
+    referenceInput({ utxo: p.vaultUtxo }),
+    output({ address: p.issuerAddress, value: valueOf(p.pledgeUtxo) }),
+    guard.pubKey({ keyHash: p.vault.terms.issuer }),
+    validity({ from: p.validFrom }),
+  ];
+}
+
+/**
+ * Default: after `recovery` with the cap unpaid, anyone moves the collateral
+ * into the trustee (the treasury M-of-N Smart wallet), which liquidates it and
+ * deposits the proceeds into the vault for the investors.
+ */
+export function seizeParts(p: {
+  dep: Deployment;
+  pledgeUtxo: UTxO;
+  vaultUtxo: UTxO;
+  settingsUtxo: UTxO;
+  treasuryUtxo: UTxO;
+  validFrom: number;
+}): PartEntry[] {
+  const deposit = Object.entries(valueOf(p.pledgeUtxo)).map(([unit, q]) => ({ unit, quantity: q.toString() }));
+  return [
+    spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.seize() } }),
+    referenceInput({ utxo: p.vaultUtxo }),
+    referenceInput({ utxo: p.settingsUtxo }),
+    ...walletDepositParts({ script: p.dep.treasury.script, walletUtxo: p.treasuryUtxo, datum: p.dep.treasury.datum, deposit }),
+    validity({ from: p.validFrom }),
+  ];
+}
+
+/** Where a note stands for its holders, from the vault and the clock. */
+export function noteStatus(v: VaultDatum, now = Date.now()): "funding" | "refundable" | "repaying" | "repaid" | "late" | "default" {
+  if (v.stage.kind === "funding") return now >= v.terms.fundingDeadline ? "refundable" : "funding";
+  if (v.stage.paid >= capOf(v.terms, v.stage.raised)) return "repaid";
+  if (now >= v.terms.recovery) return "default";
+  if (now >= v.terms.maturity) return "late";
+  return "repaying";
 }
 
 export function buyParts(p: {

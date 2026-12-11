@@ -9,11 +9,9 @@ use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use cardano/address.{Credential, Script}
-use cardano/address
 use cardano/assets.{AssetName, PolicyId}
 use cardano/certificate.{Certificate, RegisterCredential}
 use cardano/transaction.{InlineDatum, Spend, Transaction, find_input}
-use cardano/transaction
 use contracts_library/settings/types as settings_types
 use meridian/checks.{
   allowlisted, holding_ok, read_settings, script_inputs, signed, unit_inputs,
@@ -22,7 +20,6 @@ use meridian/types.{
   Admin, Claim, IssuanceAction, MeridianDatum, MintBurn, Position, Refund,
   SpendAction,
 }
-use meridian/types
 
 /// Issuance / lifecycle authority of the units policy.
 ///
@@ -90,8 +87,9 @@ validator units_transfer(
             True
           } else {
             expect InlineDatum(out_raw) = o.datum
-            expect Position { note_id: n, owner, units, snapshot: s }: MeridianDatum =
-              out_raw
+            expect  
+                Position { note_id: n, owner, units, snapshot: s }: MeridianDatum
+              = out_raw
             and {
               n == note_id,
               s == snapshot,
@@ -186,24 +184,25 @@ fn u_in(i: Int, o: transaction.Output) -> transaction.Input {
 }
 
 fn u_settings_inputs(investors: List<ByteArray>) -> List<transaction.Input> {
-  let settings: Data =
-    types.ProtocolSettings {
-      treasury_policy: #"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
-      treasury_name: "treasury",
-      issue_fee_bps: 150,
-      payout_fee_bps: 50,
-      allowlist_policy: u_allow,
-      allowlist_name: u_name,
-      units_policy: u_units,
-      plb_hash: u_plb,
-    }
+  let settings: Data = types.ProtocolSettings {
+    treasury_policy: #"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+    treasury_name: "treasury",
+    issue_fee_bps: 150,
+    payout_fee_bps: 50,
+    allowlist_policy: u_allow,
+    allowlist_name: u_name,
+    units_policy: u_units,
+    plb_hash: u_plb,
+  }
   let list_value: Data = types.Allowlist { investors }
-  let wrap =
-    fn(current: Data) {
-      let d: Data =
-        settings_types.SettingsDatum { current, next: None, next_apply: None }
-      d
+  let wrap = fn(current: Data) {
+    let d: Data = settings_types.SettingsDatum {
+      current,
+      next: None,
+      next_apply: None,
     }
+    d
+  }
   [
     u_in(
       50,
@@ -255,11 +254,25 @@ fn u_tx(
 }
 
 fn u_transfer(tx: Transaction) -> Bool {
-  units_transfer.withdraw(u_settings, u_name, u_meridian, Void, Script(u_meridian), tx)
+  units_transfer.withdraw(
+    u_settings,
+    u_name,
+    u_meridian,
+    Void,
+    Script(u_meridian),
+    tx,
+  )
 }
 
 fn u_issue(redeemer: IssuanceAction, tx: Transaction) -> Bool {
-  units_issuance.withdraw(u_admin, u_meridian, u_registry, redeemer, Script(u_meridian), tx)
+  units_issuance.withdraw(
+    u_admin,
+    u_meridian,
+    u_registry,
+    redeemer,
+    Script(u_meridian),
+    tx,
+  )
 }
 
 // ------------------------------------------------------------- units_issuance
@@ -273,7 +286,14 @@ test issuance_admin_actions_need_the_admin() {
 }
 
 test issuance_mint_burn_only_alongside_a_vault() {
-  let vault = u_in(0, u_out(address.from_script(u_meridian), assets.from_lovelace(3000000), transaction.NoDatum))
+  let vault = u_in(
+    0,
+    u_out(
+      address.from_script(u_meridian),
+      assets.from_lovelace(3000000),
+      transaction.NoDatum,
+    ),
+  )
   and {
     u_issue(MintBurn, u_tx([vault], [], [])),
     !u_issue(MintBurn, u_tx([], [], [])),
@@ -283,11 +303,31 @@ test issuance_mint_burn_only_alongside_a_vault() {
 test issuance_mint_burn_never_touches_the_registry() {
   // A registry-node update (which could swap the transfer logic) piggybacking
   // on a legit vault action must need the admin.
-  let vault = u_in(0, u_out(address.from_script(u_meridian), assets.from_lovelace(3000000), transaction.NoDatum))
-  let node = u_in(1, u_out(address.from_script(u_registry), assets.from_asset(u_registry, u_units, 1), transaction.NoDatum))
+  let vault = u_in(
+    0,
+    u_out(
+      address.from_script(u_meridian),
+      assets.from_lovelace(3000000),
+      transaction.NoDatum,
+    ),
+  )
+  let node = u_in(
+    1,
+    u_out(
+      address.from_script(u_registry),
+      assets.from_asset(u_registry, u_units, 1),
+      transaction.NoDatum,
+    ),
+  )
   and {
     !u_issue(MintBurn, u_tx([vault, node], [], [])),
-    !u_issue(MintBurn, Transaction { ..u_tx([vault], [], []), mint: assets.from_asset(u_registry, u_units, 1) }),
+    !u_issue(
+      MintBurn,
+      Transaction {
+        ..u_tx([vault], [], []),
+        mint: assets.from_asset(u_registry, u_units, 1),
+      },
+    ),
   }
 }
 
@@ -306,19 +346,31 @@ test transfer_to_allowlisted_investors_with_split() {
 
 test transfer_fails_to_a_non_allowlisted_wallet() {
   !u_transfer(
-    u_tx([u_in(1, u_holding(u_note, u_alice, 4, 7))], [u_holding(u_note, u_bob, 4, 7)], [u_alice]),
+    u_tx(
+      [u_in(1, u_holding(u_note, u_alice, 4, 7))],
+      [u_holding(u_note, u_bob, 4, 7)],
+      [u_alice],
+    ),
   )
 }
 
 test transfer_fails_resetting_the_snapshot() {
   !u_transfer(
-    u_tx([u_in(1, u_holding(u_note, u_alice, 4, 7))], [u_holding(u_note, u_alice, 4, 0)], [u_alice]),
+    u_tx(
+      [u_in(1, u_holding(u_note, u_alice, 4, 7))],
+      [u_holding(u_note, u_alice, 4, 0)],
+      [u_alice],
+    ),
   )
 }
 
 test transfer_fails_relabelling_the_note() {
   !u_transfer(
-    u_tx([u_in(1, u_holding(u_note, u_alice, 4, 7))], [u_holding(u_other_note, u_alice, 4, 7)], [u_alice]),
+    u_tx(
+      [u_in(1, u_holding(u_note, u_alice, 4, 7))],
+      [u_holding(u_other_note, u_alice, 4, 7)],
+      [u_alice],
+    ),
   )
 }
 
@@ -337,7 +389,10 @@ test transfer_fails_with_a_holding_owned_by_another_key() {
 test transfer_fails_merging_two_holdings() fail {
   u_transfer(
     u_tx(
-      [u_in(1, u_holding(u_note, u_alice, 4, 7)), u_in(2, u_holding(u_note, u_alice, 2, 0))],
+      [
+        u_in(1, u_holding(u_note, u_alice, 4, 7)),
+        u_in(2, u_holding(u_note, u_alice, 2, 0)),
+      ],
       [u_holding(u_note, u_alice, 6, 7)],
       [u_alice],
     ),
@@ -346,13 +401,19 @@ test transfer_fails_merging_two_holdings() fail {
 
 test transfer_defers_to_a_vault_claim() {
   // During a Claim the vault validates the snapshot advance and the payout.
-  let vault = u_in(0, u_out(address.from_script(u_meridian), assets.from_lovelace(3000000), transaction.NoDatum))
+  let vault = u_in(
+    0,
+    u_out(
+      address.from_script(u_meridian),
+      assets.from_lovelace(3000000),
+      transaction.NoDatum,
+    ),
+  )
   let claim: Data = Claim { vault_out: 0, position_out: 1 }
-  let tx =
-    u_tx(
-      [vault, u_in(1, u_holding(u_note, u_alice, 4, 0))],
-      [u_holding(u_note, u_alice, 4, 7)],
-      [u_alice],
-    )
+  let tx = u_tx(
+    [vault, u_in(1, u_holding(u_note, u_alice, 4, 0))],
+    [u_holding(u_note, u_alice, 4, 7)],
+    [u_alice],
+  )
   u_transfer(Transaction { ..tx, redeemers: [Pair(Spend(u_ref(0)), claim)] })
 }

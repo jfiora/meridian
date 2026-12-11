@@ -6,32 +6,28 @@
 //// See spec/meridian.md (source of truth).
 
 use aiken/cbor
-use aiken/fuzz
-use aiken/interval
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, blake2b_224}
+use aiken/fuzz
+use aiken/interval
 use cardano/address.{Credential, Script, VerificationKey}
-use cardano/address
-use cardano/assets.{AssetName, PolicyId}
-use cardano/transaction
+use cardano/assets.{AssetName, PolicyId, lovelace_of, quantity_of}
 use cardano/certificate.{Certificate, RegisterCredential}
 use cardano/transaction.{
   InlineDatum, Input, OutputReference, Spend, Transaction, find_input,
 }
 use contracts_library/settings/types as settings_types
 use contracts_library/vesting/types.{VestedAsset, VestingDatum} as vesting_types
-use cardano/assets.{lovelace_of}
 use meridian/checks.{
-  allowlisted, continuing, holding_ok, now, own_mint, pays_owner,
-  read_settings, script_inputs, signed, stable_of, treasury_receives,
+  allowlisted, continuing, holding_ok, now, own_mint, pays_owner, read_settings,
+  script_inputs, signed, stable_of, treasury_receives, trustee_receives,
   unit_inputs, units_mint, valid_before, vault_value_ok,
 }
 use meridian/types.{
   Active, Buy, Claim, CloseFunding, ClosePosition, CreateNote, Deposit, Funding,
-  MeridianDatum, MintAction, NoteTerms, Position, PullReserve, Refund,
-  SpendAction, Stage, Transfer,
-  Units, Vault, bps, cap_of, max_start_skew, nft_name, reserve_address, scale,
-  unit_name,
+  MeridianDatum, MintAction, NoteTerms, Pledge, Position, PullReserve, Refund,
+  Release, Seize, SpendAction, Stage, Transfer, Units, Vault, bps, cap_of,
+  max_start_skew, nft_name, reserve_address, scale, unit_name,
 }
 
 validator meridian(
@@ -41,7 +37,8 @@ validator meridian(
 ) {
   mint(redeemer: MintAction, policy_id: PolicyId, tx: Transaction) {
     when redeemer is {
-      CreateNote { seed, vault_out } -> validate_create(policy_id, seed, vault_out, tx)
+      CreateNote { seed, vault_out } ->
+        validate_create(policy_id, seed, vault_out, tx)
       // Stage 2: units are CIP-113 programmable tokens minted by the core's
       // issuance_mint (see meridian_units.ak); Meridian mints only note NFTs.
       Units -> False
@@ -74,6 +71,16 @@ validator meridian(
         )
       // Stage 2: holdings live at the CIP-113 Programmable Logic Base.
       Position { .. } -> False
+      Pledge { note_id } ->
+        validate_pledge(
+          settings_policy,
+          settings_name,
+          own,
+          own_input,
+          note_id,
+          redeemer,
+          tx,
+        )
     }
   }
 
@@ -184,8 +191,9 @@ fn validate_vault(
       let (vout, vdatum) = continuing(tx, vault_out, own_input)
       expect Some(pout) = list.at(tx.outputs, position_out)
       expect InlineDatum(praw) = pout.datum
-      expect Position { note_id: pid, owner, units: punits, snapshot }: MeridianDatum =
-        praw
+      expect  
+          Position { note_id: pid, owner, units: punits, snapshot }: MeridianDatum
+        = praw
       and {
         script_inputs(tx, own) == 1,
         // Compliance: only allow-listed (KYC'd) investors can buy.
@@ -258,12 +266,11 @@ fn validate_vault(
       let net = amount - fee
       let new_paid = paid + net
       let issue_total = raised * settings.issue_fee_bps / bps
-      let tail_fee =
-        if new_paid == cap {
-          issue_total - issue_total / 2
-        } else {
-          0
-        }
+      let tail_fee = if new_paid == cap {
+        issue_total - issue_total / 2
+      } else {
+        0
+      }
       let (vout, vdatum) = continuing(tx, vault_out, own_input)
       and {
         script_inputs(tx, own) == 1,
@@ -274,7 +281,11 @@ fn validate_vault(
           note_id,
           terms,
           sold,
-          stage: Active { acc: acc + net * scale / sold, paid: new_paid, raised },
+          stage: Active {
+            acc: acc + net * scale / sold,
+            paid: new_paid,
+            raised,
+          },
         },
         vault_value_ok(vout.value, own, note_id, terms, in_stable + net),
         own_mint(tx, own) == [],
@@ -287,20 +298,21 @@ fn validate_vault(
       expect Active { acc, paid, raised } = stage
       // The reserve is bound to this note by its tagged address.
       let reserve_at = reserve_address(vesting_hash, note_id)
-      expect Some(vesting_in) =
-        list.find(tx.inputs, fn(i) { i.output.address == reserve_at })
-      let left =
-        list.foldl(
-          tx.outputs,
-          0,
-          fn(o, acc_left) {
-            if o.address == reserve_at {
-              acc_left + stable_of(o.value, terms)
-            } else {
-              acc_left
-            }
-          },
-        )
+      expect Some(vesting_in) = list.find(
+        tx.inputs,
+        fn(i) { i.output.address == reserve_at },
+      )
+      let left = list.foldl(
+        tx.outputs,
+        0,
+        fn(o, acc_left) {
+          if o.address == reserve_at {
+            acc_left + stable_of(o.value, terms)
+          } else {
+            acc_left
+          }
+        },
+      )
       let pulled = stable_of(vesting_in.output.value, terms) - left
       let settings = read_settings(tx, settings_policy, settings_name)
       let (vout, vdatum) = continuing(tx, vault_out, own_input)
@@ -332,8 +344,7 @@ fn validate_vault(
       // Exactly one holding of note units is spent: no double satisfaction.
       expect [pin] = unit_inputs(tx, settings)
       expect InlineDatum(praw) = pin.output.datum
-      expect Position { note_id: pid, owner, units, snapshot }: MeridianDatum =
-        praw
+      expect Position { note_id: pid, owner, units, snapshot }: MeridianDatum = praw
       let payout = units * ( acc - snapshot ) / scale
       let (vout, vdatum) = continuing(tx, vault_out, own_input)
       expect Some(pout) = list.at(tx.outputs, position_out)
@@ -386,6 +397,55 @@ fn validate_vault(
 
     ClosePosition -> False
     Transfer { .. } -> False
+    Release -> False
+    Seize -> False
+  }
+}
+
+// --------------------------------------------------------------- Collateral
+
+/// A pledge follows its note's vault, read as a reference input (the vault NFT
+/// is unique and never leaves the vault): released to the issuer once the cap
+/// is repaid or the raise failed; seized into the trustee after `recovery`
+/// while the cap is unpaid. One pledge per tx, so no double satisfaction.
+fn validate_pledge(
+  settings_policy: PolicyId,
+  settings_name: AssetName,
+  own: PolicyId,
+  own_input: Input,
+  note_id: ByteArray,
+  redeemer: SpendAction,
+  tx: Transaction,
+) -> Bool {
+  expect Some(vault_ref) = list.find(
+    tx.reference_inputs,
+    fn(i) { quantity_of(i.output.value, own, nft_name(note_id)) == 1 },
+  )
+  expect InlineDatum(raw) = vault_ref.output.datum
+  expect Vault { note_id: vid, terms, stage, .. }: MeridianDatum = raw
+  and {
+    vid == note_id,
+    script_inputs(tx, own) == 1,
+    own_mint(tx, own) == [],
+    when redeemer is {
+      Release -> and {
+          signed(tx, terms.issuer),
+          when stage is {
+            Active { paid, raised, .. } -> paid >= cap_of(terms, raised)
+            Funding -> now(tx) >= terms.funding_deadline
+          },
+        }
+      Seize -> {
+        expect Active { paid, raised, .. } = stage
+        let settings = read_settings(tx, settings_policy, settings_name)
+        and {
+          now(tx) >= terms.recovery,
+          paid < cap_of(terms, raised),
+          trustee_receives(tx, settings, own_input.output.value),
+        }
+      }
+      _ -> False
+    },
   }
 }
 
@@ -430,7 +490,8 @@ fn reserve_locked(
 
 const t_own = #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-const t_settings_pol = #"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+const t_settings_pol =
+  #"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
 
 const t_settings_nm = "settings"
 
@@ -489,13 +550,17 @@ const t_allow = #"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 /// The investor allow-list (a ContractsLibrary Settings UTxO), under `policy`.
 fn t_allowlist_input(policy: ByteArray, investors: List<ByteArray>) -> Input {
   let current: Data = types.Allowlist { investors }
-  let datum: Data =
-    settings_types.SettingsDatum { current, next: None, next_apply: None }
+  let datum: Data = settings_types.SettingsDatum {
+    current,
+    next: None,
+    next_apply: None,
+  }
   t_in(
     t_ref(51),
     t_out(
       address.from_script(policy),
-      t_ada(2000000) |> assets.merge(assets.from_asset(policy, t_settings_nm, 1)),
+      t_ada(2000000)
+        |> assets.merge(assets.from_asset(policy, t_settings_nm, 1)),
       InlineDatum(datum),
     ),
   )
@@ -547,7 +612,8 @@ fn t_vault_value(stable: Int) -> assets.Assets {
 }
 
 fn t_position_value(units: Int) -> assets.Assets {
-  t_ada(2000000) |> assets.merge(assets.from_asset(t_units, unit_name(t_nid), units))
+  t_ada(2000000)
+    |> assets.merge(assets.from_asset(t_units, unit_name(t_nid), units))
 }
 
 fn t_vault(sold: Int, stage: Stage) -> MeridianDatum {
@@ -567,24 +633,27 @@ fn t_position(owner: ByteArray, units: Int, snapshot: Int) -> transaction.Output
 }
 
 fn t_settings_input() -> Input {
-  let current: Data =
-    types.ProtocolSettings {
-      treasury_policy: t_treasury,
-      treasury_name: t_treasury_nm,
-      issue_fee_bps: 150,
-      payout_fee_bps: 50,
-      allowlist_policy: t_allow,
-      allowlist_name: t_settings_nm,
-      units_policy: t_units,
-      plb_hash: t_plb,
-    }
-  let datum: Data =
-    settings_types.SettingsDatum { current, next: None, next_apply: None }
+  let current: Data = types.ProtocolSettings {
+    treasury_policy: t_treasury,
+    treasury_name: t_treasury_nm,
+    issue_fee_bps: 150,
+    payout_fee_bps: 50,
+    allowlist_policy: t_allow,
+    allowlist_name: t_settings_nm,
+    units_policy: t_units,
+    plb_hash: t_plb,
+  }
+  let datum: Data = settings_types.SettingsDatum {
+    current,
+    next: None,
+    next_apply: None,
+  }
   t_in(
     t_ref(50),
     t_out(
       address.from_script(t_settings_pol),
-      t_ada(2000000) |> assets.merge(assets.from_asset(t_settings_pol, t_settings_nm, 1)),
+      t_ada(2000000)
+        |> assets.merge(assets.from_asset(t_settings_pol, t_settings_nm, 1)),
       InlineDatum(datum),
     ),
   )
@@ -599,12 +668,20 @@ fn t_treasury_value(stable: Int) -> assets.Assets {
 fn t_treasury_in(stable: Int) -> Input {
   t_in(
     t_ref(60),
-    t_out(address.from_script(t_treasury), t_treasury_value(stable), transaction.NoDatum),
+    t_out(
+      address.from_script(t_treasury),
+      t_treasury_value(stable),
+      transaction.NoDatum,
+    ),
   )
 }
 
 fn t_treasury_out(stable: Int) -> transaction.Output {
-  t_out(address.from_script(t_treasury), t_treasury_value(stable), transaction.NoDatum)
+  t_out(
+    address.from_script(t_treasury),
+    t_treasury_value(stable),
+    transaction.NoDatum,
+  )
 }
 
 fn t_tx(
@@ -617,7 +694,10 @@ fn t_tx(
     ..transaction.placeholder,
     id: t_txid,
     inputs,
-    reference_inputs: [t_settings_input(), t_allowlist_input(t_allow, [t_alice])],
+    reference_inputs: [
+      t_settings_input(),
+      t_allowlist_input(t_allow, [t_alice]),
+    ],
     outputs,
     mint,
     extra_signatories: signers,
@@ -631,7 +711,15 @@ fn t_spend(
   r: OutputReference,
   tx: Transaction,
 ) -> Bool {
-  meridian.spend(t_settings_pol, t_settings_nm, t_vest, Some(datum), redeemer, r, tx)
+  meridian.spend(
+    t_settings_pol,
+    t_settings_nm,
+    t_vest,
+    Some(datum),
+    redeemer,
+    r,
+    tx,
+  )
 }
 
 fn t_mint(redeemer: MintAction, tx: Transaction) -> Bool {
@@ -640,23 +728,37 @@ fn t_mint(redeemer: MintAction, tx: Transaction) -> Bool {
 
 // ----------------------------------------------------------------- CreateNote
 
-fn t_create_tx(minted: Int, signers: List<ByteArray>, with_seed: Bool) -> (Transaction, OutputReference) {
+fn t_create_tx(
+  minted: Int,
+  signers: List<ByteArray>,
+  with_seed: Bool,
+) -> (Transaction, OutputReference) {
   let seed = t_ref(7)
   let nid = blake2b_224(cbor.serialise(seed))
-  let vault =
-    t_out(
-      t_script(),
-      t_ada(2000000) |> assets.merge(assets.from_asset(t_own, nft_name(nid), 1)),
-      InlineDatum(Vault { note_id: nid, terms: t_terms(), sold: 0, stage: Funding }),
-    )
-  let inputs =
-    if with_seed {
-      [t_in(seed, t_out(t_key(t_issuer), t_ada(10000000), transaction.NoDatum))]
-    } else {
-      [t_in(t_ref(8), t_out(t_key(t_issuer), t_ada(10000000), transaction.NoDatum))]
-    }
+  let vault = t_out(
+    t_script(),
+    t_ada(2000000) |> assets.merge(assets.from_asset(t_own, nft_name(nid), 1)),
+    InlineDatum(
+      Vault { note_id: nid, terms: t_terms(), sold: 0, stage: Funding },
+    ),
+  )
+  let inputs = if with_seed {
+    [t_in(seed, t_out(t_key(t_issuer), t_ada(10000000), transaction.NoDatum))]
+  } else {
+    [
+      t_in(
+        t_ref(8),
+        t_out(t_key(t_issuer), t_ada(10000000), transaction.NoDatum),
+      ),
+    ]
+  }
   (
-    t_tx(inputs, [vault], assets.from_asset(t_own, nft_name(nid), minted), signers),
+    t_tx(
+      inputs,
+      [vault],
+      assets.from_asset(t_own, nft_name(nid), minted),
+      signers,
+    ),
     seed,
   )
 }
@@ -683,18 +785,33 @@ test create_note_fails_without_issuer_signature() {
 
 // ------------------------------------------------------------------------ Buy
 
-fn t_buy_tx(units: Int, paid: Int, minted: Int, unit_nm: ByteArray) -> Transaction {
+fn t_buy_tx(
+  units: Int,
+  paid: Int,
+  minted: Int,
+  unit_nm: ByteArray,
+) -> Transaction {
   t_tx(
     [
       t_in(t_ref(0), t_vault_out(0, Funding, 0)),
-      t_in(t_ref(9), t_out(t_key(t_alice), t_ada(10000000) |> assets.merge(t_stable_v(paid)), transaction.NoDatum)),
+      t_in(
+        t_ref(9),
+        t_out(
+          t_key(t_alice),
+          t_ada(10000000) |> assets.merge(t_stable_v(paid)),
+          transaction.NoDatum,
+        ),
+      ),
     ],
     [
       t_vault_out(units, Funding, paid),
       t_out(
         t_plb_address(t_alice),
-        t_ada(2000000) |> assets.merge(assets.from_asset(t_units, unit_nm, minted)),
-        InlineDatum(Position { note_id: t_nid, owner: t_alice, units, snapshot: 0 }),
+        t_ada(2000000)
+          |> assets.merge(assets.from_asset(t_units, unit_nm, minted)),
+        InlineDatum(
+          Position { note_id: t_nid, owner: t_alice, units, snapshot: 0 },
+        ),
       ),
     ],
     assets.from_asset(t_units, unit_nm, minted),
@@ -704,85 +821,136 @@ fn t_buy_tx(units: Int, paid: Int, minted: Int, unit_nm: ByteArray) -> Transacti
 
 test buy_ok() {
   let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
-  t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test buy_fails_with_holding_owned_by_someone_else() {
   // The units land at a PLB address whose stake credential is not the buyer.
   let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
-  let outputs =
-    list.map(
-      tx.outputs,
-      fn(o) {
-        if o.address == t_plb_address(t_alice) {
-          transaction.Output { ..o, address: t_plb_address(t_bob) }
-        } else {
-          o
-        }
-      },
-    )
-  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), Transaction { ..tx, outputs })
+  let outputs = list.map(
+    tx.outputs,
+    fn(o) {
+      if o.address == t_plb_address(t_alice) {
+        transaction.Output { ..o, address: t_plb_address(t_bob) }
+      } else {
+        o
+      }
+    },
+  )
+  !t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    Transaction { ..tx, outputs },
+  )
 }
 
 test buy_fails_underpaid() {
   let tx = t_buy_tx(10, 9999, 10, unit_name(t_nid))
-  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test buy_fails_minting_more_units_than_bought() {
   let tx = t_buy_tx(10, 10000, 11, unit_name(t_nid))
-  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test buy_fails_minting_wrong_token_name() {
   // AST-002: right policy, wrong token (a second "note NFT" as units).
   let tx = t_buy_tx(10, 10000, 10, nft_name(t_nid))
-  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test buy_fails_over_max_units() {
   let tx = t_buy_tx(101, 101000, 101, unit_name(t_nid))
-  !t_spend(t_vault(0, Funding), Buy { units: 101, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(0, Funding),
+    Buy { units: 101, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test buy_fails_when_not_allowlisted() {
   // Bob passed no KYC: he is not on the allow-list.
   let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
-  let tx =
-    Transaction {
-      ..tx,
-      reference_inputs: [t_settings_input(), t_allowlist_input(t_allow, [t_bob])],
-    }
-  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  let tx = Transaction {
+    ..tx,
+    reference_inputs: [t_settings_input(), t_allowlist_input(t_allow, [t_bob])],
+  }
+  !t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test buy_fails_with_a_forged_allowlist() fail {
   // Same datum, but the "allow-list" NFT is not the one named in Settings.
   let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
-  let tx =
-    Transaction {
-      ..tx,
-      reference_inputs: [t_settings_input(), t_allowlist_input(t_bob, [t_alice])],
-    }
-  t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  let tx = Transaction {
+    ..tx,
+    reference_inputs: [t_settings_input(), t_allowlist_input(t_bob, [t_alice])],
+  }
+  t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test buy_fails_after_the_funding_deadline() {
   let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
   let tx = Transaction { ..tx, validity_range: interval.between(t_now, 601) }
-  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test buy_fails_without_upper_validity_bound() {
   let tx = t_buy_tx(10, 10000, 10, unit_name(t_nid))
   let tx = Transaction { ..tx, validity_range: interval.after(t_now) }
-  !t_spend(t_vault(0, Funding), Buy { units: 10, vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test meridian_never_mints_units_itself() {
   // Stage 2: units are minted by the CIP-113 issuance_mint, never by Meridian.
-  let tx =
-    t_tx([t_in(t_ref(0), t_vault_out(0, Funding, 0))], [], assets.from_asset(t_own, unit_name(t_nid), 10), [t_alice])
+  let tx = t_tx(
+    [t_in(t_ref(0), t_vault_out(0, Funding, 0))],
+    [],
+    assets.from_asset(t_own, unit_name(t_nid), 10),
+    [t_alice],
+  )
   !t_mint(Units, tx)
 }
 
@@ -801,15 +969,14 @@ test deposit_fails_minting_units_on_the_side() {
 // --------------------------------------------------------------- CloseFunding
 
 fn t_vesting_datum(total: Int, beneficiary: Credential) -> Data {
-  let d: Data =
-    VestingDatum {
-      beneficiary,
-      locker: VerificationKey(t_issuer),
-      vesting: [VestedAsset { policy: t_stable, name: t_stable_nm, total }],
-      start_time: t_now,
-      end_time: 1000000,
-      recovery_time: 2000000,
-    }
+  let d: Data = VestingDatum {
+    beneficiary,
+    locker: VerificationKey(t_issuer),
+    vesting: [VestedAsset { policy: t_stable, name: t_stable_nm, total }],
+    start_time: t_now,
+    end_time: 1000000,
+    recovery_time: 2000000,
+  }
   d
 }
 
@@ -817,18 +984,18 @@ fn t_close_tx(beneficiary: Credential, treasury_fee: Int) -> Transaction {
   t_tx(
     [t_in(t_ref(0), t_vault_out(10, Funding, 10000)), t_treasury_in(0)],
     [
-      t_vault_out(
-        10,
-        Active { acc: 0, paid: 0, raised: 10000 },
-        0,
-      ),
+      t_vault_out(10, Active { acc: 0, paid: 0, raised: 10000 }, 0),
       t_out(
         reserve_address(t_vest, t_nid),
         t_ada(2000000) |> assets.merge(t_stable_v(1000)),
         InlineDatum(t_vesting_datum(1000, beneficiary)),
       ),
       t_treasury_out(treasury_fee),
-      t_out(t_key(t_issuer), t_ada(2000000) |> assets.merge(t_stable_v(9000 - treasury_fee)), transaction.NoDatum),
+      t_out(
+        t_key(t_issuer),
+        t_ada(2000000) |> assets.merge(t_stable_v(9000 - treasury_fee)),
+        transaction.NoDatum,
+      ),
     ],
     assets.zero,
     [t_issuer],
@@ -837,20 +1004,43 @@ fn t_close_tx(beneficiary: Credential, treasury_fee: Int) -> Transaction {
 
 test close_funding_ok() {
   // raised 10000, reserve 10% = 1000, half of 1.5% issue fee = 75.
-  t_spend(t_vault(10, Funding), CloseFunding { vault_out: 0, reserve_out: 1 }, t_ref(0), t_close_tx(Script(t_own), 75))
+  t_spend(
+    t_vault(10, Funding),
+    CloseFunding { vault_out: 0, reserve_out: 1 },
+    t_ref(0),
+    t_close_tx(Script(t_own), 75),
+  )
 }
 
 test close_funding_fails_reserve_to_other_beneficiary() {
-  !t_spend(t_vault(10, Funding), CloseFunding { vault_out: 0, reserve_out: 1 }, t_ref(0), t_close_tx(VerificationKey(t_issuer), 75))
+  !t_spend(
+    t_vault(10, Funding),
+    CloseFunding { vault_out: 0, reserve_out: 1 },
+    t_ref(0),
+    t_close_tx(VerificationKey(t_issuer), 75),
+  )
 }
 
 test close_funding_fails_after_the_deadline() {
-  let tx = Transaction { ..t_close_tx(Script(t_own), 75), validity_range: interval.between(t_now, 700) }
-  !t_spend(t_vault(10, Funding), CloseFunding { vault_out: 0, reserve_out: 1 }, t_ref(0), tx)
+  let tx = Transaction {
+    ..t_close_tx(Script(t_own), 75),
+    validity_range: interval.between(t_now, 700),
+  }
+  !t_spend(
+    t_vault(10, Funding),
+    CloseFunding { vault_out: 0, reserve_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test close_funding_fails_without_fee() {
-  !t_spend(t_vault(10, Funding), CloseFunding { vault_out: 0, reserve_out: 1 }, t_ref(0), t_close_tx(Script(t_own), 74))
+  !t_spend(
+    t_vault(10, Funding),
+    CloseFunding { vault_out: 0, reserve_out: 1 },
+    t_ref(0),
+    t_close_tx(Script(t_own), 74),
+  )
 }
 
 // -------------------------------------------------------------------- Deposit
@@ -859,15 +1049,24 @@ fn t_active(acc: Int, paid: Int) -> Stage {
   Active { acc, paid, raised: 10000 }
 }
 
-fn t_deposit_tx(in_paid: Int, amount: Int, vault_gain: Int, fee_paid: Int, new_acc: Int, junk: Bool) -> Transaction {
+fn t_deposit_tx(
+  in_paid: Int,
+  amount: Int,
+  vault_gain: Int,
+  fee_paid: Int,
+  new_acc: Int,
+  junk: Bool,
+) -> Transaction {
   let net = amount - amount * 50 / 10000
   let vault_out = t_vault_out(10, t_active(new_acc, in_paid + net), vault_gain)
-  let vault_out =
-    if junk {
-      transaction.Output { ..vault_out, value: assets.merge(vault_out.value, assets.from_asset(t_bob, "junk", 1)) }
-    } else {
-      vault_out
+  let vault_out = if junk {
+    transaction.Output {
+      ..vault_out,
+      value: assets.merge(vault_out.value, assets.from_asset(t_bob, "junk", 1)),
     }
+  } else {
+    vault_out
+  }
   t_tx(
     [t_in(t_ref(0), t_vault_out(10, t_active(0, in_paid), 0)), t_treasury_in(0)],
     [vault_out, t_treasury_out(fee_paid)],
@@ -879,57 +1078,94 @@ fn t_deposit_tx(in_paid: Int, amount: Int, vault_gain: Int, fee_paid: Int, new_a
 test deposit_ok() {
   // 2000 in, 0.5% fee = 10, 1990 to holders: acc += 1990 * 10^12 / 10.
   let tx = t_deposit_tx(0, 2000, 1990, 10, 1990 * scale / 10, False)
-  t_spend(t_vault(10, t_active(0, 0)), Deposit { amount: 2000, vault_out: 0 }, t_ref(0), tx)
+  t_spend(
+    t_vault(10, t_active(0, 0)),
+    Deposit { amount: 2000, vault_out: 0 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test deposit_fails_skimming_the_vault() {
   let tx = t_deposit_tx(0, 2000, 1989, 10, 1990 * scale / 10, False)
-  !t_spend(t_vault(10, t_active(0, 0)), Deposit { amount: 2000, vault_out: 0 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(10, t_active(0, 0)),
+    Deposit { amount: 2000, vault_out: 0 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test deposit_fails_inflating_the_accumulator() {
   let tx = t_deposit_tx(0, 2000, 1990, 10, 2000 * scale / 10, False)
-  !t_spend(t_vault(10, t_active(0, 0)), Deposit { amount: 2000, vault_out: 0 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(10, t_active(0, 0)),
+    Deposit { amount: 2000, vault_out: 0 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test deposit_fails_without_payout_fee() {
   let tx = t_deposit_tx(0, 2000, 1990, 9, 1990 * scale / 10, False)
-  !t_spend(t_vault(10, t_active(0, 0)), Deposit { amount: 2000, vault_out: 0 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(10, t_active(0, 0)),
+    Deposit { amount: 2000, vault_out: 0 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test deposit_fails_beyond_the_cap() {
   // cap = 11000; 10000 already paid, 1990 more would exceed it.
   let tx = t_deposit_tx(10000, 2000, 1990, 10, 1990 * scale / 10, False)
-  !t_spend(t_vault(10, t_active(0, 10000)), Deposit { amount: 2000, vault_out: 0 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(10, t_active(0, 10000)),
+    Deposit { amount: 2000, vault_out: 0 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test deposit_fails_with_junk_token_in_vault() {
   let tx = t_deposit_tx(0, 2000, 1990, 10, 1990 * scale / 10, True)
-  !t_spend(t_vault(10, t_active(0, 0)), Deposit { amount: 2000, vault_out: 0 }, t_ref(0), tx)
+  !t_spend(
+    t_vault(10, t_active(0, 0)),
+    Deposit { amount: 2000, vault_out: 0 },
+    t_ref(0),
+    tx,
+  )
 }
 
 // ---------------------------------------------------------------------- Claim
 
 const t_acc = 199000000000000
 
-fn t_claim_tx(payout: Int, new_snapshot: Int, extra_position: Bool, signers: List<ByteArray>) -> Transaction {
-  let base_inputs =
-    [
-      t_in(t_ref(0), t_vault_out(10, t_active(t_acc, 1990), 1990)),
-      t_in(t_ref(1), t_position(t_alice, 4, 0)),
-    ]
-  let inputs =
-    if extra_position {
-      list.concat(base_inputs, [t_in(t_ref(2), t_position(t_bob, 6, 0))])
-    } else {
-      base_inputs
-    }
+fn t_claim_tx(
+  payout: Int,
+  new_snapshot: Int,
+  extra_position: Bool,
+  signers: List<ByteArray>,
+) -> Transaction {
+  let base_inputs = [
+    t_in(t_ref(0), t_vault_out(10, t_active(t_acc, 1990), 1990)),
+    t_in(t_ref(1), t_position(t_alice, 4, 0)),
+  ]
+  let inputs = if extra_position {
+    list.concat(base_inputs, [t_in(t_ref(2), t_position(t_bob, 6, 0))])
+  } else {
+    base_inputs
+  }
   t_tx(
     inputs,
     [
       t_vault_out(10, t_active(t_acc, 1990), 1990 - payout),
       t_position(t_alice, 4, new_snapshot),
-      t_out(t_key(t_alice), t_ada(2000000) |> assets.merge(t_stable_v(payout)), transaction.NoDatum),
+      t_out(
+        t_key(t_alice),
+        t_ada(2000000) |> assets.merge(t_stable_v(payout)),
+        transaction.NoDatum,
+      ),
     ],
     assets.zero,
     signers,
@@ -937,7 +1173,12 @@ fn t_claim_tx(payout: Int, new_snapshot: Int, extra_position: Bool, signers: Lis
 }
 
 fn t_claim(tx: Transaction) -> Bool {
-  t_spend(t_vault(10, t_active(t_acc, 1990)), Claim { vault_out: 0, position_out: 1 }, t_ref(0), tx)
+  t_spend(
+    t_vault(10, t_active(t_acc, 1990)),
+    Claim { vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test claim_ok() {
@@ -964,21 +1205,30 @@ test claim_fails_with_two_positions_double_satisfaction() fail {
 // ---------------------------------------------------------------- PullReserve
 
 fn t_pull_tx(left: Int, vault_gain: Int, two_vestings: Bool) -> Transaction {
-  let vesting_in =
-    t_in(
-      t_ref(30),
-      t_out(reserve_address(t_vest, t_nid), t_ada(2000000) |> assets.merge(t_stable_v(1000)), InlineDatum(t_vesting_datum(1000, Script(t_own)))),
-    )
-  let inputs =
-    if two_vestings {
-      [
-        t_in(t_ref(0), t_vault_out(10, t_active(0, 0), 0)),
-        vesting_in,
-        t_in(t_ref(31), t_out(reserve_address(t_vest, t_bob), t_ada(2000000) |> assets.merge(t_stable_v(500)), InlineDatum(t_vesting_datum(500, Script(t_own))))),
-      ]
-    } else {
-      [t_in(t_ref(0), t_vault_out(10, t_active(0, 0), 0)), vesting_in]
-    }
+  let vesting_in = t_in(
+    t_ref(30),
+    t_out(
+      reserve_address(t_vest, t_nid),
+      t_ada(2000000) |> assets.merge(t_stable_v(1000)),
+      InlineDatum(t_vesting_datum(1000, Script(t_own))),
+    ),
+  )
+  let inputs = if two_vestings {
+    [
+      t_in(t_ref(0), t_vault_out(10, t_active(0, 0), 0)),
+      vesting_in,
+      t_in(
+        t_ref(31),
+        t_out(
+          reserve_address(t_vest, t_bob),
+          t_ada(2000000) |> assets.merge(t_stable_v(500)),
+          InlineDatum(t_vesting_datum(500, Script(t_own))),
+        ),
+      ),
+    ]
+  } else {
+    [t_in(t_ref(0), t_vault_out(10, t_active(0, 0), 0)), vesting_in]
+  }
   t_tx(
     inputs,
     [
@@ -987,7 +1237,11 @@ fn t_pull_tx(left: Int, vault_gain: Int, two_vestings: Bool) -> Transaction {
         Active { acc: vault_gain * scale / 10, paid: vault_gain, raised: 10000 },
         vault_gain,
       ),
-      t_out(reserve_address(t_vest, t_nid), t_ada(2000000) |> assets.merge(t_stable_v(left)), InlineDatum(t_vesting_datum(1000, Script(t_own)))),
+      t_out(
+        reserve_address(t_vest, t_nid),
+        t_ada(2000000) |> assets.merge(t_stable_v(left)),
+        InlineDatum(t_vesting_datum(1000, Script(t_own))),
+      ),
     ],
     assets.zero,
     [],
@@ -995,39 +1249,58 @@ fn t_pull_tx(left: Int, vault_gain: Int, two_vestings: Bool) -> Transaction {
 }
 
 test pull_reserve_ok() {
-  t_spend(t_vault(10, t_active(0, 0)), PullReserve { vault_out: 0 }, t_ref(0), t_pull_tx(600, 400, False))
+  t_spend(
+    t_vault(10, t_active(0, 0)),
+    PullReserve { vault_out: 0 },
+    t_ref(0),
+    t_pull_tx(600, 400, False),
+  )
 }
 
 test pull_reserve_fails_keeping_part_of_it() {
-  !t_spend(t_vault(10, t_active(0, 0)), PullReserve { vault_out: 0 }, t_ref(0), t_pull_tx(600, 399, False))
+  !t_spend(
+    t_vault(10, t_active(0, 0)),
+    PullReserve { vault_out: 0 },
+    t_ref(0),
+    t_pull_tx(600, 399, False),
+  )
 }
 
 test pull_reserve_fails_with_a_second_vesting_input() {
   // Another note's reserve (same beneficiary) must not ride along.
-  !t_spend(t_vault(10, t_active(0, 0)), PullReserve { vault_out: 0 }, t_ref(0), t_pull_tx(600, 400, True))
+  !t_spend(
+    t_vault(10, t_active(0, 0)),
+    PullReserve { vault_out: 0 },
+    t_ref(0),
+    t_pull_tx(600, 400, True),
+  )
 }
 
 test pull_reserve_fails_with_another_notes_reserve() fail {
   // The only vesting input is tagged with another note id.
   let tx = t_pull_tx(600, 400, False)
-  let foreign =
-    list.map(
-      tx.inputs,
-      fn(i) {
-        if i.output.address == reserve_address(t_vest, t_nid) {
-          Input {
-            ..i,
-            output: transaction.Output {
-              ..i.output,
-              address: reserve_address(t_vest, t_bob),
-            },
-          }
-        } else {
-          i
+  let foreign = list.map(
+    tx.inputs,
+    fn(i) {
+      if i.output.address == reserve_address(t_vest, t_nid) {
+        Input {
+          ..i,
+          output: transaction.Output {
+            ..i.output,
+            address: reserve_address(t_vest, t_bob),
+          },
         }
-      },
-    )
-  t_spend(t_vault(10, t_active(0, 0)), PullReserve { vault_out: 0 }, t_ref(0), Transaction { ..tx, inputs: foreign })
+      } else {
+        i
+      }
+    },
+  )
+  t_spend(
+    t_vault(10, t_active(0, 0)),
+    PullReserve { vault_out: 0 },
+    t_ref(0),
+    Transaction { ..tx, inputs: foreign },
+  )
 }
 
 test withdraw_authorizes_only_with_pull_reserve() {
@@ -1035,8 +1308,22 @@ test withdraw_authorizes_only_with_pull_reserve() {
   let deposit: Data = Deposit { amount: 1, vault_out: 0 }
   let tx = t_pull_tx(600, 400, False)
   and {
-    meridian.withdraw(t_settings_pol, t_settings_nm, t_vest, Void, Script(t_own), Transaction { ..tx, redeemers: [Pair(Spend(t_ref(0)), pull)] }),
-    !meridian.withdraw(t_settings_pol, t_settings_nm, t_vest, Void, Script(t_own), Transaction { ..tx, redeemers: [Pair(Spend(t_ref(0)), deposit)] }),
+    meridian.withdraw(
+      t_settings_pol,
+      t_settings_nm,
+      t_vest,
+      Void,
+      Script(t_own),
+      Transaction { ..tx, redeemers: [Pair(Spend(t_ref(0)), pull)] },
+    ),
+    !meridian.withdraw(
+      t_settings_pol,
+      t_settings_nm,
+      t_vest,
+      Void,
+      Script(t_own),
+      Transaction { ..tx, redeemers: [Pair(Spend(t_ref(0)), deposit)] },
+    ),
   }
 }
 
@@ -1051,7 +1338,11 @@ fn t_refund_tx(lower: Int, paid_back: Int, burned: Int) -> Transaction {
       ],
       [
         t_vault_out(6, Funding, 10000 - paid_back),
-        t_out(t_key(t_alice), t_ada(2000000) |> assets.merge(t_stable_v(paid_back)), transaction.NoDatum),
+        t_out(
+          t_key(t_alice),
+          t_ada(2000000) |> assets.merge(t_stable_v(paid_back)),
+          transaction.NoDatum,
+        ),
       ],
       assets.from_asset(t_units, unit_name(t_nid), -burned),
       [t_alice],
@@ -1061,7 +1352,12 @@ fn t_refund_tx(lower: Int, paid_back: Int, burned: Int) -> Transaction {
 }
 
 fn t_refund(tx: Transaction) -> Bool {
-  t_spend(t_vault(10, Funding), Refund { vault_out: 0, position_out: -1 }, t_ref(0), tx)
+  t_spend(
+    t_vault(10, Funding),
+    Refund { vault_out: 0, position_out: -1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 test refund_ok_after_the_deadline() {
@@ -1083,7 +1379,12 @@ test refund_fails_without_burning_the_units() {
 
 test refund_fails_once_funding_closed() fail {
   let tx = t_refund_tx(600, 4000, 4)
-  t_spend(t_vault(10, t_active(0, 0)), Refund { vault_out: 0, position_out: -1 }, t_ref(0), tx)
+  t_spend(
+    t_vault(10, t_active(0, 0)),
+    Refund { vault_out: 0, position_out: -1 },
+    t_ref(0),
+    tx,
+  )
 }
 
 // ------------------------------------------------------------------ Property
@@ -1103,4 +1404,173 @@ test prop_accumulator_never_overpays(
     paid <= d,
     d - paid <= 2 + ( a + b ) / 1000000,
   }
+}
+
+// ----------------------------------------------------------------- Collateral
+
+const t_truck = #"74727563"
+
+fn t_pledge_value() -> assets.Assets {
+  t_ada(5000000) |> assets.merge(assets.from_asset(t_stable, t_truck, 2))
+}
+
+fn t_pledge_in(i: Int) -> Input {
+  t_in(
+    t_ref(i),
+    t_out(t_script(), t_pledge_value(), InlineDatum(Pledge { note_id: t_nid })),
+  )
+}
+
+fn t_vault_ref(stage: Stage) -> Input {
+  t_in(t_ref(40), t_vault_out(10, stage, 0))
+}
+
+fn t_pledge_tx(
+  stage: Stage,
+  pledges: List<Input>,
+  outputs: List<transaction.Output>,
+  signers: List<ByteArray>,
+  from: Int,
+) -> Transaction {
+  let base = t_tx(pledges, outputs, assets.zero, signers)
+  Transaction {
+    ..base,
+    reference_inputs: [t_vault_ref(stage), ..base.reference_inputs],
+    validity_range: interval.between(from, from + 100),
+  }
+}
+
+fn t_pledge(redeemer: SpendAction, tx: Transaction) -> Bool {
+  t_spend(Pledge { note_id: t_nid }, redeemer, t_ref(30), tx)
+}
+
+fn t_trustee_gets(extra: assets.Assets) -> transaction.Output {
+  t_out(
+    address.from_script(t_treasury),
+    t_treasury_value(0) |> assets.merge(extra),
+    transaction.NoDatum,
+  )
+}
+
+test release_after_full_repayment() {
+  t_pledge(
+    Release,
+    t_pledge_tx(
+      t_active(0, 11000),
+      [t_pledge_in(30)],
+      [t_out(t_key(t_issuer), t_pledge_value(), transaction.NoDatum)],
+      [t_issuer],
+      t_now,
+    ),
+  )
+}
+
+test release_needs_the_cap_repaid() {
+  !t_pledge(
+    Release,
+    t_pledge_tx(t_active(0, 10999), [t_pledge_in(30)], [], [t_issuer], t_now),
+  )
+}
+
+test release_needs_the_issuer() {
+  !t_pledge(
+    Release,
+    t_pledge_tx(t_active(0, 11000), [t_pledge_in(30)], [], [t_alice], t_now),
+  )
+}
+
+test release_after_a_failed_raise() {
+  t_pledge(
+    Release,
+    t_pledge_tx(Funding, [t_pledge_in(30)], [], [t_issuer], 700),
+  )
+}
+
+test release_not_during_the_raise() {
+  !t_pledge(
+    Release,
+    t_pledge_tx(Funding, [t_pledge_in(30)], [], [t_issuer], 500),
+  )
+}
+
+test seize_on_default_into_the_trustee() {
+  t_pledge(
+    Seize,
+    t_pledge_tx(
+      t_active(0, 5000),
+      [t_pledge_in(30), t_treasury_in(0)],
+      [t_trustee_gets(t_pledge_value())],
+      [],
+      2000001,
+    ),
+  )
+}
+
+test seize_not_before_recovery() {
+  !t_pledge(
+    Seize,
+    t_pledge_tx(
+      t_active(0, 5000),
+      [t_pledge_in(30), t_treasury_in(0)],
+      [t_trustee_gets(t_pledge_value())],
+      [],
+      1999000,
+    ),
+  )
+}
+
+test seize_not_once_repaid() {
+  !t_pledge(
+    Seize,
+    t_pledge_tx(
+      t_active(0, 11000),
+      [t_pledge_in(30), t_treasury_in(0)],
+      [t_trustee_gets(t_pledge_value())],
+      [],
+      2000001,
+    ),
+  )
+}
+
+test seize_must_pay_the_trustee_in_full() {
+  !t_pledge(
+    Seize,
+    t_pledge_tx(
+      t_active(0, 5000),
+      [t_pledge_in(30), t_treasury_in(0)],
+      [
+        t_trustee_gets(
+          t_ada(5000000)
+            |> assets.merge(assets.from_asset(t_stable, t_truck, 1)),
+        ),
+      ],
+      [],
+      2000001,
+    ),
+  )
+}
+
+test seize_one_pledge_per_tx() {
+  !t_pledge(
+    Seize,
+    t_pledge_tx(
+      t_active(0, 5000),
+      [t_pledge_in(30), t_pledge_in(31), t_treasury_in(0)],
+      [t_trustee_gets(t_pledge_value())],
+      [],
+      2000001,
+    ),
+  )
+}
+
+test pledge_needs_its_vault() fail {
+  let tx = t_tx([t_pledge_in(30)], [], assets.zero, [t_issuer])
+  t_pledge(Release, tx)
+}
+
+test vault_actions_not_on_a_pledge() {
+  !t_pledge(
+    Claim { vault_out: 0, position_out: 1 },
+    t_pledge_tx(t_active(0, 11000), [t_pledge_in(30)], [], [t_issuer], t_now),
+  )
 }

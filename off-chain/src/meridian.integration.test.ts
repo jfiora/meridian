@@ -23,8 +23,11 @@ import {
   findReserve,
   findSettings,
   findTreasury,
+  findPledges,
   findVault,
   meridianCompiledCode,
+  releaseParts,
+  seizeParts,
   type NoteTerms,
   pullReserveParts,
   type Deployment,
@@ -110,6 +113,9 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
       { address: carol.address, amount: 1_000_000n },
     ]);
     const stable = stablePolicy + usdcx;
+    // Two tokenized trucks: the collateral the issuer pledges with the note.
+    const truck = stablePolicy + Buffer.from("TRUCK").toString("hex");
+    await mintStable(issuer.ctx, Buffer.from("TRUCK").toString("hex"), [{ address: issuer.address, amount: 2n }]);
     const dep = await deployProtocol(issuer.ctx, {
       members: [issuer.pkh],
       threshold: 1,
@@ -144,6 +150,7 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
       seed: await seedOf(issuer.ctx),
       terms,
       validFrom: slotStart(builder, now - 30_000),
+      collateral: { [truck]: 2n },
       company: {
         name: "Acme Route Optimizer",
         sector: "B2B SaaS · Logistics",
@@ -242,6 +249,18 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
     await expect(sell(carol.pkh, 1n)).rejects.toThrow();
 
     await compliance(dep, { provider, builder, issuer, carol, stablePolicy, usdcx, buy, holdings, refs, c });
+
+    // ---- default: past `recovery` with the cap unpaid, the trucks go to the trustee
+    while (Date.now() < terms.recovery + 5_000) await wait(2_000);
+    const [pledge] = await findPledges(provider, dep, noteId);
+    expect(pledge, "the trucks are pledged with the note").toBeDefined();
+    await run(bob.ctx, seizeParts({
+      dep, pledgeUtxo: pledge, vaultUtxo: (await findVault(provider, dep, noteId)).utxo,
+      settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
+      validFrom: slotStart(builder, terms.recovery + 1_000),
+    }));
+    expect(await stableOf(provider, dep.treasury.address, truck)).toBe(2n);
+    expect(await findPledges(provider, dep, noteId)).toHaveLength(0);
   }, 900_000);
 });
 
@@ -275,6 +294,7 @@ async function compliance(
       issuer: issuer.pkh, stablePolicy: x.stablePolicy, stableName: x.usdcx, unitPrice: 1_000n, maxUnits: 100n,
       capBps: 11_000n, reserveBps: 0n, fundingDeadline: now + 90_000, maturity: now + 120_000, recovery: now + 240_000,
     },
+    collateral: { lovelace: 7_000_000n },
   });
   await run(issuer.ctx, parts);
 
@@ -302,6 +322,15 @@ async function compliance(
     ownerAddress: carol.address, validFrom: slotStart(builder, deadline + 1_000), ...(await x.refs()),
   }));
   expect(await x.holdings(noteId, carol.pkh)).toHaveLength(0); // units burned
+
+  // The raise failed: the issuer takes the pledged collateral back.
+  const [pledge] = await findPledges(provider, dep, noteId);
+  const fv = await findVault(provider, dep, noteId);
+  await run(issuer.ctx, releaseParts({
+    dep, pledgeUtxo: pledge, vaultUtxo: fv.utxo, vault: fv.datum,
+    issuerAddress: await issuer.ctx.wallet.getChangeAddress(), validFrom: slotStart(builder, deadline + 1_000),
+  }));
+  expect(await findPledges(provider, dep, noteId)).toHaveLength(0);
   expect(await balance()).toBe(beforeRefund + 3_000n);
   expect((await findVault(provider, dep, noteId)).datum.sold).toBe(0n);
 }

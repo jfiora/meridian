@@ -19,6 +19,10 @@ import {
   fetchCompany,
   findAllowlist,
   findHoldings,
+  findPledges,
+  noteStatus,
+  releaseParts,
+  seizeParts,
   findReserve,
   findSettings,
   findTreasury,
@@ -130,6 +134,9 @@ $("create").addEventListener("click", () => {
         recovery: now + 2 * num("maturity") * 60_000,
         fundingDeadline: now + num("window") * 60_000,
       },
+      ...(num("collateral") > 0
+        ? { collateral: { [testStablePolicy() + TEST_STABLE_NAME]: BigInt(Math.round(num("collateral") * 1e6)) } }
+        : {}),
       company: {
         name: ($("c-name") as HTMLInputElement).value,
         sector: ($("c-sector") as HTMLInputElement).value,
@@ -213,6 +220,26 @@ function act(noteId: string, action: string, input?: string) {
           ...(await units113()), holding: pos.utxo, position: pos.datum, units: BigInt(units), to, ...(await refs()),
         });
       });
+    case "release":
+      return send("Release collateral", async () => {
+        const v = await vaultOf(noteId);
+        const [pledge] = await findPledges(provider, dep, noteId);
+        if (!pledge) throw new Error("No collateral pledged.");
+        return releaseParts({
+          dep, pledgeUtxo: pledge, vaultUtxo: v.utxo, vault: v.datum, issuerAddress: me.address,
+          validFrom: slotStart(builder, Date.now() - 60_000),
+        });
+      });
+    case "seize":
+      return send("Seize collateral (default)", async () => {
+        const v = await vaultOf(noteId);
+        const [pledge] = await findPledges(provider, dep, noteId);
+        if (!pledge) throw new Error("No collateral pledged.");
+        return seizeParts({
+          dep, pledgeUtxo: pledge, vaultUtxo: v.utxo, settingsUtxo: await findSettings(provider, dep),
+          treasuryUtxo: await findTreasury(provider, dep), validFrom: slotStart(builder, Date.now() - 60_000),
+        });
+      });
     case "pull":
       return send("Pull reserve", async () => {
         const v = await vaultOf(noteId);
@@ -225,10 +252,20 @@ function act(noteId: string, action: string, input?: string) {
 
 // ---------------------------------------------------------------- notes table
 
+const LABEL = { funding: "Funding", refundable: "Raise failed · refunds open", repaying: "Repaying", repaid: "✓ Repaid", late: "Late (past maturity)", default: "⚠ Default (past recovery)" };
+
 function status(v: VaultDatum) {
-  if (v.stage.kind === "funding") return `Funding · ${v.sold}/${v.terms.maxUnits} units sold`;
+  const s = LABEL[noteStatus(v)];
+  if (v.stage.kind === "funding") return `${s} · ${v.sold}/${v.terms.maxUnits} units sold`;
   const cap = capOf(v.terms, v.stage.raised);
-  return `Active · raised ${usd(v.stage.raised)} · repaid ${usd(v.stage.paid)} / ${usd(cap)}`;
+  return `${s} · raised ${usd(v.stage.raised)} · repaid ${usd(v.stage.paid)} / ${usd(cap)}`;
+}
+
+function collateralText(pledges: { output: { amount: { unit: string; quantity: string }[] } }[]) {
+  const stable = testStablePolicy() + TEST_STABLE_NAME;
+  const total = pledges.flatMap((p) => p.output.amount).filter((a) => a.unit === stable).reduce((s, a) => s + BigInt(a.quantity), 0n);
+  const other = pledges.flatMap((p) => p.output.amount).filter((a) => a.unit !== stable && a.unit !== "lovelace").length;
+  return pledges.length ? `collateral ${usd(total)}${other ? ` + ${other} other asset(s)` : ""}` : "no collateral";
 }
 
 async function refresh() {
@@ -247,10 +284,15 @@ async function refresh() {
           ? `Funding window closed without closing the raise.${units > 0n ? btn("refund", `Refund ${usd(units * v.terms.unitPrice)}`) : ""}`
           : `<input id="u-${v.noteId}" value="1" /> ${btn("buy", `Buy units (${usd(v.terms.unitPrice)} each)`, "u")}${isIssuer && v.sold > 0n ? btn("close", "Close funding") : ""}<br>closes ${new Date(v.terms.fundingDeadline).toLocaleString()}`
         : `<input id="d-${v.noteId}" value="1000" /> ${btn("deposit", "Deposit revenue ($)", "d")}${btn("pull", "Pull reserve")}${pending > 0n ? btn("claim", `Claim ${usd(pending)}`) : ""}`;
+      const pledges = await findPledges(provider, dep, v.noteId);
+      const st = noteStatus(v);
+      const collateralBtns = pledges.length === 0 ? "" :
+        (isIssuer && (st === "repaid" || st === "refundable") ? btn("release", "Release collateral") : "") +
+        (st === "default" ? btn("seize", "Seize collateral → trustee") : "");
       const company = await fetchCompany(provider as never, dep, v.noteId);
       const who = company ? `<b>${company.name}</b><br>${company.sector} · ${company.revenue}<br><small>${company.description}</small><br>` : "";
       return `<tr><td>${who}<code>${v.noteId.slice(0, 12)}…</code>${isIssuer ? "<br>(you issued)" : ""}</td>
-        <td>${status(v)}<br>cap ${Number(v.terms.capBps) / 10_000}× · reserve ${Number(v.terms.reserveBps) / 100}%</td>
+        <td>${status(v)}<br>cap ${Number(v.terms.capBps) / 10_000}× · reserve ${Number(v.terms.reserveBps) / 100}% · ${collateralText(pledges)}${collateralBtns ? `<br>${collateralBtns}` : ""}</td>
         <td>${units > 0n ? `${units} units<br><input id="tu-${v.noteId}" value="1" style="width:40px" /> to <input id="ta-${v.noteId}" placeholder="addr_test1…" style="width:140px" />${btn("transfer", "Transfer", "t")}` : "—"}</td><td>${actions}</td></tr>`;
     }));
     $("notes").innerHTML = vaults.length

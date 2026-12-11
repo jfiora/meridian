@@ -51,11 +51,7 @@ pub fn stable_of(value: Assets, terms: NoteTerms) -> Int {
 }
 
 /// Only ADA, the given own-policy token and the note's stablecoin.
-fn only_allowed_policies(
-  value: Assets,
-  own: PolicyId,
-  stable: PolicyId,
-) -> Bool {
+fn only_allowed_policies(value: Assets, own: PolicyId, stable: PolicyId) -> Bool {
   list.all(
     assets.policies(value),
     fn(p) { p == assets.ada_policy_id || p == own || p == stable },
@@ -98,7 +94,7 @@ fn own_tokens_are(
   name: AssetName,
   qty: Int,
 ) -> Bool {
-  (assets.tokens(value, own) |> dict.to_pairs()) == [Pair(name, qty)]
+  ( assets.tokens(value, own) |> dict.to_pairs() ) == [Pair(name, qty)]
 }
 
 /// The output at `idx` continues `input` at the same address, with an inline
@@ -124,11 +120,10 @@ pub fn read_settings(
   settings_policy: PolicyId,
   settings_name: AssetName,
 ) -> ProtocolSettings {
-  expect Some(input) =
-    list.find(
-      tx.reference_inputs,
-      fn(i) { quantity_of(i.output.value, settings_policy, settings_name) == 1 },
-    )
+  expect Some(input) = list.find(
+    tx.reference_inputs,
+    fn(i) { quantity_of(i.output.value, settings_policy, settings_name) == 1 },
+  )
   expect InlineDatum(raw) = input.output.datum
   expect settings: SettingsDatum = raw
   expect current: ProtocolSettings = settings.current
@@ -142,13 +137,16 @@ pub fn allowlisted(
   settings: ProtocolSettings,
   investor: VerificationKeyHash,
 ) -> Bool {
-  expect Some(input) =
-    list.find(
-      tx.reference_inputs,
-      fn(i) {
-        quantity_of(i.output.value, settings.allowlist_policy, settings.allowlist_name) == 1
-      },
-    )
+  expect Some(input) = list.find(
+    tx.reference_inputs,
+    fn(i) {
+      quantity_of(
+        i.output.value,
+        settings.allowlist_policy,
+        settings.allowlist_name,
+      ) == 1
+    },
+  )
   expect InlineDatum(raw) = input.output.datum
   expect wrapper: SettingsDatum = raw
   expect allowlist: Allowlist = wrapper.current
@@ -166,11 +164,13 @@ pub fn treasury_receives(
   if fee <= 0 {
     True
   } else {
-    let holds_nft =
-      fn(v) {
-        quantity_of(v, settings.treasury_policy, settings.treasury_name) == 1
-      }
-    expect Some(before) = list.find(tx.inputs, fn(i) { holds_nft(i.output.value) })
+    let holds_nft = fn(v) {
+      quantity_of(v, settings.treasury_policy, settings.treasury_name) == 1
+    }
+    expect Some(before) = list.find(
+      tx.inputs,
+      fn(i) { holds_nft(i.output.value) },
+    )
     expect Some(after) = list.find(tx.outputs, fn(o) { holds_nft(o.value) })
     and {
       after.address == before.output.address,
@@ -180,7 +180,10 @@ pub fn treasury_receives(
 }
 
 /// The note units (CIP-113 policy) minted or burned by this transaction.
-pub fn units_mint(tx: Transaction, settings: ProtocolSettings) -> Pairs<AssetName, Int> {
+pub fn units_mint(
+  tx: Transaction,
+  settings: ProtocolSettings,
+) -> Pairs<AssetName, Int> {
   assets.tokens(tx.mint, settings.units_policy) |> dict.to_pairs()
 }
 
@@ -188,7 +191,9 @@ pub fn units_mint(tx: Transaction, settings: ProtocolSettings) -> Pairs<AssetNam
 pub fn unit_inputs(tx: Transaction, settings: ProtocolSettings) -> List<Input> {
   list.filter(
     tx.inputs,
-    fn(i) { dict.size(assets.tokens(i.output.value, settings.units_policy)) > 0 },
+    fn(i) {
+      dict.size(assets.tokens(i.output.value, settings.units_policy)) > 0
+    },
   )
 }
 
@@ -205,7 +210,7 @@ pub fn holding_ok(
     output.address.payment_credential == Script(settings.plb_hash),
     output.address.stake_credential == Some(Inline(VerificationKey(owner))),
     output.reference_script == None,
-    (assets.tokens(output.value, settings.units_policy) |> dict.to_pairs()) == [
+    ( assets.tokens(output.value, settings.units_policy) |> dict.to_pairs() ) == [
       Pair(unit_name(note_id), units),
     ],
     list.all(
@@ -231,4 +236,31 @@ pub fn pays_owner(
       ) >= amount
     },
   )
+}
+
+/// The trustee (the treasury Smart wallet, an M-of-N ContractsLibrary wallet)
+/// receives at least `pledged` on top of what it held: every asset, ADA included.
+pub fn trustee_receives(
+  tx: Transaction,
+  settings: ProtocolSettings,
+  pledged: Assets,
+) -> Bool {
+  let holds_nft = fn(v) {
+    quantity_of(v, settings.treasury_policy, settings.treasury_name) == 1
+  }
+  expect Some(before) = list.find(
+    tx.inputs,
+    fn(i) { holds_nft(i.output.value) },
+  )
+  expect Some(after) = list.find(tx.outputs, fn(o) { holds_nft(o.value) })
+  and {
+    after.address == before.output.address,
+    list.all(
+      assets.flatten(pledged),
+      fn(asset) {
+        let (p, n, q) = asset
+        quantity_of(after.value, p, n) - quantity_of(before.output.value, p, n) >= q
+      },
+    ),
+  }
 }
