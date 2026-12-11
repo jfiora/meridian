@@ -36,6 +36,7 @@ import { type Cip113Deployment, deployCip113Core } from "./cip113/deploy.js";
 import { registerUnitsParts, unitsModule } from "./cip113/units.js";
 import {
   allowlistToData,
+  decodeAllowlistState,
   decodeAllowlist,
   type Deployment,
   findAllowlist,
@@ -291,35 +292,61 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function setAllowlist(
   ctx: Ctx,
   dep: Deployment,
-  investors: string[],
-  /** POSIX ms the proposal is valid from (its window is short): pass the chain tip's time when the provider's node trails the clock. */
-  validFromMs: number = Date.now() - 10_000,
-  /** The proposal's validity window; the apply waits until it closes. Widen it on slow providers. */
-  ttlMs?: number,
+  /** The new list, or a function of the current one (applied after any pending proposal lands). */
+  investors: string[] | ((current: string[]) => string[]),
+  opts: {
+    /** Chain time in POSIX ms. Public providers' nodes trail the wall clock, so pass the tip's time. */
+    chainNow?: () => Promise<number>;
+    /** The proposal's validity window; the apply waits until it closes. Widen it on slow providers. */
+    ttlMs?: number;
+  } = {},
 ): Promise<void> {
+  const chainNow = opts.chainNow ?? (async () => Date.now() - 10_000);
   const admin = { kind: "key" as const, hash: await keyHashOf(ctx) };
-  const before = await findAllowlist(ctx.provider, dep);
-  const current = allowlistToData(decodeAllowlist(before));
-  const next = allowlistToData(investors);
-  const validFrom = slotStart(ctx.builder, validFromMs);
+  const waitChain = async (t: number) => {
+    while ((await chainNow()) < t) await pause(3_000);
+  };
+  // The allow-list UTxO as the provider sees it once `ok` holds (it lags after a tx).
+  const read = async (ok: (s: ReturnType<typeof decodeAllowlistState>) => boolean) => {
+    for (let i = 0; i < 40; i++) {
+      const utxo = await findAllowlist(ctx.provider, dep);
+      const state = decodeAllowlistState(utxo);
+      if (ok(state)) return { utxo, state };
+      await pause(3_000);
+    }
+    throw new Error("the allow-list UTxO did not reach the expected state");
+  };
+  const apply = async (utxo: UTxO, state: ReturnType<typeof decodeAllowlistState>) => {
+    await waitChain(state.nextApply! + 1_000);
+    await run(ctx, applyParts({
+      script: dep.allowlist.script,
+      settingsUtxo: utxo,
+      datum: { current: allowlistToData(state.current), next: allowlistToData(state.next!), nextApply: state.nextApply! },
+      validFrom: ctx.builder.timeAt(ctx.builder.slotAt(state.nextApply!, "up")),
+      applyAuth: admin,
+    }));
+  };
+
+  let { utxo, state } = await read(() => true);
+  // A proposal left pending (an earlier run that stopped half-way) is applied first.
+  if (state.next) {
+    await apply(utxo, state);
+    ({ utxo, state } = await read((s) => s.next === null));
+  }
+  const wanted = typeof investors === "function" ? investors(state.current) : investors;
+  if (wanted.length === state.current.length && wanted.every((k) => state.current.includes(k))) return;
+
+  const validFrom = slotStart(ctx.builder, (await chainNow()) - 5_000);
   await run(ctx, proposeParts({
     script: dep.allowlist.script,
-    settingsUtxo: before,
-    datum: { current, next: null, nextApply: null },
-    newValue: next,
+    settingsUtxo: utxo,
+    datum: { current: allowlistToData(state.current), next: null, nextApply: null },
+    newValue: allowlistToData(wanted),
     validFrom,
     proposeAuth: admin,
     applyDelay: 0,
-    ttlMs,
+    ttlMs: opts.ttlMs,
   }));
-  const { nextApply } = proposalTiming({ validFrom, applyDelay: 0, ttlMs });
-  while (Date.now() < nextApply + 3_000) await pause(2_000);
-  const proposed = await findAllowlist(ctx.provider, dep);
-  await run(ctx, applyParts({
-    script: dep.allowlist.script,
-    settingsUtxo: proposed,
-    datum: { current, next, nextApply },
-    validFrom: ctx.builder.timeAt(ctx.builder.slotAt(nextApply, "up")),
-    applyAuth: admin,
-  }));
+  ({ utxo, state } = await read((s) => s.next !== null));
+  await apply(utxo, state);
 }

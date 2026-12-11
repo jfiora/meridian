@@ -241,6 +241,20 @@ export function decodeAllowlist(utxo: UTxO): string[] {
   return (d.fields![0].fields![0].list ?? []).map(bytes);
 }
 
+/** The whole allow-list Settings state: current list, and a pending proposal if any. */
+export function decodeAllowlistState(utxo: UTxO): { current: string[]; next: string[] | null; nextApply: number | null } {
+  const d = deserializeDatum<PD>(utxo.output.plutusData!);
+  const [cur, next, at] = d.fields!;
+  const some = (o: PD) => (con(o) === 0 ? o.fields![0] : null);
+  const n = some(next);
+  const a = some(at);
+  return {
+    current: (cur.fields![0].list ?? []).map(bytes),
+    next: n ? (n.fields![0].list ?? []).map(bytes) : null,
+    nextApply: a ? Number(int(a)) : null,
+  };
+}
+
 /** The `start_time` of a ContractsLibrary vesting UTxO's datum. */
 export function vestingStartOf(utxo: UTxO): number {
   const d = deserializeDatum<PD>(utxo.output.plutusData!);

@@ -75,11 +75,10 @@ export async function POST(request: Request): Promise<Response> {
     },
   };
   try {
-    // The proposal's validity window is short: anchor it to the provider's tip,
-    // which can trail the wall clock by tens of seconds.
-    const tip = (await (await fetch(`${base}/blocks/latest`)).json()) as { time: number };
-    // A 2-minute window lets the proposal land on a slow provider; the apply waits for it to close.
-    await setAllowlist(ctx, dep, [...current, pkh], tip.time * 1000 - 5_000, 120_000);
+    // Public providers' nodes trail the wall clock: time the txs by the chain tip.
+    const chainNow = async () => ((await (await fetch(`${base}/blocks/latest`)).json()) as { time: number }).time * 1000;
+    // A 2-minute proposal window lets it land on a slow provider; the apply waits for it to close.
+    await setAllowlist(ctx, dep, (list) => (list.includes(pkh) ? list : [...list, pkh]), { chainNow, ttlMs: 120_000 });
   } catch (e) {
     // Most often another tester's verification spent the allow-list UTxO first.
     const chain: string[] = [];
