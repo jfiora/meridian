@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Meridian",
+    "slug": "meridian-investor",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "xyz.meridian.investor"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#141318",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "xyz.meridian.investor"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-font",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Meridian uses Face ID to sign your investments and claims."
+        }
+      ]
+    ],
+    "scheme": "meridian",
+    "backgroundColor": "#141318",
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
