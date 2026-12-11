@@ -5,17 +5,16 @@ import { ActivityIndicator, Platform, Pressable, View } from "react-native";
 
 import { months } from "@/components/cards";
 import { Icon } from "@/components/Icon";
-import { Button, Card, InfoLine, Row, Screen, T, tap } from "@/components/ui";
-import { money, num, PAYMENT_EVERY, problem, useStore } from "@/data/store";
+import { Button, Card, InfoLine, Row, Screen, T, tap , Loading } from "@/components/ui";
+import { type Note, money, num, PAYMENT_EVERY, problem, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
 
 // Face ID unlocks the key in the keychain (src/lib/wallet.ts), which signs the
 // Buy transaction the server built. The server then sends it to Cardano.
-export default function Review() {
-  const { id, amount: raw } = useLocalSearchParams<{ id: string; amount: string }>();
+function ReviewBody({ note }: { note: Note }) {
+  const { amount: raw } = useLocalSearchParams<{ amount: string }>();
   const amount = Number(raw);
-  const { invest, note: noteOf } = useStore();
-  const note = noteOf(id)!;
+  const { invest } = useStore();
   const [agreed, setAgreed] = useState(false);
   const [signing, setSigning] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -79,4 +78,10 @@ export default function Review() {
       <InfoLine icon="shield">Paid from your wallet as {num(amount, 0)} USDCx, a digital dollar. This is not investment advice.</InfoLine>
     </Screen>
   );
+}
+
+export default function Review() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const note = useStore().note(id);
+  return note ? <ReviewBody note={note} /> : <Loading />;
 }

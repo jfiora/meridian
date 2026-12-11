@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { ActivityRow, activityIcon, months, multiple, positionStatus } from "@/components/cards";
+import { ActivityRow, activityIcon, multiple, positionStatus } from "@/components/cards";
 import { Icon } from "@/components/Icon";
 import { Badge, Button, Card, Details, Progress, Row, Screen, SectionTitle, T, s } from "@/components/ui";
 import { money, num, problem, useStore } from "@/data/store";
@@ -69,7 +69,7 @@ export default function PositionDetail() {
         <View style={{ flex: 1, gap: 2 }}>
           <T v="bodyStrong">{done ? "Paid back in full" : ready > 0 ? "Money ready to collect" : "Paying back"}</T>
           <T v="bodyS" c={color.textMuted}>
-            {done ? `${note.company} finished paying.` : `Expected to pay you back in about ${months(note.months)}.`}
+            {done ? `${note.company} finished paying.` : ready > 0 ? "Collect it now, or whenever you want." : `About ${monthsLeft} ${monthsLeft === 1 ? "month" : "months"} to go, if sales hold up.`}
           </T>
         </View>
       </Card>

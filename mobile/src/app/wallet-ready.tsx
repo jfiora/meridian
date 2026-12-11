@@ -13,6 +13,7 @@ export default function WalletReady() {
   const min = Math.min(...notes.filter((n) => n.open).map((n) => n.unitPrice), 100);
   return (
     <Screen
+      back={false}
       header={<Steps at={3} />}
       scroll={false}
       cta={

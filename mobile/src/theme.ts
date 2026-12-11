@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+
 // Meridian design tokens for the app. Values come from brand/tokens/tokens.json
 // (Quantum theme) and match the Figma variables of "Meridian — Investor app".
 
@@ -43,3 +45,6 @@ export const type = {
 } as const;
 
 export type TypeName = keyof typeof type;
+
+/** Addresses and hashes: monospace, and free of Inter's "8x7" → "8×7" ligature. */
+export const mono = Platform.select({ ios: "Menlo", default: "monospace" });

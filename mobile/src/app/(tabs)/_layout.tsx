@@ -1,4 +1,5 @@
 import { Tabs } from "expo-router";
+import { Platform } from "react-native";
 
 import { Icon, type IconName } from "@/components/Icon";
 import { color, font } from "@/theme";
@@ -16,7 +17,8 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: color.bg },
-        tabBarStyle: { backgroundColor: color.surface, borderTopColor: color.line },
+        // On the web preview there is no home-indicator inset: give the bar room for its labels.
+        tabBarStyle: { backgroundColor: color.surface, borderTopColor: color.line, ...(Platform.OS === "web" && { height: 64, paddingBottom: 8 }) },
         tabBarInactiveTintColor: color.textMuted,
         tabBarLabelStyle: { fontFamily: font.semibold, fontSize: 12 },
         tabBarActiveTintColor: color.accent,

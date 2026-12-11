@@ -3,7 +3,7 @@
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon, type IconName } from "@/components/Icon";
@@ -229,3 +229,14 @@ export const s = StyleSheet.create({
   between: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm },
   baseline: { flexDirection: "row", alignItems: "baseline", gap: space.xs },
 });
+
+/** While the company list loads (a reload or a link straight into a screen). */
+export function Loading() {
+  return (
+    <Screen scroll={false}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+        <ActivityIndicator color={color.accent} />
+      </View>
+    </Screen>
+  );
+}

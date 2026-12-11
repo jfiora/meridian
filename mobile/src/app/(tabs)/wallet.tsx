@@ -4,7 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import { Icon } from "@/components/Icon";
 import { Button, Card, Details, InfoLine, Row, Screen, T } from "@/components/ui";
 import { money, num, useStore } from "@/data/store";
-import { color, space } from "@/theme";
+import { color, mono, space } from "@/theme";
 
 // Wallet. The star is the money available to invest. Two actions cover what
 // a new investor needs (add, withdraw); Cardano specifics sit in Details.
@@ -48,7 +48,7 @@ export default function Wallet() {
         <Row label="Network fee balance" hint="Test ADA, used to pay network fees" value={`${num(ada)} ADA`} last />
         <View style={{ paddingTop: space.sm, gap: space.sm }}>
           <T v="bodyS" c={color.textMuted}>Your Cardano address (preprod test network)</T>
-          <Text selectable style={{ color: color.text, fontSize: 15, fontFamily: "Inter_400Regular" }}>{address}</Text>
+          <Text selectable style={{ color: color.text, fontSize: 14, lineHeight: 21, fontFamily: mono }}>{address}</Text>
           <InfoLine>Use your address to receive USDCx from another Cardano wallet.</InfoLine>
         </View>
       </Details>

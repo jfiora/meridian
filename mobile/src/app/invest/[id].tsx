@@ -3,16 +3,14 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { months } from "@/components/cards";
-import { Button, Card, InfoLine, Pill, Screen, T } from "@/components/ui";
-import { money, PAYMENT_EVERY, useStore } from "@/data/store";
+import { Button, Card, InfoLine, Pill, Screen, T , Loading } from "@/components/ui";
+import { type Note, money, PAYMENT_EVERY, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
 // Pick an amount. The star is what the investor could get back, in dollars,
 // with a rough per-payment figure so "1.10x" turns into something concrete.
-export default function InvestAmount() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { balance, note: noteOf } = useStore();
-  const note = noteOf(id)!;
+function InvestAmountBody({ note }: { note: Note }) {
+  const { balance } = useStore();
   // Amounts go in whole units of the note: the unit price is the minimum and the step.
   const unit = note.unitPrice;
   const remaining = note.goal - note.raised;
@@ -60,4 +58,10 @@ export default function InvestAmount() {
       {short && <Button kind="ghost" label="Add money" onPress={() => router.push("/add-money")} />}
     </Screen>
   );
+}
+
+export default function InvestAmount() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const note = useStore().note(id);
+  return note ? <InvestAmountBody note={note} /> : <Loading />;
 }

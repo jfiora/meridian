@@ -4,13 +4,15 @@ import { TextInput, View } from "react-native";
 
 import { Button, InfoLine, Pill, Screen, T } from "@/components/ui";
 import { money, problem, useStore } from "@/data/store";
-import { color, font, radius, space } from "@/theme";
+import { color, mono, radius, space } from "@/theme";
 
 // Withdraw: send dollars to another Cardano wallet (an exchange, another app).
 export default function Withdraw() {
   const { withdraw, balance } = useStore();
   const [to, setTo] = useState("");
-  const [amount, setAmount] = useState(Math.floor(balance));
+  // Until the investor picks an amount, offer everything they have (the balance may still be loading).
+  const [picked, setAmount] = useState<number | null>(null);
+  const amount = picked ?? Math.floor(balance);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const valid = to.trim().startsWith("addr_test1") && amount > 0 && amount <= balance;
@@ -62,7 +64,7 @@ export default function Withdraw() {
           autoCorrect={false}
           keyboardAppearance="dark"
           style={{
-            fontFamily: font.regular, fontSize: 16, color: color.text, backgroundColor: color.surface, minHeight: 56,
+            fontFamily: mono, fontSize: 15, color: color.text, backgroundColor: color.surface, minHeight: 56,
             borderRadius: radius.lg, borderWidth: 1.5, borderColor: to ? color.accent : color.line, paddingHorizontal: 16,
           }}
         />

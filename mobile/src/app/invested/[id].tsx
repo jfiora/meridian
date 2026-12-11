@@ -2,14 +2,13 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Linking, View } from "react-native";
 
 import { Symbol } from "@/components/Icon";
-import { Button, Screen, T } from "@/components/ui";
-import { money, PAYMENT_EVERY, useStore } from "@/data/store";
+import { Button, Screen, T , Loading } from "@/components/ui";
+import { type Note, money, PAYMENT_EVERY, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
 
 // Success. Celebrate briefly, then answer "what happens now?" in three steps.
-export default function Invested() {
-  const { id, amount, tx } = useLocalSearchParams<{ id: string; amount: string; tx?: string }>();
-  const note = useStore().note(id)!;
+function InvestedBody({ note }: { note: Note }) {
+  const { amount, tx } = useLocalSearchParams<{ amount: string; tx?: string }>();
   const steps = [
     ["Now", `${note.company} keeps raising for ${note.closesInDays} more days.`],
     ["Next month", "The company starts sharing its sales."],
@@ -47,4 +46,10 @@ export default function Invested() {
       </View>
     </Screen>
   );
+}
+
+export default function Invested() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const note = useStore().note(id);
+  return note ? <InvestedBody note={note} /> : <Loading />;
 }

@@ -33,6 +33,7 @@ export default function Verify() {
 
   return (
     <Screen
+      back={false}
       header={<Steps at={2} />}
       cta={<Button kind="ghost" label="Look around meanwhile" onPress={() => router.replace("/explore")} />}
     >
