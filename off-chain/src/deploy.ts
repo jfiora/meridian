@@ -288,12 +288,20 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * propose → apply flow (apply delay 0: two transactions). `ctx.wallet` must be
  * the allow-list's propose/apply authority.
  */
-export async function setAllowlist(ctx: Ctx, dep: Deployment, investors: string[]): Promise<void> {
+export async function setAllowlist(
+  ctx: Ctx,
+  dep: Deployment,
+  investors: string[],
+  /** POSIX ms the proposal is valid from (its window is short): pass the chain tip's time when the provider's node trails the clock. */
+  validFromMs: number = Date.now() - 10_000,
+  /** The proposal's validity window; the apply waits until it closes. Widen it on slow providers. */
+  ttlMs?: number,
+): Promise<void> {
   const admin = { kind: "key" as const, hash: await keyHashOf(ctx) };
   const before = await findAllowlist(ctx.provider, dep);
   const current = allowlistToData(decodeAllowlist(before));
   const next = allowlistToData(investors);
-  const validFrom = slotStart(ctx.builder, Date.now() - 10_000);
+  const validFrom = slotStart(ctx.builder, validFromMs);
   await run(ctx, proposeParts({
     script: dep.allowlist.script,
     settingsUtxo: before,
@@ -302,8 +310,9 @@ export async function setAllowlist(ctx: Ctx, dep: Deployment, investors: string[
     validFrom,
     proposeAuth: admin,
     applyDelay: 0,
+    ttlMs,
   }));
-  const { nextApply } = proposalTiming({ validFrom, applyDelay: 0 });
+  const { nextApply } = proposalTiming({ validFrom, applyDelay: 0, ttlMs });
   while (Date.now() < nextApply + 3_000) await pause(2_000);
   const proposed = await findAllowlist(ctx.provider, dep);
   await run(ctx, applyParts({

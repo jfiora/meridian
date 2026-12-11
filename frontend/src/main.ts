@@ -469,7 +469,9 @@ async function refreshKyc() {
       ? `${investors.length} verified investors.`
       : investors.includes(me.pkh)
         ? `✓ Verified investor (${investors.length} on the allow-list).`
-        : `Not verified: you cannot buy notes until the admin adds you (${investors.length} on the allow-list).`;
+        : `Not verified: you cannot buy notes yet (${investors.length} on the allow-list).`;
+    // Testnet: the hosted app plays the KYC provider (frontend/api/kyc.ts).
+    ($("kyc-self") as HTMLButtonElement).hidden = !me.pkh || investors.includes(me.pkh) || !env.PROD;
   } catch (e) {
     $("kyc").textContent = `Could not read the allow-list: ${e instanceof Error ? e.message : String(e)}`;
   }
@@ -500,6 +502,28 @@ $("kyc-add").addEventListener("click", async () => {
     await refreshKyc();
   } catch (e) {
     log(`Allow-list: ✗ ${e instanceof Error ? e.message : String(e)}`);
+  }
+});
+
+$("kyc-self").addEventListener("click", async () => {
+  const button = $("kyc-self") as HTMLButtonElement;
+  button.disabled = true;
+  log("Testnet KYC: verifying your wallet (2 transactions, ~1-2 min)…");
+  $("kyc").textContent = "Verifying… this takes a minute or two.";
+  try {
+    const res = await fetch("/api/kyc", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ address: me.address }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { status?: string; error?: string };
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+    log(`Testnet KYC: ${body.status === "already-verified" ? "already verified" : "verified"}.`);
+  } catch (e) {
+    log(`Testnet KYC: ✗ ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    button.disabled = false;
+    await refreshKyc();
   }
 });
 

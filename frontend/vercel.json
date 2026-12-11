@@ -5,6 +5,14 @@
   "buildCommand": "npm run bundle-blueprint --prefix ../off-chain && npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/api/blockfrost/:path*", "destination": "/api/blockfrost?path=:path*" }
-  ]
+    {
+      "source": "/api/blockfrost/:path*",
+      "destination": "/api/blockfrost?path=:path*"
+    }
+  ],
+  "functions": {
+    "api/kyc.ts": {
+      "maxDuration": 300
+    }
+  }
 }
