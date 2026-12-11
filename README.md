@@ -42,7 +42,7 @@ v0.2.0 (`vestingDatumToData`, `claimRedeemer`, `launchParts`,
 on-chain/    Aiken: validators/meridian.ak (mint + spend + withdraw + publish), lib/meridian/
 off-chain/   MeshJS: src/meridian.ts (builders), deploy.ts, demo.ts, e2e test
 devnet/      Yaci DevKit: ephemeral devnet for `just test`
-frontend/    Minimal web UI (CIP-30 wallet, preprod)
+landing/     Web app (Vite, React, TypeScript): the site and the preprod app
 spec/        Protocol specification
 blueprint/   CIP-57 blueprint (built from on-chain)
 brand/       Meridian brand kit: logos, design tokens, templates (see brand/README.md)
@@ -85,12 +85,15 @@ needs tADA from the faucet. `npx tsx src/wallets.ts` shows them and their
 balances. The same commands work against a local devnet started with
 `just -f devnet/Justfile dev`.
 
-## Frontend
+## Landing
 
 ```bash
-cp frontend/.env.example frontend/.env.local   # set a Blockfrost project id, Demeter Blockfrost key or Koios token
-just -f frontend/Justfile dev            # http://localhost:5173 — connect Lace/Eternl on preprod
+cp landing/.env.example landing/.env.local   # only the preprod app needs a provider key
+just -f landing/Justfile dev                 # http://localhost:5173
 ```
+
+- `/` — landing
+- `/app.html` — connect Lace or Eternl on preprod
 
 ## Preprod deployment
 

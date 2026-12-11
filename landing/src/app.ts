@@ -43,8 +43,8 @@ const configured = env.VITE_BLOCKFROST_PROJECT_ID
       : undefined;
 if (!configured) {
   document.body.innerHTML =
-    "<h1>Meridian</h1><p>Set a chain provider key in <code>frontend/.env.local</code> " +
-    "(see <code>frontend/.env.example</code>): a Blockfrost project id, a Demeter Blockfrost key or a Koios token. Then restart the dev server.</p>";
+    "<h1>Meridian</h1><p>Set a chain provider key in <code>landing/.env.local</code> " +
+    "(see <code>landing/.env.example</code>): a Blockfrost project id, a Demeter Blockfrost key or a Koios token. Then restart the dev server.</p>";
   throw new Error("No provider configured");
 }
 const provider = configured;
