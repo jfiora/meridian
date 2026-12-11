@@ -28,7 +28,7 @@ Apple's Human Interface Guidelines and WCAG 2.1 AA.
 | USDCx | dollars, `$` | Explained once in Wallet: "Held as USDCx, a digital dollar." |
 | Note, revenue-backed note | the company's name; "investment" | "Note" stays only in legal text and Details |
 | Cap 1.10x, back at cap | "Get back up to $5,500 (1.10x)" | The multiple stays next to the amount, as the brand requires |
-| Epoch, payout epoch | "every 5 days", a date | Never show epoch numbers |
+| Epoch, payout epoch | "every month", a date | Never show epoch numbers. Companies pay monthly; investors collect whenever they want |
 | Payout | payment | What the company pays you |
 | Claim | collect | "Collect $386.40" |
 | Funding (stage) | Raising | Badge in gold |
