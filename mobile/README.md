@@ -82,3 +82,16 @@ src/theme.ts        Meridian tokens (Quantum theme)
    Apple Developer account.
 3. **Transactions:** Buy, Claim, Refund and Transfer, built with the off-chain
    parts functions and signed by the embedded wallet.
+
+## Backend and wallet
+
+The app reads and acts through the Meridian API in [`../backend`](../backend/README.md).
+Run it next to Metro (`just -f ../backend/Justfile dev`); the app finds it on the
+same computer at port 8787. To use another URL (an ngrok tunnel, a server), set
+`EXPO_PUBLIC_API_URL` before `npx expo start`.
+
+The wallet is one Ed25519 key created on the phone and kept in the iOS keychain
+behind Face ID (`src/lib/wallet.ts`). The server builds each transaction, the
+phone signs its hash, and the server sends it. The key never leaves the phone.
+`expo-secure-store` and `expo-crypto` are native modules: rebuild the app in
+Xcode (or `npx expo run:ios`) after pulling them.

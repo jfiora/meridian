@@ -1,65 +1,215 @@
-// In-memory app state so the prototype flows work end to end: investing moves
-// USDCx into a new position, claiming moves payouts into the wallet. It resets
-// when the app reloads; the chain replaces it later.
+// App state, backed by the Meridian API (src/lib/api.ts) and the wallet on this
+// phone (src/lib/wallet.ts). Every money action is: the server builds the
+// transaction → Face ID unlocks the key → the phone signs → the server sends it.
+//
+// The chain takes ~20–60 s to show a sent transaction. Until it does, the
+// action's effect is applied on top of what the server reports, so balances
+// move the moment the investor confirms.
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { INITIAL_ACTIVITY, INITIAL_BALANCE, INITIAL_POSITIONS, noteById, type Activity, type Position } from "./mock";
+import { api, type ActivityItem, type Note, type Portfolio, type Position, type TxKind, type User } from "@/lib/api";
+import { Cancelled, createWallet, forgetWallet, savedAddress, sign } from "@/lib/wallet";
+
+export type { Note, Position, User } from "@/lib/api";
+export type Activity = ActivityItem & { group: string; date: string };
+
+/** How a sent, not yet confirmed transaction changes the portfolio. */
+type Pending = { txHash: string; at: number; apply: (p: Portfolio) => Portfolio };
 
 type Store = {
+  loaded: boolean;
+  address: string | null;
+  user: User | null;
+  notes: Note[];
+  note: (id: string) => Note | undefined;
   balance: number;
+  ada: number;
   positions: Position[];
   activity: Activity[];
+  error: string | null;
   claimable: (noteId?: string) => number;
-  invest: (noteId: string, amount: number) => void;
-  claim: (noteId?: string) => number;
+  refresh: () => Promise<void>;
+  signUp: (name: string) => Promise<void>;
+  invest: (noteId: string, amount: number) => Promise<{ txHash: string; amount: number }>;
+  claim: (noteId?: string) => Promise<number>;
+  addMoney: (amount: number) => Promise<void>;
+  withdraw: (to: string, amount: number) => Promise<void>;
+  removeWallet: () => Promise<void>;
 };
 
 const Ctx = createContext<Store | null>(null);
+const EMPTY: Portfolio = { balance: 0, ada: 0, positions: [] };
 
-const pending = (p: Position) => p.payouts.filter((x) => !x.claimed).reduce((s, x) => s + x.amount, 0);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function dated(a: ActivityItem): Activity {
+  const d = new Date(a.at);
+  const days = (Date.now() - a.at) / 86_400_000;
+  const group = new Date().toDateString() === d.toDateString() ? "Today"
+    : days < 7 ? "This week"
+      : d.toLocaleDateString("en-US", { month: "long" });
+  return { ...a, group, date: `${MONTHS[d.getMonth()]} ${d.getDate()}` };
+}
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [balance, setBalance] = useState(INITIAL_BALANCE);
-  const [positions, setPositions] = useState(INITIAL_POSITIONS);
-  const [activity, setActivity] = useState(INITIAL_ACTIVITY);
+  const [loaded, setLoaded] = useState(false);
+  const [address, setAddress] = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [chain, setChain] = useState<Portfolio>(EMPTY);
+  const [items, setItems] = useState<ActivityItem[]>([]);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const pendingRef = useRef(pending);
+  useEffect(() => {
+    pendingRef.current = pending;
+  }, [pending]);
+
+  const refresh = useCallback(async () => {
+    const me = address;
+    try {
+      const [n, p, a, u] = await Promise.all([
+        api.notes(),
+        me ? api.portfolio(me).catch(() => null) : null,
+        me ? api.activity(me) : [],
+        me ? api.user(me).catch(() => null) : null,
+      ]);
+      setNotes(n);
+      if (p) setChain(p);
+      setItems(a);
+      if (u) setUser(u);
+      setError(null);
+      // Drop the optimistic effect of every tx the chain now shows.
+      const done = await Promise.all(pendingRef.current.map(async (x) =>
+        Date.now() - x.at > 5 * 60_000 || (await api.confirmed(x.txHash).catch(() => false))));
+      if (done.some(Boolean)) {
+        setPending((xs) => xs.filter((x, i) => !done[i]));
+        if (me) setChain(await api.portfolio(me).catch(() => p ?? EMPTY));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [address]);
+
+  useEffect(() => {
+    savedAddress().then((a) => {
+      setAddress(a);
+      setLoaded(true);
+    }, () => setLoaded(true));
+  }, []);
+
+  // Refresh on start, then every 15 s (every 5 s while a tx is confirming).
+  useEffect(() => {
+    if (!loaded) return;
+    const now = setTimeout(refresh, 0);
+    const t = setInterval(refresh, pending.length ? 5_000 : 15_000);
+    return () => {
+      clearTimeout(now);
+      clearInterval(t);
+    };
+  }, [loaded, refresh, pending.length]);
 
   const store = useMemo<Store>(() => {
+    const view = pending.reduce((p, x) => x.apply(p), chain);
+    const note = (id: string) => notes.find((n) => n.id === id);
     const claimable = (noteId?: string) =>
-      positions.filter((p) => !noteId || p.noteId === noteId).reduce((s, p) => s + pending(p), 0);
+      view.positions.filter((p) => !noteId || p.noteId === noteId).reduce((s, p) => s + p.pending, 0);
 
-    const log = (a: Omit<Activity, "id" | "group" | "date">) =>
-      setActivity((xs) => [{ ...a, id: String(Date.now()), group: "Today", date: "Today" }, ...xs]);
+    const me = () => {
+      if (!address) throw new Error("Create your account first.");
+      return address;
+    };
+
+    /** Build each tx on the server, sign them all with one Face ID, send them. */
+    async function run(prompt: string, txs: { kind: TxKind; noteId?: string; amount?: number; to?: string }[]) {
+      const from = me();
+      const built = [];
+      for (const t of txs) built.push(await api.build(t.kind, { address: from, ...t }));
+      const sigs = await sign(built.map((b) => b.txHash), prompt);
+      const sent = [];
+      for (const [i, b] of built.entries()) sent.push({ ...(await api.submit({ tx: b.tx, txHash: b.txHash, ...sigs[i] })), amount: b.amount });
+      return sent;
+    }
+
+    const optimistic = (txHash: string, apply: Pending["apply"]) =>
+      setPending((xs) => [...xs, { txHash, at: Date.now(), apply }]);
+
+    const after = () => setTimeout(refresh, 300);
 
     return {
-      balance,
-      positions,
-      activity,
+      loaded,
+      address,
+      user,
+      notes,
+      note,
+      balance: view.balance,
+      ada: view.ada,
+      positions: view.positions,
+      activity: items.map(dated),
+      error,
       claimable,
-      invest(noteId, amount) {
-        const note = noteById(noteId);
-        setBalance((b) => b - amount);
-        setPositions((ps) => [{ noteId, invested: amount, received: 0, payouts: [] }, ...ps.filter((p) => p.noteId !== noteId)]);
-        log({ kind: "invest", title: `You invested in ${note?.company}`, detail: "Raising", amount: -amount });
+      refresh,
+
+      async signUp(name) {
+        const a = (await savedAddress()) ?? (await createWallet());
+        setUser(await api.signUp(a, name));
+        setAddress(a);
       },
-      claim(noteId) {
-        const total = claimable(noteId);
-        if (total <= 0) return 0;
-        setPositions((ps) =>
-          ps.map((p) =>
-            !noteId || p.noteId === noteId
-              ? { ...p, received: p.received + pending(p), payouts: p.payouts.map((x) => ({ ...x, claimed: true })) }
-              : p,
-          ),
-        );
-        setBalance((b) => b + total);
-        const n = positions.filter((p) => (!noteId || p.noteId === noteId) && pending(p) > 0).length;
-        const who = noteId ? `From ${noteById(noteId)?.company}` : `From ${n} ${n === 1 ? "company" : "companies"}`;
-        log({ kind: "claim", title: "You collected payments", detail: who, amount: total });
-        return total;
+
+      async invest(noteId, amount) {
+        const n = note(noteId);
+        const [tx] = await run(`Invest ${money(amount)} in ${n?.company ?? "this company"}`, [{ kind: "buy", noteId, amount }]);
+        optimistic(tx.txHash, (p) => {
+          const has = p.positions.find((x) => x.noteId === noteId);
+          return {
+            ...p,
+            balance: p.balance - tx.amount,
+            positions: has
+              ? p.positions.map((x) => (x.noteId === noteId ? { ...x, invested: x.invested + tx.amount } : x))
+              : [{ noteId, invested: tx.amount, received: 0, pending: 0 }, ...p.positions],
+          };
+        });
+        after();
+        return tx;
+      },
+
+      async claim(noteId) {
+        const ids = view.positions.filter((p) => p.pending > 0 && (!noteId || p.noteId === noteId)).map((p) => p.noteId);
+        if (!ids.length) return 0;
+        const sent = await run(`Collect ${money(claimable(noteId), true)}`, ids.map((id) => ({ kind: "claim" as const, noteId: id })));
+        sent.forEach((tx, i) =>
+          optimistic(tx.txHash, (p) => ({
+            ...p,
+            balance: p.balance + tx.amount,
+            positions: p.positions.map((x) =>
+              x.noteId === ids[i] ? { ...x, pending: 0, received: x.received + tx.amount } : x),
+          })));
+        after();
+        return sent.reduce((s, t) => s + t.amount, 0);
+      },
+
+      async addMoney(amount) {
+        const [tx] = await run(`Add ${money(amount)}`, [{ kind: "add-money", amount }]);
+        optimistic(tx.txHash, (p) => ({ ...p, balance: p.balance + tx.amount }));
+        after();
+      },
+
+      async withdraw(to, amount) {
+        const [tx] = await run(`Withdraw ${money(amount)}`, [{ kind: "withdraw", to, amount }]);
+        optimistic(tx.txHash, (p) => ({ ...p, balance: p.balance - tx.amount }));
+        after();
+      },
+
+      async removeWallet() {
+        await forgetWallet();
+        setAddress(null);
+        setUser(null);
+        setChain(EMPTY);
+        setItems([]);
+        setPending([]);
       },
     };
-  }, [balance, positions, activity]);
+  }, [loaded, address, user, notes, chain, items, pending, error, refresh]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
@@ -81,3 +231,12 @@ export const money = (n: number, cents?: boolean) => {
   const withCents = cents ?? Math.round(n * 100) % 100 !== 0;
   return usd(n, withCents ? 2 : 0);
 };
+
+/** Companies pay from monthly sales; investors collect whenever they like. */
+export const PAYMENT_EVERY = "month";
+
+/** A short, readable message for a failed action; null when Face ID was cancelled. */
+export function problem(e: unknown) {
+  if (e instanceof Cancelled) return null;
+  return e instanceof Error ? e.message : String(e);
+}

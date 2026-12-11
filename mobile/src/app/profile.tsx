@@ -1,8 +1,10 @@
 import { router } from "expo-router";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Icon } from "@/components/Icon";
 import { Screen, T, tap } from "@/components/ui";
+import { useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
 
 type Item = [label: string, value?: string, danger?: boolean, onPress?: () => void];
@@ -36,24 +38,33 @@ function Section({ title, items }: { title?: string; items: Item[] }) {
 }
 
 export default function Profile() {
+  const { user, address, removeWallet } = useStore();
+  const [sure, setSure] = useState(false);
+  const name = user?.name ?? "Investor";
+  const initials = name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const verified = user?.kyc === "verified";
+  const remove = async () => {
+    if (!sure) return setSure(true);
+    await removeWallet();
+    router.replace("/welcome");
+  };
   return (
     <Screen title="Profile">
       <View style={{ alignItems: "center", gap: space.xs }}>
         <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: color.surface, alignItems: "center", justifyContent: "center" }}>
-          <T v="title" c={color.accent}>AM</T>
+          <T v="title" c={color.accent}>{initials}</T>
         </View>
-        <T v="title">Ana Martínez</T>
-        <T c={color.textMuted}>ana.martinez@gmail.com</T>
+        <T v="title">{name}</T>
+        {address && <T c={color.textMuted}>{address.slice(0, 12)}…{address.slice(-6)}</T>}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 2 }}>
-          <Icon name="check-circle" size={18} tint={color.accent} />
-          <T v="bodyStrong" c={color.accent}>Identity confirmed</T>
+          <Icon name={verified ? "check-circle" : "clock"} size={18} tint={verified ? color.accent : color.textMuted} />
+          <T v="bodyStrong" c={verified ? color.accent : color.textMuted}>{verified ? "Identity confirmed" : "Setting up your account"}</T>
         </View>
       </View>
-      <Section title="Account" items={[["Personal details"], ["Country", "Argentina"], ["Tax documents", "2025"]]} />
       <Section title="Notify me when" items={[["Money is ready to collect", "On"], ["A raise is about to close", "On"], ["A company pays late", "On"]]} />
-      <Section title="Security" items={[["Confirm with", "Face ID"], ["Devices", "1"]]} />
+      <Section title="Security" items={[["Confirm with", "Face ID"], ["Network", "Cardano preprod (test)"]]} />
       <Section title="Help" items={[["Help center"], ["How Meridian works"], ["Terms and risks"]]} />
-      <Section items={[["Sign out", undefined, true, () => router.replace("/welcome")]]} />
+      <Section items={[[sure ? "Tap again: your money stays locked without this phone’s key" : "Remove wallet from this phone", undefined, true, remove]]} />
     </Screen>
   );
 }

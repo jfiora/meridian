@@ -8,7 +8,7 @@ import { color, space } from "@/theme";
 // Three facts a first-time investor needs, each one line.
 const FACTS: [IconName, string][] = [
   ["briefcase", "Invest in real, growing companies"],
-  ["calendar", "They pay you every 5 days"],
+  ["calendar", "They pay you back from monthly sales"],
   ["face-id", "Confirm everything with Face ID"],
 ];
 
@@ -20,7 +20,6 @@ export default function Welcome() {
       cta={
         <>
           <Button label="Get started" onPress={() => router.push("/sign-in")} />
-          <Button kind="ghost" label="I already have an account" onPress={() => router.replace("/portfolio")} />
         </>
       }
     >

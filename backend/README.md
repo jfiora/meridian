@@ -46,6 +46,7 @@ The user's key never leaves the phone. For every action:
 | POST | `/tx/refund` `{ address, noteId }` | Get money back when a raise missed its goal |
 | POST | `/tx/add-money` `{ address, amount }` | Mint test dollars (stands in for a card top-up) |
 | POST | `/tx/withdraw` `{ address, to, amount }` | Send dollars to another address |
+| GET | `/tx/:hash` | `{ confirmed }`: whether a sent tx is on-chain yet |
 | POST | `/tx/submit` `{ tx, txHash, vkey, signature }` | Attach the phone's signature and send |
 
 A company is open for investment once its row has a `note_id` (an on-chain note).

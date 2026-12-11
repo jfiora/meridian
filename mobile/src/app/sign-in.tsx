@@ -3,51 +3,67 @@ import { useState } from "react";
 import { TextInput, View } from "react-native";
 
 import { Steps } from "@/components/Steps";
-import { Button, Screen, T } from "@/components/ui";
+import { Button, InfoLine, Screen, T } from "@/components/ui";
+import { problem, useStore } from "@/data/store";
 import { color, font, radius, space } from "@/theme";
 
-// Signing in also creates the investor's wallet, protected by Face ID: there
-// is no password and no recovery phrase to write down.
+// Creating the account creates the investor's wallet on this phone, protected
+// by Face ID: there is no password and no recovery phrase to write down.
 export default function SignIn() {
-  const [email, setEmail] = useState("");
-  const next = () => router.push("/verify");
+  const { signUp } = useStore();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const ok = name.trim().length >= 2;
+
+  const create = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await signUp(name.trim());
+      router.replace("/verify");
+    } catch (e) {
+      setFailed(problem(e) ?? "Face ID is needed to protect your wallet.");
+      setBusy(false);
+    }
+  };
+
   return (
     <Screen
       header={<Steps at={1} />}
-      cta={<T v="bodyS" c={color.textMuted} center>By continuing you accept the Terms and the Privacy Policy.</T>}
+      cta={
+        <>
+          <Button label={busy ? "Creating your account…" : "Create account"} icon="face-id" disabled={!ok || busy} onPress={create} />
+          {failed && <T v="bodyS" c={color.risk} center>{failed}</T>}
+          <T v="bodyS" c={color.textMuted} center>By continuing you accept the Terms and the Privacy Policy.</T>
+        </>
+      }
     >
       <View style={{ gap: space.sm }}>
         <T v="title">Create your account</T>
         <T v="bodyL" c={color.textMuted}>No password needed. You’ll use Face ID.</T>
       </View>
-      <View style={{ gap: space.sm }}>
-        <Button kind="secondary" label="Continue with Apple" onPress={next} />
-        <Button kind="secondary" label="Continue with Google" onPress={next} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.xs }}>
-          <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
-          <T v="bodyS" c={color.textMuted}>or use your email</T>
-          <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
-        </View>
+      <View style={{ gap: space.xs }}>
+        <T v="bodyStrong">Your name</T>
         <TextInput
-          accessibilityLabel="Email address"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="Your email"
+          accessibilityLabel="Your name"
+          value={name}
+          onChangeText={setName}
+          placeholder="First and last name"
           placeholderTextColor={color.textMuted}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoComplete="email"
+          autoCapitalize="words"
+          autoComplete="name"
           keyboardAppearance="dark"
-          returnKeyType="next"
-          onSubmitEditing={() => email.includes("@") && next()}
+          returnKeyType="done"
+          onSubmitEditing={create}
           style={{
             fontFamily: font.regular, fontSize: 17, color: color.text, backgroundColor: color.surface, minHeight: 56,
-            borderRadius: radius.lg, borderWidth: 1.5, borderColor: email ? color.accent : color.line, paddingHorizontal: 16,
+            borderRadius: radius.lg, borderWidth: 1.5, borderColor: name ? color.accent : color.line, paddingHorizontal: 16,
           }}
         />
-        <Button label="Continue" onPress={next} disabled={!email.includes("@")} />
       </View>
-      <Button kind="ghost" label="I have a Cardano wallet" onPress={next} />
+      <InfoLine icon="shield">Your wallet lives on this phone. Only your Face ID can move your money, not even Meridian.</InfoLine>
     </Screen>
   );
 }

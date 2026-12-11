@@ -4,19 +4,20 @@ import { View } from "react-native";
 import { Icon, Symbol } from "@/components/Icon";
 import { Steps } from "@/components/Steps";
 import { Button, Card, Screen, T } from "@/components/ui";
-import { MIN_TICKET } from "@/data/mock";
-import { money } from "@/data/store";
+import { money, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
 // End of onboarding: celebrate, then point at the one next step.
 export default function WalletReady() {
+  const { notes } = useStore();
+  const min = Math.min(...notes.filter((n) => n.open).map((n) => n.unitPrice), 100);
   return (
     <Screen
       header={<Steps at={3} />}
       scroll={false}
       cta={
         <>
-          <Button label="Add money" onPress={() => router.replace("/wallet")} />
+          <Button label="Add money" onPress={() => { router.replace("/wallet"); router.push("/add-money"); }} />
           <Button kind="ghost" label="See companies first" onPress={() => router.replace("/explore")} />
         </>
       }
@@ -33,7 +34,7 @@ export default function WalletReady() {
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <T v="bodyStrong">Next: add money</T>
-            <T v="bodyS" c={color.textMuted}>The minimum investment is {money(MIN_TICKET)}.</T>
+            <T v="bodyS" c={color.textMuted}>You can start with {money(min)}.</T>
           </View>
         </Card>
       </View>

@@ -4,24 +4,26 @@ import { View } from "react-native";
 
 import { months } from "@/components/cards";
 import { Button, Card, InfoLine, Pill, Screen, T } from "@/components/ui";
-import { MIN_TICKET, PAYMENT_EVERY, noteById } from "@/data/mock";
-import { money, useStore } from "@/data/store";
+import { money, PAYMENT_EVERY, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
 // Pick an amount. The star is what the investor could get back, in dollars,
 // with a rough per-payment figure so "1.10x" turns into something concrete.
 export default function InvestAmount() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { balance } = useStore();
-  const note = noteById(id)!;
+  const { balance, note: noteOf } = useStore();
+  const note = noteOf(id)!;
+  // Amounts go in whole units of the note: the unit price is the minimum and the step.
+  const unit = note.unitPrice;
   const remaining = note.goal - note.raised;
-  const max = Math.floor(Math.min(balance, remaining) / 1000) * 1000;
-  const options: [string, number][] = [["$5K", 5000], ["$10K", 10000], ["$25K", 25000], ["Max", max]];
-  const [amount, setAmount] = useState(MIN_TICKET);
+  const max = Math.floor(Math.min(balance, remaining) / unit) * unit;
+  const label = (n: number) => (n >= 1000 ? `$${n / 1000}K` : `$${n}`);
+  const options: [string, number][] = [[label(unit), unit], [label(5 * unit), 5 * unit], [label(10 * unit), 10 * unit], ["Max", max]];
+  const [amount, setAmount] = useState(unit);
   const short = amount > balance;
-  const ok = amount >= MIN_TICKET && !short && amount <= remaining;
+  const ok = amount >= unit && !short && amount <= remaining;
   const back = amount * note.cap;
-  const payments = Math.round((note.months * 30) / 5);
+  const payments = Math.max(1, Math.round(note.months));
 
   return (
     <Screen
@@ -39,7 +41,7 @@ export default function InvestAmount() {
       <View style={{ flexDirection: "row", gap: space.xs }}>
         {options.map(([label, v]) => (
           <View key={label} style={{ flex: 1 }}>
-            <Pill flex label={label} active={amount === v} onPress={() => v >= MIN_TICKET && setAmount(v)} />
+            <Pill flex label={label} active={amount === v} onPress={() => v >= unit && setAmount(v)} />
           </View>
         ))}
       </View>
@@ -55,7 +57,7 @@ export default function InvestAmount() {
       <InfoLine>
         If {note.company} doesn’t raise its full {money(note.goal)} in the next {note.closesInDays} days, you get all your money back.
       </InfoLine>
-      {short && <Button kind="ghost" label="Add money" onPress={() => router.push("/wallet")} />}
+      {short && <Button kind="ghost" label="Add money" onPress={() => router.push("/add-money")} />}
     </Screen>
   );
 }

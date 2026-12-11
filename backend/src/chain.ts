@@ -225,6 +225,15 @@ export async function buildWithdraw(address: string, to: string, amountUsd: numb
   };
 }
 
+/** Whether a tx is on-chain yet (its outputs can be read). */
+export async function isConfirmed(txHash: string) {
+  try {
+    return (await chain().provider.fetchUTxOs(txHash)).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Attach the phone's signature of the tx hash, then send the tx. */
 export async function submit(tx: string, vkey: string, signature: string): Promise<string> {
   const { provider } = chain();

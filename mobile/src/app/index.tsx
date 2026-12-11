@@ -1,6 +1,12 @@
 import { Redirect } from "expo-router";
+import { View } from "react-native";
 
-// Every launch starts at onboarding while this is a prototype with no session.
+import { useStore } from "@/data/store";
+import { color } from "@/theme";
+
+// A phone with a wallet goes straight to Home; a new one starts onboarding.
 export default function Index() {
-  return <Redirect href="/welcome" />;
+  const { loaded, address } = useStore();
+  if (!loaded) return <View style={{ flex: 1, backgroundColor: color.bg }} />;
+  return <Redirect href={address ? "/portfolio" : "/welcome"} />;
 }

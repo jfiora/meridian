@@ -7,7 +7,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon, type IconName } from "@/components/Icon";
-import type { Stage } from "@/data/mock";
+import type { Stage } from "@/lib/api";
 import { color, radius, space, type, type TypeName } from "@/theme";
 
 export const tap = () => {

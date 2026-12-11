@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Pressable, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
 import { Icon } from "@/components/Icon";
 import { Button, Card, Details, InfoLine, Row, Screen, T } from "@/components/ui";
@@ -9,7 +9,7 @@ import { color, space } from "@/theme";
 // Wallet. The star is the money available to invest. Two actions cover what
 // a new investor needs (add, withdraw); Cardano specifics sit in Details.
 export default function Wallet() {
-  const { balance, claimable, positions } = useStore();
+  const { balance, ada, address, claimable, positions } = useStore();
   const ready = claimable();
   const invested = positions.reduce((t, p) => t + p.invested, 0);
   return (
@@ -25,8 +25,8 @@ export default function Wallet() {
           )}
         </View>
         <View style={{ flexDirection: "row", gap: space.sm }}>
-          <View style={{ flex: 1 }}><Button label="Add money" /></View>
-          <View style={{ flex: 1 }}><Button kind="secondary" label="Withdraw" /></View>
+          <View style={{ flex: 1 }}><Button label="Add money" onPress={() => router.push("/add-money")} /></View>
+          <View style={{ flex: 1 }}><Button kind="secondary" label="Withdraw" disabled={balance <= 0} onPress={() => router.push("/withdraw")} /></View>
         </View>
       </Card>
 
@@ -45,10 +45,10 @@ export default function Wallet() {
 
       <Details title="On-chain details">
         <Row label="Your dollars" hint="Held as USDCx, a digital dollar" value={`${num(balance)} USDCx`} />
-        <Row label="Network fee balance" hint="ADA, used to pay network fees" value="4.20 ADA" />
-        <Row label="Cardano address" value="addr1q9x7…m48kfz" last />
+        <Row label="Network fee balance" hint="Test ADA, used to pay network fees" value={`${num(ada)} ADA`} last />
         <View style={{ paddingTop: space.sm, gap: space.sm }}>
-          <Button kind="secondary" label="Copy address" icon="copy" />
+          <T v="bodyS" c={color.textMuted}>Your Cardano address (preprod test network)</T>
+          <Text selectable style={{ color: color.text, fontSize: 15, fontFamily: "Inter_400Regular" }}>{address}</Text>
           <InfoLine>Use your address to receive USDCx from another Cardano wallet.</InfoLine>
         </View>
       </Details>

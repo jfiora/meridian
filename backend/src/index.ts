@@ -166,6 +166,8 @@ const linked = (companyId: string) => {
 
 type TxReq = { address?: string; noteId?: string; amount?: number; to?: string };
 
+app.get("/tx/:hash", async (c) => c.json({ confirmed: await chain.isConfirmed(c.req.param("hash")) }));
+
 app.post("/tx/:kind", async (c) => {
   const kind = c.req.param("kind");
   if (kind === "submit") {

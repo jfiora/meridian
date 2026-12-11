@@ -3,7 +3,6 @@ import { View } from "react-native";
 
 import { Symbol } from "@/components/Icon";
 import { Button, Screen, T } from "@/components/ui";
-import { NEXT_PAYMENT_IN } from "@/data/mock";
 import { color, space } from "@/theme";
 
 export default function Collected() {
@@ -14,7 +13,7 @@ export default function Collected() {
         <Symbol size={104} peak={color.highlight} />
         <T v="bodyL" c={color.textMuted} center>You collected</T>
         <T v="figureXL" c={color.highlight} center>${amount}</T>
-        <T v="bodyL" c={color.textMuted} center>It’s in your wallet, ready to invest or withdraw.{"\n"}Next payment in about {NEXT_PAYMENT_IN}.</T>
+        <T v="bodyL" c={color.textMuted} center>It’s in your wallet, ready to invest or withdraw.</T>
       </View>
     </Screen>
   );

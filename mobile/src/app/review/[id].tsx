@@ -1,6 +1,4 @@
-import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Haptics from "expo-haptics";
-import * as LocalAuthentication from "expo-local-authentication";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, View } from "react-native";
@@ -8,43 +6,32 @@ import { ActivityIndicator, Platform, Pressable, View } from "react-native";
 import { months } from "@/components/cards";
 import { Icon } from "@/components/Icon";
 import { Button, Card, InfoLine, Row, Screen, T, tap } from "@/components/ui";
-import { PAYMENT_EVERY, noteById } from "@/data/mock";
-import { money, num, useStore } from "@/data/store";
+import { money, num, PAYMENT_EVERY, problem, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
 
-// Biometric confirmation is real in a native build (expo run:ios) and skipped in
-// Expo Go and on the web. The transaction itself is still simulated: the real
-// flow builds a Buy tx with the off-chain library and signs with the wallet.
-const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
-
-async function faceId(prompt: string) {
-  if (isExpoGo || Platform.OS === "web") return true;
-  try {
-    const can = (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
-    if (!can) return true;
-    return (await LocalAuthentication.authenticateAsync({ promptMessage: prompt })).success;
-  } catch {
-    return true;
-  }
-}
-
+// Face ID unlocks the key in the keychain (src/lib/wallet.ts), which signs the
+// Buy transaction the server built. The server then sends it to Cardano.
 export default function Review() {
   const { id, amount: raw } = useLocalSearchParams<{ id: string; amount: string }>();
   const amount = Number(raw);
-  const note = noteById(id)!;
-  const { invest } = useStore();
+  const { invest, note: noteOf } = useStore();
+  const note = noteOf(id)!;
   const [agreed, setAgreed] = useState(false);
   const [signing, setSigning] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   const confirm = async () => {
-    if (!(await faceId(`Invest ${money(amount)} in ${note.company}`))) return;
     setSigning(true);
-    setTimeout(() => {
-      invest(note.id, amount);
+    setFailed(null);
+    try {
+      const tx = await invest(note.id, amount);
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.dismissAll();
-      router.replace({ pathname: "/invested/[id]", params: { id: note.id, amount: String(amount) } });
-    }, 900);
+      router.replace({ pathname: "/invested/[id]", params: { id: note.id, amount: String(tx.amount), tx: tx.txHash } });
+    } catch (e) {
+      setFailed(problem(e));
+      setSigning(false);
+    }
   };
 
   return (
@@ -61,6 +48,7 @@ export default function Review() {
             <Button label="Confirm with Face ID" icon="face-id" disabled={!agreed} onPress={confirm} />
           )}
           {!agreed && !signing && <T v="bodyS" c={color.textMuted} center>Tick the box above to continue.</T>}
+          {failed && <T v="bodyS" c={color.risk} center>{failed}</T>}
         </>
       }
     >

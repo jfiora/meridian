@@ -32,7 +32,8 @@
         {
           "faceIDPermission": "Meridian uses Face ID to sign your investments and claims."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "scheme": "meridian",
     "backgroundColor": "#141318",

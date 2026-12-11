@@ -3,15 +3,17 @@ import { ScrollView, View } from "react-native";
 
 import { NoteCard } from "@/components/cards";
 import { InfoLine, Pill, Screen, T } from "@/components/ui";
-import { MIN_TICKET, NOTES } from "@/data/mock";
-import { money } from "@/data/store";
+import { money, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
 const FILTERS = ["Raising now", "Closing soon", "Paid back"] as const;
 
 export default function Invest() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("Raising now");
-  const notes = NOTES.filter((n) =>
+  const { notes: all, error } = useStore();
+  const min = Math.min(...all.filter((n) => n.open).map((n) => n.unitPrice), 100);
+  // Companies open for investment on-chain first.
+  const notes = [...all].sort((a, b) => Number(b.open) - Number(a.open)).filter((n) =>
     filter === "Paid back" ? n.stage === "Repaid" : n.stage === "Funding" && (filter === "Raising now" || n.closesInDays <= 10),
   );
 
@@ -27,11 +29,12 @@ export default function Invest() {
       </ScrollView>
       <View style={{ gap: space.sm }}>
         {notes.map((n) => <NoteCard key={n.id} note={n} />)}
-        {notes.length === 0 && (
+        {error && <T c={color.risk}>{error}</T>}
+        {notes.length === 0 && !error && (
           <T c={color.textMuted}>No companies here right now. Check “Raising now” for open investments.</T>
         )}
       </View>
-      <InfoLine>Minimum investment {money(MIN_TICKET)}. Estimates are not guaranteed: a company can pay late or fail.</InfoLine>
+      <InfoLine>Start with {money(min)}. Estimates are not guaranteed: a company can pay late or fail.</InfoLine>
     </Screen>
   );
 }

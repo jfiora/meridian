@@ -5,8 +5,7 @@ import { Pressable, View } from "react-native";
 
 import { Icon, type IconName } from "@/components/Icon";
 import { Badge, Card, Progress, T, s, statusOf, type Status } from "@/components/ui";
-import { noteById, type Activity, type Note, type Position } from "@/data/mock";
-import { money } from "@/data/store";
+import { money, useStore, type Activity, type Note, type Position } from "@/data/store";
 import { color, space } from "@/theme";
 
 const k = (n: number) => `$${Math.round(n / 1000)}K`;
@@ -15,16 +14,16 @@ export const industry = (note: Note) => note.sector.split(" · ")[0];
 export const multiple = (note: Note) => `${note.cap.toFixed(2)}x`;
 export const months = (n: number) => `${n % 1 ? n : n.toFixed(0)} months`;
 
-export function positionStatus(position: Position): Status {
-  const note = noteById(position.noteId)!;
+export function positionStatus(position: Position, note: Note): Status {
   if (note.stage === "Funding") return "Raising";
   return position.received >= position.invested * note.cap ? "Paid back" : "Paying back";
 }
 
 export function PositionCard({ position }: { position: Position }) {
-  const note = noteById(position.noteId)!;
+  const note = useStore().note(position.noteId);
+  if (!note) return null;
   const back = position.invested * note.cap;
-  const status = positionStatus(position);
+  const status = positionStatus(position, note);
   const raising = status === "Raising";
   const progress = raising ? note.raised / note.goal : position.received / back;
   const pct = Math.round(progress * 100);
@@ -50,7 +49,7 @@ export function PositionCard({ position }: { position: Position }) {
               </View>
               <Progress value={progress} label="Paid back so far" />
               <T v="bodyS" c={color.textMuted}>
-                {status === "Paid back" ? `Done in ${note.term.replace("≈ ", "")}` : `${pct}% paid back · you invested ${money(position.invested)}`}
+                {status === "Paid back" ? "Paid back in full" : `${pct}% paid back · you invested ${money(position.invested)}`}
               </T>
             </>
           )}
@@ -104,7 +103,7 @@ export function NoteCard({ note }: { note: Note }) {
 }
 
 const ACTIVITY_ICON: Record<Activity["kind"], IconName> = {
-  payout: "arrow-down", claim: "check-circle", invest: "briefcase", repaid: "check", deposit: "plus",
+  claim: "arrow-down", invest: "briefcase", refund: "check", deposit: "plus", withdraw: "arrow-up",
 };
 
 export function ActivityRow({ title, detail, date, amount, icon, ready }: {

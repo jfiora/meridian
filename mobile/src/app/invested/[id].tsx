@@ -1,16 +1,15 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { View } from "react-native";
+import { Linking, View } from "react-native";
 
 import { Symbol } from "@/components/Icon";
 import { Button, Screen, T } from "@/components/ui";
-import { PAYMENT_EVERY, noteById } from "@/data/mock";
-import { money } from "@/data/store";
+import { money, PAYMENT_EVERY, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
 
 // Success. Celebrate briefly, then answer "what happens now?" in three steps.
 export default function Invested() {
-  const { id, amount } = useLocalSearchParams<{ id: string; amount: string }>();
-  const note = noteById(id)!;
+  const { id, amount, tx } = useLocalSearchParams<{ id: string; amount: string; tx?: string }>();
+  const note = useStore().note(id)!;
   const steps = [
     ["Now", `${note.company} keeps raising for ${note.closesInDays} more days.`],
     ["Next month", "The company starts sharing its sales."],
@@ -22,7 +21,7 @@ export default function Invested() {
       cta={
         <>
           <Button label="Done" onPress={() => router.replace("/portfolio")} />
-          <Button kind="ghost" label="View receipt on Cardano" />
+          {tx && <Button kind="ghost" label="View receipt on Cardano" onPress={() => Linking.openURL(`https://preprod.cardanoscan.io/transaction/${tx}`)} />}
         </>
       }
     >
