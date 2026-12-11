@@ -62,6 +62,7 @@ export async function run(
   const built = await ctx.builder.build(parts, { payer: ctx.wallet, ...options });
   await built.sign();
   await built.submit();
+  if (process.env.MERIDIAN_VERBOSE) process.stdout.write(`    tx ${built.txHash} submitted, confirming...\n`);
   await ctx.confirm(built.txHash);
   return built.txHash;
 }
