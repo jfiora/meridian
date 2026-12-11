@@ -27,9 +27,7 @@ function mountWorldLoop(canvas: HTMLCanvasElement, gate: Element | null, desktop
   motion.compact = desktop ? 0 : 1;
   world.resize();
 
-  let drawWorld = true;
   const paint = () => {
-    if (!drawWorld) return;
     try {
       world.draw(motion);
       gate?.classList.toggle("is-cursor", motion.alpha < 0.08);
@@ -54,9 +52,6 @@ function mountWorldLoop(canvas: HTMLCanvasElement, gate: Element | null, desktop
 
   return {
     motion: motion as Motion,
-    setDrawWorld: (active: boolean) => {
-      drawWorld = active;
-    },
     destroy: () => {
       window.removeEventListener("resize", onResize);
       coastTween.kill();
@@ -119,11 +114,9 @@ export function useStory(root: RefObject<HTMLDivElement | null>) {
 
           setupHeroScroll({
             scope,
-            gate,
             motion: worldLoop.motion,
             desktop,
             getHeaderHeight,
-            setDrawWorld: worldLoop.setDrawWorld,
           });
 
           setupProtocolStageStory({

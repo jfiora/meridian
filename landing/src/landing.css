@@ -97,10 +97,6 @@ html.is-loading:not(.is-revealed) .hero-copy > * {
   z-index: 0;
 }
 
-.gate.is-parked {
-  visibility: hidden;
-}
-
 .gate.is-cursor {
   z-index: 30;
 }

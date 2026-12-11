@@ -5,27 +5,9 @@ import type { Motion } from "../world.ts";
 
 export interface HeroScrollOptions {
   scope: HTMLElement;
-  gate: Element | null;
   motion: Motion;
   desktop: boolean;
   getHeaderHeight: () => number;
-  setDrawWorld: (active: boolean) => void;
-}
-
-function setupHeroWorldVisibility(
-  hero: HTMLElement,
-  gate: Element | null,
-  setDrawWorld: (active: boolean) => void,
-) {
-  ScrollTrigger.create({
-    trigger: hero,
-    start: "top bottom",
-    end: "bottom top",
-    onToggle: (self) => {
-      setDrawWorld(self.isActive);
-      gate?.classList.toggle("is-parked", !self.isActive);
-    },
-  });
 }
 
 function setupHeroMotionScrub(
@@ -89,17 +71,14 @@ function setupStageWorldFade(
 
 export function setupHeroScroll({
   scope,
-  gate,
   motion,
   desktop,
   getHeaderHeight,
-  setDrawWorld,
 }: HeroScrollOptions) {
   const hero = scope.querySelector<HTMLElement>(".hero");
   const stage = scope.querySelector<HTMLElement>(".stage");
 
   if (hero) {
-    setupHeroWorldVisibility(hero, gate, setDrawWorld);
     setupHeroMotionScrub(hero, stage, motion, getHeaderHeight);
     setupHeroCopyFade(hero, getHeaderHeight);
   }
