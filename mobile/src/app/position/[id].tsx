@@ -1,70 +1,76 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 
-import { ActivityRow } from "@/components/cards";
+import { ActivityRow, multiple, positionStatus } from "@/components/cards";
 import { Icon } from "@/components/Icon";
-import { Badge, Button, Card, Eyebrow, Progress, Row, Screen, T, s } from "@/components/ui";
+import { Badge, Button, Card, Details, Progress, Row, Screen, SectionTitle, T, s } from "@/components/ui";
 import { noteById } from "@/data/mock";
-import { num, usd, useStore } from "@/data/store";
+import { money, num, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
+// One investment. The star is how much has come back so far.
 export default function PositionDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { positions, claimable, claim } = useStore();
   const p = positions.find((x) => x.noteId === id);
   const note = noteById(id);
-  if (!p || !note) return <Screen title="Position"><T>Position not found.</T></Screen>;
-  const cap = p.invested * note.cap;
+  if (!p || !note) return <Screen title="Investment"><T>We couldn’t find this investment.</T></Screen>;
+  const back = p.invested * note.cap;
   const ready = claimable(note.id);
-  const repaid = p.received >= cap;
+  const status = positionStatus(p);
+  const done = status === "Paid back";
+  const progress = Math.min(1, p.received / back);
+  const monthsLeft = Math.max(1, Math.round(note.months * (1 - progress)));
+
+  const collect = () => {
+    const got = claim(note.id);
+    router.push({ pathname: "/claimed", params: { amount: num(got) } });
+  };
 
   return (
-    <Screen
-      title={note.company}
-      cta={ready > 0 ? <Button label={`Claim ${usd(ready)}`} onPress={() => { const got = claim(note.id); router.push({ pathname: "/claimed", params: { amount: num(got) } }); }} /> : undefined}
-    >
+    <Screen cta={ready > 0 ? <Button label={`Collect ${money(ready, true)}`} onPress={collect} /> : undefined}>
       <View style={{ gap: space.xs }}>
-        <Badge stage={repaid ? "Repaid" : "Active"} />
-        <View style={s.baseline}>
-          <T v="figureL">{usd(p.received, 0)}</T>
-          <T c={color.textMuted}>received of {usd(cap, 0)} cap</T>
-        </View>
-        <Progress value={p.received / cap} />
-        <View style={[s.between, { paddingTop: space.xs }]}>
-          {[["Invested", usd(p.invested, 0), color.text], ["Left to cap", usd(Math.max(0, cap - p.received), 0), color.text], ["Claimable", usd(ready), ready > 0 ? color.highlight : color.text]].map(([l, v, c]) => (
-            <View key={l} style={{ gap: 2 }}>
-              <T v="bodyS" c={color.textMuted}>{l}</T>
-              <T v="bodyStrong" c={c}>{v}</T>
-            </View>
-          ))}
-        </View>
+        <Badge status={status} />
+        <T v="display">{note.company}</T>
       </View>
 
-      <Card style={{ flexDirection: "row", gap: space.sm, padding: space.md }}>
-        <Icon name="shield" size={20} />
+      <View style={{ gap: space.sm }}>
+        <T c={color.textMuted}>Paid back to you</T>
+        <View style={s.baseline}>
+          <T v="figureXL" c={done ? color.text : color.highlight}>{money(Math.min(p.received, back), false)}</T>
+          <T v="bodyL" c={color.textMuted}>of {money(back, false)}</T>
+        </View>
+        <Progress value={progress} label="Paid back so far" />
+        <T c={color.textMuted}>
+          {done ? `Done. You got back ${multiple(note)} what you invested.` : `${Math.round(progress * 100)}% done · about ${monthsLeft} ${monthsLeft === 1 ? "month" : "months"} to go`}
+        </T>
+      </View>
+
+      <Card style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
+        <Icon name="check-circle" size={28} tint={color.accent} />
         <View style={{ flex: 1, gap: 2 }}>
-          <T v="bodyStrong">{repaid ? "Repaid in full" : "On track · reserve covers 2 payments"}</T>
+          <T v="bodyStrong">{done ? "Paid back in full" : "On track"}</T>
           <T v="bodyS" c={color.textMuted}>
-            {repaid ? `${note.company} reached the ${note.cap.toFixed(2)}x cap.` : `${note.company} has paid every 30-day minimum on time. Last payment 3 days ago.`}
+            {done ? `${note.company} finished paying in ${note.term.replace("≈ ", "")}.` : "Every monthly payment has arrived on time. The last one was 3 days ago."}
           </T>
         </View>
       </Card>
 
       <View>
-        <View style={s.between}>
-          <Eyebrow>Payouts</Eyebrow>
-          <T v="bodyS" c={color.textMuted}>{p.payouts.length} shown</T>
-        </View>
+        <SectionTitle title="Payments" />
         {p.payouts.map((x) => (
-          <ActivityRow key={x.epoch} title={x.claimed ? "Claimed" : "Ready to claim"} detail={`Epoch ${x.epoch} · ${x.date}`} amount={x.amount} icon={x.claimed ? "check" : "arrow-down"} />
+          <ActivityRow key={x.epoch} title="Payment" detail={x.claimed ? "Collected" : "Ready to collect"} date={x.date}
+            amount={x.amount} icon={x.claimed ? "check-circle" : "arrow-down"} ready={!x.claimed} />
         ))}
       </View>
 
-      <View>
-        <Eyebrow>On-chain</Eyebrow>
-        <Row label="Position token" value={`${note.token} · ${p.invested.toLocaleString("en-US")}`} />
-        <Row label="Vault" value={note.vault} last />
-      </View>
+      <Details title="Investment details">
+        <Row label="You invested" value={money(p.invested)} />
+        <Row label="Still to receive" value={money(Math.max(0, back - p.received), false)} />
+        <Row label="Note" value={note.code} />
+        <Row label="Your tokens" value={`${p.invested.toLocaleString("en-US")} ${note.token}`} />
+        <Row label="Vault on Cardano" value={note.vault} last />
+      </Details>
     </Screen>
   );
 }

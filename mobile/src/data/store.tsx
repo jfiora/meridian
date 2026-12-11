@@ -28,8 +28,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const claimable = (noteId?: string) =>
       positions.filter((p) => !noteId || p.noteId === noteId).reduce((s, p) => s + pending(p), 0);
 
-    const log = (a: Omit<Activity, "id" | "group">) =>
-      setActivity((xs) => [{ ...a, id: String(Date.now()), group: "Today" }, ...xs]);
+    const log = (a: Omit<Activity, "id" | "group" | "date">) =>
+      setActivity((xs) => [{ ...a, id: String(Date.now()), group: "Today", date: "Today" }, ...xs]);
 
     return {
       balance,
@@ -40,7 +40,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const note = noteById(noteId);
         setBalance((b) => b - amount);
         setPositions((ps) => [{ noteId, invested: amount, received: 0, payouts: [] }, ...ps.filter((p) => p.noteId !== noteId)]);
-        log({ kind: "invest", title: "Invested", detail: `${note?.company} · Note ${note?.code}`, amount: -amount });
+        log({ kind: "invest", title: `You invested in ${note?.company}`, detail: "Raising", amount: -amount });
       },
       claim(noteId) {
         const total = claimable(noteId);
@@ -53,8 +53,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ),
         );
         setBalance((b) => b + total);
-        const who = noteId ? noteById(noteId)?.company : "All notes";
-        log({ kind: "claim", title: "Payout claimed", detail: `${who} · Epoch 612`, amount: total });
+        const n = positions.filter((p) => (!noteId || p.noteId === noteId) && pending(p) > 0).length;
+        const who = noteId ? `From ${noteById(noteId)?.company}` : `From ${n} ${n === 1 ? "company" : "companies"}`;
+        log({ kind: "claim", title: "You collected payments", detail: who, amount: total });
         return total;
       },
     };
@@ -73,3 +74,10 @@ export const usd = (n: number, decimals = 2) =>
   "$" + n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 export const num = (n: number, decimals = 2) =>
   n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+
+// Money as investors read it: "$5,000" for round amounts, "$386.40" otherwise.
+// USDCx is a digital dollar, so balances are shown in dollars everywhere.
+export const money = (n: number, cents?: boolean) => {
+  const withCents = cents ?? Math.round(n * 100) % 100 !== 0;
+  return usd(n, withCents ? 2 : 0);
+};

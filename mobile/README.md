@@ -1,18 +1,27 @@
 # Meridian — investor app (mobile)
 
-Expo (React Native) app for investors, iOS and Android. It follows the Figma
-file **Meridian — Investor app**; colors and type come from `brand/tokens`.
+Expo (React Native) app for investors, iOS only. Colors and type come from
+`brand/tokens`; the design rules and the plain-language glossary are in
+[`DESIGN.md`](DESIGN.md). The app was redesigned in code (December 2026) and is
+ahead of the Figma file **Meridian — Investor app**.
 
 **Status:** clickable prototype with sample data (`src/data/mock.ts`). No chain
 access, no real wallet and no real signing yet: investing and claiming update an
 in-memory store that resets when the app reloads.
+
+## Preview it in the browser (fastest)
+
+`just web` (or `npx expo start --web`), then open `http://localhost:8081`. On a
+desktop the app shows at iPhone width; for a real feel, open
+`http://<your-mac-ip>:8081` in Safari on the iPhone (same Wi-Fi). Changes reload
+live. Face ID and haptics are skipped on the web.
 
 ## Run it on your phone
 
 1. Install **Expo Go** on the phone (App Store / Play Store).
 2. Install the tunnel helper once: `npm i -g @expo/ngrok`.
 3. From this folder: `just dev` (or `npx expo start --tunnel`).
-4. iPhone: scan the QR with the Camera app. Android: scan it from Expo Go.
+4. Scan the QR with the iPhone Camera app.
 
 The tunnel is needed when the dev machine can't be reached on the local network
 (WSL2, office Wi-Fi). On the same network, `npx expo start` without `--tunnel`
@@ -45,7 +54,7 @@ or `app.json` change.
 
 ```bash
 just dev     # dev server with tunnel
-just build   # typecheck + bundle iOS and Android
+just build   # typecheck + bundle iOS
 just clean
 ```
 

@@ -5,16 +5,29 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, View } from "react-native";
 
+import { months } from "@/components/cards";
 import { Icon } from "@/components/Icon";
-import { Button, Card, Eyebrow, Row, Screen, T, s } from "@/components/ui";
-import { noteById } from "@/data/mock";
-import { num, useStore } from "@/data/store";
+import { Button, Card, InfoLine, Row, Screen, T, tap } from "@/components/ui";
+import { PAYMENT_EVERY, noteById } from "@/data/mock";
+import { money, num, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
 
 // Biometric confirmation is real in a native build (expo run:ios) and skipped in
-// Expo Go. The transaction itself is still simulated: the real flow builds a Buy
-// tx with the off-chain library and signs with the embedded wallet.
+// Expo Go and on the web. The transaction itself is still simulated: the real
+// flow builds a Buy tx with the off-chain library and signs with the wallet.
 const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+async function faceId(prompt: string) {
+  if (isExpoGo || Platform.OS === "web") return true;
+  try {
+    const can = (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
+    if (!can) return true;
+    return (await LocalAuthentication.authenticateAsync({ promptMessage: prompt })).success;
+  } catch {
+    return true;
+  }
+}
+
 export default function Review() {
   const { id, amount: raw } = useLocalSearchParams<{ id: string; amount: string }>();
   const amount = Number(raw);
@@ -22,20 +35,13 @@ export default function Review() {
   const { invest } = useStore();
   const [agreed, setAgreed] = useState(false);
   const [signing, setSigning] = useState(false);
-  const bio = Platform.OS === "ios" ? "Face ID" : "fingerprint";
 
   const confirm = async () => {
-    // Native build: real Face ID / fingerprint prompt. Expo Go on iOS can't show
-    // Face ID, so there (or with no biometrics enrolled) the prompt is skipped.
-    const canAsk = (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
-    if (canAsk && !isExpoGo) {
-      const res = await LocalAuthentication.authenticateAsync({ promptMessage: `Invest ${num(amount)} USDCx in ${note.company}` });
-      if (!res.success) return;
-    }
+    if (!(await faceId(`Invest ${money(amount)} in ${note.company}`))) return;
     setSigning(true);
     setTimeout(() => {
       invest(note.id, amount);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.dismissAll();
       router.replace({ pathname: "/invested/[id]", params: { id: note.id, amount: String(amount) } });
     }, 900);
@@ -43,41 +49,46 @@ export default function Review() {
 
   return (
     <Screen
-      title="Review"
+      title="Check and confirm"
       cta={
         <>
           {signing ? (
-            <View style={{ height: 52, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={color.accent} /></View>
+            <View style={{ height: 56, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: space.sm }}>
+              <ActivityIndicator color={color.accent} />
+              <T c={color.textMuted}>Confirming…</T>
+            </View>
           ) : (
-            <Button label={`Confirm with ${bio}`} disabled={!agreed} onPress={confirm} />
+            <Button label="Confirm with Face ID" icon="face-id" disabled={!agreed} onPress={confirm} />
           )}
-          <T v="caption" c={color.textMuted} center>Available to eligible investors only. Not investment advice.</T>
+          {!agreed && !signing && <T v="bodyS" c={color.textMuted} center>Tick the box above to continue.</T>}
         </>
       }
     >
       <View style={{ gap: 4 }}>
-        <Eyebrow>{note.company} · Note {note.code}</Eyebrow>
-        <View style={s.baseline}>
-          <T v="figureL">{num(amount)}</T>
-          <T v="bodyStrong" c={color.textMuted}>USDCx</T>
-        </View>
+        <T c={color.textMuted}>You’re investing in {note.company}</T>
+        <T v="figureXL">{money(amount)}</T>
       </View>
+
       <Card style={{ paddingVertical: 4, gap: 0 }}>
-        <Row label="You receive" value={`${note.token} note units`} />
-        <Row label={`Back at cap (${note.cap.toFixed(2)}x)`} value={`${(amount * note.cap).toLocaleString("en-US")} USDCx`} />
-        <Row label="Payouts" value="Every epoch, 5 days" />
-        <Row label="Network fee" value="≈ 0.4 ADA" last />
+        <Row label="You could get back" value={money(amount * note.cap)} valueColor={color.highlight} />
+        <Row label="In about" value={months(note.months)} />
+        <Row label="Payments" value={`Every ${PAYMENT_EVERY}`} />
+        <Row label="Network fee" value="Less than $1" last />
       </Card>
-      <Pressable onPress={() => setAgreed((a) => !a)} style={{ flexDirection: "row", gap: space.sm }}>
-        <View style={{ width: 22, height: 22, borderRadius: radius.sm, alignItems: "center", justifyContent: "center", backgroundColor: agreed ? color.accent : "transparent", borderWidth: agreed ? 0 : 1.5, borderColor: color.lineStrong }}>
-          {agreed && <Icon name="check" size={16} tint={color.bg} weight={2.2} />}
+
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: agreed }}
+        onPress={() => { tap(); setAgreed((a) => !a); }}
+        style={{ flexDirection: "row", gap: space.md, alignItems: "flex-start", padding: space.md, borderRadius: radius.lg, borderWidth: 1.5, borderColor: agreed ? color.accent : color.line }}
+      >
+        <View style={{ width: 26, height: 26, borderRadius: radius.sm, alignItems: "center", justifyContent: "center", backgroundColor: agreed ? color.accent : "transparent", borderWidth: agreed ? 0 : 1.5, borderColor: color.lineStrong }}>
+          {agreed && <Icon name="check" size={18} tint={color.bg} weight={2.4} />}
         </View>
-        <T style={{ flex: 1 }}>I understand that payments depend on {note.company}{note.company.endsWith("s") ? "'" : "'s"} revenue and that I can lose part or all of my capital.</T>
+        <T style={{ flex: 1 }}>I understand that payments depend on {note.company}{note.company.endsWith("s") ? "’" : "’s"} sales and that I could lose some or all of this money.</T>
       </Pressable>
-      <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-        <Icon name="shield" size={20} />
-        <T v="bodyS" c={color.textMuted} style={{ flex: 1 }}>Signed by your Meridian wallet on this device. Your keys never leave it.</T>
-      </View>
+
+      <InfoLine icon="shield">Paid from your wallet as {num(amount, 0)} USDCx, a digital dollar. This is not investment advice.</InfoLine>
     </Screen>
   );
 }

@@ -2,74 +2,78 @@ import { Link, router } from "expo-router";
 import { Pressable, View } from "react-native";
 
 import { PositionCard } from "@/components/cards";
-import { Icon, Symbol } from "@/components/Icon";
-import { Button, Card, Eyebrow, Screen, T, s } from "@/components/ui";
-import { NEXT_EPOCH_IN, noteById } from "@/data/mock";
-import { num, usd, useStore } from "@/data/store";
+import { Icon } from "@/components/Icon";
+import { Button, Card, InfoLine, Progress, Screen, SectionTitle, T, s } from "@/components/ui";
+import { NEXT_PAYMENT_IN, noteById } from "@/data/mock";
+import { money, num, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
-export default function Portfolio() {
+// Home. The star is the money waiting to be collected, when there is any;
+// otherwise the summary of what the investor has been paid back.
+export default function Home() {
   const { positions, claimable, claim } = useStore();
   const invested = positions.reduce((t, p) => t + p.invested, 0);
   const received = positions.reduce((t, p) => t + p.received, 0);
-  const atCap = positions.reduce((t, p) => t + p.invested * (noteById(p.noteId)?.cap ?? 1), 0);
+  const expected = positions.reduce((t, p) => t + p.invested * (noteById(p.noteId)?.cap ?? 1), 0);
   const ready = claimable();
   const paying = positions.filter((p) => p.payouts.some((x) => !x.claimed)).length;
 
+  const collect = () => {
+    const got = claim();
+    router.push({ pathname: "/claimed", params: { amount: num(got) } });
+  };
+
   return (
-    <Screen back={false}>
-      <View style={s.between}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Symbol size={28} />
-          <T v="title">Portfolio</T>
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-          <Icon name="bell" />
+    <Screen
+      back={false}
+      largeTitle="Hi, Ana"
+      right={
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Notifications" style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="bell" />
+          </Pressable>
           <Link href="/profile" asChild>
-            <Pressable style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: color.track, alignItems: "center", justifyContent: "center" }}>
-              <T v="caption" c={color.accent}>AM</T>
+            <Pressable accessibilityRole="button" accessibilityLabel="Your profile" style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: color.surface, alignItems: "center", justifyContent: "center" }}>
+              <T v="bodyStrong" c={color.accent}>AM</T>
             </Pressable>
           </Link>
         </View>
-      </View>
-
-      <View style={{ gap: 4 }}>
-        <Eyebrow>Total invested</Eyebrow>
-        <T v="figureXL">{usd(invested)}</T>
-        <View style={{ flexDirection: "row", gap: space.lg, paddingTop: space.sm }}>
-          {[["Received", usd(received)], ["Expected at cap", usd(atCap)], ["Notes", String(positions.length)]].map(([l, v]) => (
-            <View key={l} style={{ gap: 2 }}>
-              <T v="bodyS" c={color.textMuted}>{l}</T>
-              <T v="bodyStrong">{v}</T>
-            </View>
-          ))}
-        </View>
-      </View>
-
-      <Card border={ready > 0 ? color.highlight : undefined} style={{ gap: space.md }}>
-        <View style={{ gap: 4 }}>
-          <Eyebrow c={ready > 0 ? color.highlight : color.textMuted}>{ready > 0 ? "Ready to claim" : "Nothing to claim"}</Eyebrow>
-          <View style={s.baseline}>
-            <T v="figureL">{usd(ready)}</T>
-            <T v="bodyStrong" c={color.textMuted}>USDCx</T>
+      }
+    >
+      {ready > 0 ? (
+        <Card border={color.highlight} style={{ gap: space.md, padding: 24 }}>
+          <View style={{ gap: 4 }}>
+            <T v="bodyStrong" c={color.highlight}>Ready to collect</T>
+            <T v="figureXL">{money(ready, true)}</T>
+            <T c={color.textMuted}>{paying} {paying === 1 ? "company" : "companies"} paid you this week.</T>
           </View>
-          <T v="bodyS" c={color.textMuted}>
-            {ready > 0 ? `Revenue share paid by ${paying} ${paying === 1 ? "company" : "companies"} this epoch` : `Next payout epoch in ${NEXT_EPOCH_IN}`}
-          </T>
+          <Button label={`Collect ${money(ready, true)}`} onPress={collect} />
+        </Card>
+      ) : (
+        <InfoLine icon="clock">Next payment in about {NEXT_PAYMENT_IN}.</InfoLine>
+      )}
+
+      <Card style={{ gap: space.md }}>
+        <View style={[s.between, { alignItems: "flex-end" }]}>
+          <View style={{ gap: 2 }}>
+            <T v="bodyS" c={color.textMuted}>Paid back to you</T>
+            <T v="figureL">{money(received, false)}</T>
+          </View>
+          <View style={{ gap: 2, alignItems: "flex-end" }}>
+            <T v="bodyS" c={color.textMuted}>You invested</T>
+            <T v="heading">{money(invested, false)}</T>
+          </View>
         </View>
-        {ready > 0 && <Button label={`Claim ${usd(ready)}`} onPress={() => { const got = claim(); router.push({ pathname: "/claimed", params: { amount: num(got) } }); }} />}
+        <Progress value={received / expected} label="Paid back so far" />
+        <T v="bodyS" c={color.textMuted}>
+          {Math.round((received / expected) * 100)}% of the {money(expected, false)} you expect to get back
+        </T>
       </Card>
 
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-        <Icon name="info" size={16} />
-        <T v="bodyS" c={color.textMuted}>Next payout epoch in {NEXT_EPOCH_IN}</T>
-      </View>
+      {ready > 0 && <InfoLine icon="clock">Next payment in about {NEXT_PAYMENT_IN}.</InfoLine>}
 
       <View style={{ gap: space.sm }}>
-        <View style={s.between}>
-          <T v="heading">Positions</T>
-          <Link href="/explore"><T v="bodyStrong" c={color.accent}>Explore</T></Link>
-        </View>
+        <SectionTitle title="Your investments" action="Invest more" onAction={() => router.push("/explore")} />
         {positions.map((p) => <PositionCard key={p.noteId} position={p} />)}
       </View>
     </Screen>

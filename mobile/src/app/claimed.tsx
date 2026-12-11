@@ -3,16 +3,18 @@ import { View } from "react-native";
 
 import { Symbol } from "@/components/Icon";
 import { Button, Screen, T } from "@/components/ui";
+import { NEXT_PAYMENT_IN } from "@/data/mock";
 import { color, space } from "@/theme";
 
-export default function Claimed() {
+export default function Collected() {
   const { amount } = useLocalSearchParams<{ amount: string }>();
   return (
     <Screen back={false} scroll={false} cta={<Button label="Done" onPress={() => router.back()} />}>
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg }}>
-        <Symbol size={112} peak={color.highlight} />
-        <T v="display" center>{amount} USDCx</T>
-        <T c={color.textMuted} center>Claimed to your wallet. Your next payout comes with the next epoch.</T>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: space.md }}>
+        <Symbol size={104} peak={color.highlight} />
+        <T v="bodyL" c={color.textMuted} center>You collected</T>
+        <T v="figureXL" c={color.highlight} center>${amount}</T>
+        <T v="bodyL" c={color.textMuted} center>It’s in your wallet, ready to invest or withdraw.{"\n"}Next payment in about {NEXT_PAYMENT_IN}.</T>
       </View>
     </Screen>
   );

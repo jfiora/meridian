@@ -56,12 +56,39 @@ const shapes = {
       <Path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5" />
     </>
   ),
-  coins: (
+  briefcase: (
     <>
-      <Ellipse cx={12} cy={7} rx={7} ry={3} />
-      <Path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5" />
+      <Rect x={3} y={7} width={18} height={13} rx={2} />
+      <Path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18" />
     </>
   ),
+  home: <Path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1v-8Z" />,
+  calendar: (
+    <>
+      <Rect x={4} y={5} width={16} height={15} rx={2} />
+      <Path d="M4 10h16M9 3v4M15 3v4" />
+    </>
+  ),
+  clock: (
+    <>
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="M12 7v5l3 2" />
+    </>
+  ),
+  "check-circle": (
+    <>
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="m8 12 3 3 5-6" />
+    </>
+  ),
+  "chevron-down": <Path d="m6 9 6 6 6-6" />,
+  "face-id": (
+    <>
+      <Path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+      <Path d="M9 9v1M15 9v1M12 9v4h-1M9 16c1.5 1 4.5 1 6 0" />
+    </>
+  ),
+  "trend-up": <Path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
   filter: <Path d="M4 6h16M7 12h10M10 18h4" />,
 } as const;
 

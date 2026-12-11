@@ -1,9 +1,16 @@
 import { router } from "expo-router";
 import { View } from "react-native";
 
-import { Symbol } from "@/components/Icon";
-import { Button, Eyebrow, Screen, T } from "@/components/ui";
+import { Icon, Symbol, type IconName } from "@/components/Icon";
+import { Button, Screen, T } from "@/components/ui";
 import { color, space } from "@/theme";
+
+// Three facts a first-time investor needs, each one line.
+const FACTS: [IconName, string][] = [
+  ["briefcase", "Invest in real, growing companies"],
+  ["calendar", "They pay you every 5 days"],
+  ["face-id", "Confirm everything with Face ID"],
+];
 
 export default function Welcome() {
   return (
@@ -12,21 +19,25 @@ export default function Welcome() {
       scroll={false}
       cta={
         <>
-          <Button label="Create account" onPress={() => router.push("/sign-in")} />
+          <Button label="Get started" onPress={() => router.push("/sign-in")} />
           <Button kind="ghost" label="I already have an account" onPress={() => router.replace("/portfolio")} />
-          <T v="caption" c={color.textMuted} center>Capital at risk. Payments depend on each company's revenue.</T>
         </>
       }
     >
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        <Symbol size={220} />
+        <Symbol size={168} />
       </View>
-      <View style={{ gap: space.md, paddingBottom: space.xs }}>
-        <Eyebrow c={color.accent}>Meridian</Eyebrow>
+      <View style={{ gap: space.lg, paddingBottom: space.sm }}>
         <T v="display">Earn from real company revenue.</T>
-        <T v="bodyL" c={color.textMuted}>
-          Fund growing companies through revenue-backed notes on Cardano. Payouts every 5 days, every one recorded on-chain.
-        </T>
+        <View style={{ gap: space.md }}>
+          {FACTS.map(([icon, text]) => (
+            <View key={text} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+              <Icon name={icon} size={22} tint={color.accent} />
+              <T v="bodyL" style={{ flex: 1 }}>{text}</T>
+            </View>
+          ))}
+        </View>
+        <T v="bodyS" c={color.textMuted}>Your money is at risk: payments depend on each company’s sales.</T>
       </View>
     </Screen>
   );

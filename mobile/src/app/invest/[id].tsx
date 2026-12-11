@@ -2,53 +2,60 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { Icon } from "@/components/Icon";
-import { Button, Card, Eyebrow, Pill, Row, Screen, T, s } from "@/components/ui";
-import { MIN_TICKET, noteById } from "@/data/mock";
-import { num, useStore } from "@/data/store";
+import { months } from "@/components/cards";
+import { Button, Card, InfoLine, Pill, Screen, T } from "@/components/ui";
+import { MIN_TICKET, PAYMENT_EVERY, noteById } from "@/data/mock";
+import { money, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
+// Pick an amount. The star is what the investor could get back, in dollars,
+// with a rough per-payment figure so "1.10x" turns into something concrete.
 export default function InvestAmount() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { balance } = useStore();
   const note = noteById(id)!;
   const remaining = note.goal - note.raised;
   const max = Math.floor(Math.min(balance, remaining) / 1000) * 1000;
-  const options: [string, number][] = [["5K", 5000], ["10K", 10000], ["25K", 25000], ["Max", max]];
+  const options: [string, number][] = [["$5K", 5000], ["$10K", 10000], ["$25K", 25000], ["Max", max]];
   const [amount, setAmount] = useState(MIN_TICKET);
-  const ok = amount >= MIN_TICKET && amount <= balance && amount <= remaining;
+  const short = amount > balance;
+  const ok = amount >= MIN_TICKET && !short && amount <= remaining;
+  const back = amount * note.cap;
+  const payments = Math.round((note.months * 30) / 5);
 
   return (
     <Screen
       title={`Invest in ${note.company}`}
-      cta={<Button label="Review" disabled={!ok} onPress={() => router.push({ pathname: "/review/[id]", params: { id: note.id, amount: String(amount) } })} />}
+      cta={<Button label="Continue" disabled={!ok} onPress={() => router.push({ pathname: "/review/[id]", params: { id: note.id, amount: String(amount) } })} />}
     >
-      <View style={{ alignItems: "center", gap: 6, paddingTop: space.md }}>
-        <Eyebrow>You invest</Eyebrow>
-        <View style={s.baseline}>
-          <T v="figureXL">{amount.toLocaleString("en-US")}</T>
-          <T v="heading" c={color.textMuted}>USDCx</T>
-        </View>
-        <T v="bodyS" c={amount > balance ? color.risk : color.textMuted}>Available {num(balance)} USDCx</T>
+      <View style={{ alignItems: "center", gap: space.xs, paddingTop: space.sm }}>
+        <T v="bodyL" c={color.textMuted}>How much do you want to invest?</T>
+        <T v="figureXL" style={{ fontSize: 52, lineHeight: 58 }}>{money(amount)}</T>
+        <T c={short ? color.risk : color.textMuted}>
+          {short ? `You only have ${money(balance, true)} available` : `You have ${money(balance, true)} available`}
+        </T>
       </View>
+
       <View style={{ flexDirection: "row", gap: space.xs }}>
         {options.map(([label, v]) => (
           <View key={label} style={{ flex: 1 }}>
-            <Pill flex label={label} active={amount === v} onPress={() => setAmount(v)} />
+            <Pill flex label={label} active={amount === v} onPress={() => v >= MIN_TICKET && setAmount(v)} />
           </View>
         ))}
       </View>
-      <Card style={{ paddingVertical: 4, gap: 0 }}>
-        <Row label={`Back at cap (${note.cap.toFixed(2)}x)`} value={`${(amount * note.cap).toLocaleString("en-US")} USDCx`} />
-        <Row label="Expected term" value={note.term} />
-        <Row label="Your share of the note" value={`${((amount / note.goal) * 100).toFixed(1)}%`} last />
-      </Card>
-      <View style={{ flexDirection: "row", gap: space.xs }}>
-        <Icon name="info" size={16} />
-        <T v="bodyS" c={color.textMuted} style={{ flex: 1 }}>
-          Minimum {MIN_TICKET.toLocaleString("en-US")} USDCx. Your USDCx stays in the note's vault until funding closes. If the raise isn't closed by its deadline, you can refund it in full.
+
+      <Card border={color.highlight} style={{ gap: 4, padding: 24 }}>
+        <T c={color.textMuted}>You could get back up to</T>
+        <T v="figureL" c={color.highlight}>{money(back)}</T>
+        <T c={color.textMuted}>
+          in about {months(note.months)}: roughly {money(back / payments, false)} every {PAYMENT_EVERY}.
         </T>
-      </View>
+      </Card>
+
+      <InfoLine>
+        If {note.company} doesn’t raise its full {money(note.goal)} in the next {note.closesInDays} days, you get all your money back.
+      </InfoLine>
+      {short && <Button kind="ghost" label="Add money" onPress={() => router.push("/wallet")} />}
     </Screen>
   );
 }

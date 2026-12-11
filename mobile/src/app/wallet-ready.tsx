@@ -1,34 +1,40 @@
 import { router } from "expo-router";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 
-import { Symbol } from "@/components/Icon";
+import { Icon, Symbol } from "@/components/Icon";
 import { Steps } from "@/components/Steps";
-import { Button, Card, Row, Screen, T } from "@/components/ui";
+import { Button, Card, Screen, T } from "@/components/ui";
+import { MIN_TICKET } from "@/data/mock";
+import { money } from "@/data/store";
 import { color, space } from "@/theme";
 
+// End of onboarding: celebrate, then point at the one next step.
 export default function WalletReady() {
-  const bio = Platform.OS === "ios" ? "Face ID" : "your fingerprint";
   return (
     <Screen
       header={<Steps at={3} />}
       scroll={false}
       cta={
         <>
-          <Button label="Add USDCx" onPress={() => router.replace("/wallet")} />
-          <Button kind="ghost" label="Explore notes" onPress={() => router.replace("/explore")} />
+          <Button label="Add money" onPress={() => router.replace("/wallet")} />
+          <Button kind="ghost" label="See companies first" onPress={() => router.replace("/explore")} />
         </>
       }
     >
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg }}>
         <Symbol size={112} peak={color.highlight} />
         <View style={{ gap: space.sm }}>
-          <T v="title" center>Your wallet is ready</T>
-          <T c={color.textMuted} center>Secured with a passkey on this device. You'll use {bio} to sign every investment and claim.</T>
+          <T v="display" center>You’re all set</T>
+          <T v="bodyL" c={color.textMuted} center>Your account is ready. Only you can move your money, with Face ID.</T>
         </View>
-        <Card style={{ alignSelf: "stretch", paddingVertical: 4, gap: 0 }}>
-          <Row label="Address" value="addr1q9…8kfz" />
-          <Row label="Network" value="Cardano" />
-          <Row label="Balance" value="0.00 USDCx" last />
+        <Card style={{ alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: space.md }}>
+          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: color.track, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="plus" tint={color.accent} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T v="bodyStrong">Next: add money</T>
+            <T v="bodyS" c={color.textMuted}>The minimum investment is {money(MIN_TICKET)}.</T>
+          </View>
         </Card>
       </View>
     </Screen>

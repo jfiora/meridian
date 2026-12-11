@@ -1,7 +1,7 @@
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
 import { StoreProvider } from "@/data/store";
 import { color } from "@/theme";
@@ -9,10 +9,18 @@ import { color } from "@/theme";
 export default function RootLayout() {
   const [loaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
   if (!loaded) return <View style={{ flex: 1, backgroundColor: color.bg }} />;
-  return (
+  const app = (
     <StoreProvider>
       <StatusBar style="light" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: "slide_from_right" }} />
     </StoreProvider>
+  );
+  // On a desktop browser, show the app at iPhone width so the design reads as
+  // it will on the phone. On a real phone the frame fills the screen.
+  if (Platform.OS !== "web") return app;
+  return (
+    <View style={{ flex: 1, backgroundColor: "#0B0A0E", alignItems: "center" }}>
+      <View style={{ flex: 1, width: "100%", maxWidth: 430, backgroundColor: color.bg, overflow: "hidden" }}>{app}</View>
+    </View>
   );
 }

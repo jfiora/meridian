@@ -1,59 +1,57 @@
-import { Platform, Pressable, View } from "react-native";
+import { router } from "expo-router";
+import { Pressable, View } from "react-native";
 
-import { Icon, type IconName } from "@/components/Icon";
-import { Card, Eyebrow, Row, Screen, T, s } from "@/components/ui";
-import { num, useStore } from "@/data/store";
+import { Icon } from "@/components/Icon";
+import { Button, Card, Details, InfoLine, Row, Screen, T } from "@/components/ui";
+import { money, num, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
-const ACTIONS: [string, IconName][] = [["Add funds", "plus"], ["Receive", "arrow-down"], ["Send", "arrow-up"], ["Withdraw", "external"]];
-
+// Wallet. The star is the money available to invest. Two actions cover what
+// a new investor needs (add, withdraw); Cardano specifics sit in Details.
 export default function Wallet() {
   const { balance, claimable, positions } = useStore();
   const ready = claimable();
-  const backup = Platform.OS === "ios"
-    ? "Stored in this iPhone's keychain, backed up with your Apple account."
-    : "Stored in this phone's keystore, backed up with your Google account.";
+  const invested = positions.reduce((t, p) => t + p.invested, 0);
   return (
-    <Screen back={false}>
-      <T v="title">Wallet</T>
-      <Card style={{ gap: 4 }}>
-        <Eyebrow>Available to invest</Eyebrow>
-        <View style={s.baseline}>
-          <T v="figureXL">{num(balance)}</T>
-          <T v="heading" c={color.textMuted}>USDCx</T>
-        </View>
-        {ready > 0 && <T v="bodyS" c={color.highlight}>+ {num(ready)} USDCx ready to claim</T>}
-        <View style={[s.between, { paddingTop: space.md }]}>
-          {ACTIONS.map(([label, icon], i) => (
-            <Pressable key={label} style={{ alignItems: "center", gap: space.xs }}>
-              <View style={{ width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: i === 0 ? color.accent : color.track }}>
-                <Icon name={icon} tint={i === 0 ? color.bg : color.textMuted} />
-              </View>
-              <T v="caption">{label}</T>
+    <Screen back={false} largeTitle="Wallet">
+      <Card style={{ gap: space.md, padding: 24 }}>
+        <View style={{ gap: 4 }}>
+          <T v="bodyS" c={color.textMuted}>Available to invest</T>
+          <T v="figureXL">{money(balance, true)}</T>
+          {ready > 0 && (
+            <Pressable accessibilityRole="button" onPress={() => router.push("/portfolio")} hitSlop={8}>
+              <T v="bodyStrong" c={color.highlight}>+ {money(ready, true)} ready to collect</T>
             </Pressable>
-          ))}
+          )}
+        </View>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <View style={{ flex: 1 }}><Button label="Add money" /></View>
+          <View style={{ flex: 1 }}><Button kind="secondary" label="Withdraw" /></View>
         </View>
       </Card>
+
       <View>
-        <Eyebrow>Assets</Eyebrow>
-        <Row label="USDCx" value={num(balance)} />
-        <Row label="ADA · for network fees" value="4.20" />
-        <Row label="Note tokens" value={`${positions.length} positions`} last />
+        <Row label="Cash" hint="Ready to invest or withdraw" value={money(balance, true)} />
+        <Row label="Invested" hint={`In ${positions.length} companies`} value={money(invested, false)} last />
       </View>
-      <Card style={{ flexDirection: "row", gap: space.sm, padding: space.md }}>
-        <Icon name="shield" size={20} />
+
+      <Card style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
+        <Icon name="face-id" size={28} tint={color.accent} />
         <View style={{ flex: 1, gap: 2 }}>
-          <T v="bodyStrong">Protected by a passkey</T>
-          <T v="bodyS" c={color.textMuted}>{backup} Meridian can't move your funds.</T>
+          <T v="bodyStrong">Only you can move your money</T>
+          <T v="bodyS" c={color.textMuted}>Every move needs your Face ID. Not even Meridian can do it for you.</T>
         </View>
       </Card>
-      <View style={s.between}>
-        <View style={{ gap: 2 }}>
-          <T v="bodyS" c={color.textMuted}>Cardano address</T>
-          <T v="bodyStrong">addr1q9x7…m48kfz</T>
+
+      <Details title="On-chain details">
+        <Row label="Your dollars" hint="Held as USDCx, a digital dollar" value={`${num(balance)} USDCx`} />
+        <Row label="Network fee balance" hint="ADA, used to pay network fees" value="4.20 ADA" />
+        <Row label="Cardano address" value="addr1q9x7…m48kfz" last />
+        <View style={{ paddingTop: space.sm, gap: space.sm }}>
+          <Button kind="secondary" label="Copy address" icon="copy" />
+          <InfoLine>Use your address to receive USDCx from another Cardano wallet.</InfoLine>
         </View>
-        <Icon name="copy" />
-      </View>
+      </Details>
     </Screen>
   );
 }

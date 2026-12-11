@@ -1,14 +1,18 @@
-// Base components, one per Figma component: Text styles, Button, Badge,
-// Progress, Row, Card, Screen scaffolding.
+// Base components. Rules for using them are in mobile/DESIGN.md: one star per
+// screen, numbers first, details one tap away, risk always visible.
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Icon } from "@/components/Icon";
+import { Icon, type IconName } from "@/components/Icon";
 import type { Stage } from "@/data/mock";
 import { color, radius, space, type, type TypeName } from "@/theme";
+
+export const tap = () => {
+  if (Platform.OS !== "web") Haptics.selectionAsync();
+};
 
 export function T({ v = "body", c = color.text, style, children, lines, center }: {
   v?: TypeName; c?: string; style?: StyleProp<TextStyle>; children: ReactNode; lines?: number; center?: boolean;
@@ -20,50 +24,73 @@ export function T({ v = "body", c = color.text, style, children, lines, center }
   );
 }
 
-export function Button({ label, onPress, kind = "primary", disabled }: {
-  label: string; onPress?: () => void; kind?: "primary" | "secondary" | "ghost"; disabled?: boolean;
+export function Button({ label, onPress, kind = "primary", disabled, icon, a11y }: {
+  label: string; onPress?: () => void; kind?: "primary" | "secondary" | "ghost"; disabled?: boolean; icon?: IconName; a11y?: string;
 }) {
+  const ink = kind === "primary" ? color.accentInk : kind === "ghost" ? color.accent : color.text;
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11y ?? label}
+      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={() => {
-        Haptics.selectionAsync();
+        tap();
         onPress?.();
       }}
       style={({ pressed }) => [
         s.button,
         kind === "primary" && { backgroundColor: color.accent },
         kind === "secondary" && { borderWidth: 1.5, borderColor: color.lineStrong },
+        kind === "ghost" && { height: 44 },
         (pressed || disabled) && { opacity: disabled ? 0.4 : 0.8 },
       ]}
     >
-      <T v="button" c={kind === "primary" ? color.accentInk : kind === "ghost" ? color.accent : color.text}>{label}</T>
+      {icon && <Icon name={icon} size={22} tint={ink} weight={1.8} />}
+      <T v="button" c={ink}>{label}</T>
     </Pressable>
   );
 }
 
-export function Badge({ stage }: { stage: Stage }) {
-  const bg = stage === "Funding" ? color.highlight : stage === "Active" ? color.accent : color.track;
+// Plain-language status. The chain's stages map onto what an investor cares
+// about: is it still raising, is it paying me, is it done, is it late.
+export type Status = "Raising" | "Paying back" | "Paid back" | "Late";
+export const statusOf = (stage: Stage): Status => (stage === "Funding" ? "Raising" : stage === "Active" ? "Paying back" : "Paid back");
+
+const STATUS: Record<Status, { bg: string; ink: string; icon?: IconName }> = {
+  Raising: { bg: "rgba(227,160,74,0.16)", ink: color.highlight },
+  "Paying back": { bg: "rgba(183,177,203,0.16)", ink: color.accent },
+  "Paid back": { bg: color.track, ink: color.text, icon: "check" },
+  Late: { bg: "rgba(224,122,104,0.16)", ink: color.risk },
+};
+
+export function Badge({ status }: { status: Status }) {
+  const st = STATUS[status];
   return (
-    <View style={[s.badge, { backgroundColor: bg }]}>
-      <T v="eyebrow" c={stage === "Repaid" ? color.text : color.accentInk}>{stage}</T>
+    <View style={[s.badge, { backgroundColor: st.bg }]} accessibilityLabel={`Status: ${status}`}>
+      {st.icon && <Icon name={st.icon} size={14} tint={st.ink} weight={2} />}
+      <T v="caption" c={st.ink} style={{ fontSize: 13 }}>{status}</T>
     </View>
   );
 }
 
-export function Progress({ value, tint = color.accent }: { value: number; tint?: string }) {
+export function Progress({ value, tint = color.accent, label }: { value: number; tint?: string; label?: string }) {
+  const pct = Math.min(100, Math.max(0, value * 100));
   return (
-    <View style={s.track}>
-      <View style={[s.fill, { width: `${Math.min(100, Math.max(0, value * 100))}%`, backgroundColor: tint }]} />
+    <View style={s.track} accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}>
+      <View style={[s.fill, { width: `${pct}%`, backgroundColor: tint }]} />
     </View>
   );
 }
 
-export function Row({ label, value, last, valueColor = color.text }: { label: string; value: string; last?: boolean; valueColor?: string }) {
+export function Row({ label, value, last, valueColor = color.text, hint }: { label: string; value: string; last?: boolean; valueColor?: string; hint?: string }) {
   return (
-    <View style={[s.row, !last && s.hairline]}>
-      <T c={color.textMuted}>{label}</T>
-      <T v="bodyStrong" c={valueColor}>{value}</T>
+    <View style={[s.row, !last && s.hairline]} accessible accessibilityLabel={`${label}: ${value}`}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T c={color.textMuted}>{label}</T>
+        {hint && <T v="bodyS" c={color.textMuted}>{hint}</T>}
+      </View>
+      <T v="bodyStrong" c={valueColor} style={{ textAlign: "right", flexShrink: 1 }}>{value}</T>
     </View>
   );
 }
@@ -76,34 +103,109 @@ export function Eyebrow({ children, c = color.textMuted }: { children: ReactNode
   return <T v="eyebrow" c={c}>{children}</T>;
 }
 
-export function Pill({ label, active, onPress, flex, segment }: { label: string; active?: boolean; onPress?: () => void; flex?: boolean; segment?: boolean }) {
-  const on = segment ? { backgroundColor: color.track, borderColor: color.track } : { backgroundColor: color.surface, borderColor: color.accent };
+// Section title in sentence case, with an optional text action on the right.
+export function SectionTitle({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   return (
-    <Pressable onPress={onPress} style={[s.pill, flex && { flex: 1, alignItems: "center" }, segment && { borderColor: "transparent", paddingHorizontal: 4 }, active ? on : null]}>
-      <T v="bodyStrong" c={active ? color.text : color.textMuted}>{label}</T>
+    <View style={[s.between, { minHeight: 32 }]}>
+      <T v="heading" style={{ flex: 1 }}>{title}</T>
+      {action && (
+        <Pressable accessibilityRole="button" hitSlop={12} onPress={onAction}>
+          <T v="bodyStrong" c={color.accent}>{action}</T>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+// A figure with a short label: the brand's main visual.
+export function Stat({ label, value, sub, tint = color.text, big, align = "left" }: {
+  label: string; value: string; sub?: string; tint?: string; big?: boolean; align?: "left" | "center";
+}) {
+  return (
+    <View style={{ gap: 2, alignItems: align === "center" ? "center" : "flex-start", flexShrink: 1 }} accessible accessibilityLabel={`${label}: ${value}${sub ? `, ${sub}` : ""}`}>
+      <T v="bodyS" c={color.textMuted}>{label}</T>
+      <T v={big ? "figureL" : "heading"} c={tint}>{value}</T>
+      {sub && <T v="bodyS" c={color.textMuted}>{sub}</T>}
+    </View>
+  );
+}
+
+export function InfoLine({ icon = "info", children, tint = color.textMuted }: { icon?: IconName; children: ReactNode; tint?: string }) {
+  return (
+    <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-start" }}>
+      <View style={{ paddingTop: 1 }}><Icon name={icon} size={20} tint={tint} /></View>
+      <T v="bodyS" c={color.textMuted} style={{ flex: 1, fontSize: 14, lineHeight: 20 }}>{children}</T>
+    </View>
+  );
+}
+
+// Progressive disclosure: things only some people need stay one tap away.
+export function Details({ title = "Details", children, open: initial = false }: { title?: string; children: ReactNode; open?: boolean }) {
+  const [open, setOpen] = useState(initial);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => { tap(); setOpen((o) => !o); }}
+        style={[s.between, { minHeight: 48, borderTopWidth: 1, borderTopColor: color.line }, !open && { borderBottomWidth: 1, borderBottomColor: color.line }]}
+      >
+        <T v="bodyStrong" c={color.text}>{title}</T>
+        <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}>
+          <Icon name="chevron-down" size={20} />
+        </View>
+      </Pressable>
+      {open && <View style={{ paddingBottom: space.xs }}>{children}</View>}
+    </View>
+  );
+}
+
+export function Pill({ label, active, onPress, flex, segment }: { label: string; active?: boolean; onPress?: () => void; flex?: boolean; segment?: boolean }) {
+  const on = segment ? { backgroundColor: color.track, borderColor: color.track } : { backgroundColor: color.accent, borderColor: color.accent };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={() => { tap(); onPress?.(); }}
+      style={[s.pill, flex && { flex: 1, alignItems: "center" }, segment && { borderColor: "transparent", paddingHorizontal: 4 }, active ? on : null]}
+    >
+      <T v="bodyStrong" c={active ? (segment ? color.text : color.accentInk) : color.textMuted}>{label}</T>
     </Pressable>
   );
 }
 
-// Screen with a back arrow, a title and an optional sticky CTA area.
-export function Screen({ title, children, cta, back = true, scroll = true, header }: {
-  title?: string; children: ReactNode; cta?: ReactNode; back?: boolean; scroll?: boolean; header?: ReactNode;
+// Screen scaffolding. Tab screens use a large title (iOS); pushed screens get
+// a back arrow and a compact title.
+export function Screen({ title, largeTitle, right, children, cta, back = true, scroll = true, header }: {
+  title?: string; largeTitle?: string; right?: ReactNode; children: ReactNode; cta?: ReactNode; back?: boolean; scroll?: boolean; header?: ReactNode;
 }) {
   const inset = useSafeAreaInsets();
   const Body = scroll ? ScrollView : View;
   return (
     <View style={[s.screen, { paddingTop: inset.top }]}>
-      {(back || title || header) && (
+      {(back || title || header) && !largeTitle && (
         <View style={s.nav}>
           {back && (
-            <Pressable hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              hitSlop={10}
+              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginLeft: -10 }}
+              onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+            >
               <Icon name="arrow-left" tint={color.text} />
             </Pressable>
           )}
-          {header ?? (title ? <T v="heading">{title}</T> : null)}
+          {header ?? (title ? <T v="heading" lines={1} style={{ flex: 1 }}>{title}</T> : null)}
         </View>
       )}
-      <Body style={{ flex: 1 }} contentContainerStyle={scroll ? s.content : undefined}>
+      <Body style={{ flex: 1 }} contentContainerStyle={scroll ? [s.content, !!largeTitle && { paddingTop: space.md }] : undefined}>
+        {largeTitle && (
+          <View style={[s.between, { minHeight: 44 }]}>
+            <View accessibilityRole="header" style={{ flex: 1 }}><T v="display">{largeTitle}</T></View>
+            {right}
+          </View>
+        )}
         {scroll ? children : <View style={[s.content, { flex: 1 }]}>{children}</View>}
       </Body>
       {cta && <View style={[s.cta, { paddingBottom: Math.max(inset.bottom, space.md) }]}>{cta}</View>}
@@ -113,17 +215,17 @@ export function Screen({ title, children, cta, back = true, scroll = true, heade
 
 export const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
-  nav: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, paddingVertical: 10 },
-  content: { paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.xl, gap: space.lg },
+  nav: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.md, minHeight: 52 },
+  content: { paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.xxl, gap: space.lg },
   cta: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.xs, borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.bg },
-  button: { height: 52, borderRadius: radius.full, alignItems: "center", justifyContent: "center", paddingHorizontal: space.lg },
-  badge: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.full },
-  track: { height: 6, borderRadius: 3, backgroundColor: color.track, overflow: "hidden" },
-  fill: { height: 6, borderRadius: 3 },
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 14, gap: space.md },
-  hairline: { borderBottomWidth: StyleSheet.hairlineWidth * 2, borderBottomColor: color.line },
+  button: { height: 56, borderRadius: radius.full, alignItems: "center", justifyContent: "center", paddingHorizontal: space.lg, flexDirection: "row", gap: space.xs },
+  badge: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.full },
+  track: { height: 8, borderRadius: 4, backgroundColor: color.track, overflow: "hidden" },
+  fill: { height: 8, borderRadius: 4 },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 14, gap: space.md, minHeight: 52 },
+  hairline: { borderBottomWidth: 1, borderBottomColor: color.line },
   card: { backgroundColor: color.surface, borderRadius: radius.xl, padding: 20, gap: space.sm },
-  pill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.full, borderWidth: 1, borderColor: color.line },
-  between: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  pill: { paddingHorizontal: 16, minHeight: 40, justifyContent: "center", borderRadius: radius.full, borderWidth: 1, borderColor: color.line },
+  between: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm },
   baseline: { flexDirection: "row", alignItems: "baseline", gap: space.xs },
 });
