@@ -83,6 +83,9 @@ export type ProtocolSettings = {
   payoutFeeBps: bigint;
   allowlistPolicy: string;
   allowlistName: string; // hex
+  /** Stage 2: CIP-113 units policy and Programmable Logic Base hash. */
+  unitsPolicy: string;
+  plbHash: string;
 };
 
 /** Off-chain company profile, published as metadata of the CreateNote tx. */
@@ -106,6 +109,10 @@ export type Deployment = {
   treasury: { script: PlutusScript; datum: WalletDatum; address: string };
   /** The investor allow-list: a ContractsLibrary Settings instance. */
   allowlist: { script: PlutusScript; address: string };
+  /** Stage 2: the CIP-113 core and Meridian's units module, when deployed. */
+  cip113?: { core: unknown; units: unknown };
+  /** Reference-script outputs (unspendable) by script hash. */
+  refScripts?: Record<string, { txHash: string; outputIndex: number }>;
 };
 
 // ------------------------------------------------------------------ encoders
@@ -151,6 +158,8 @@ export function protocolSettingsToData(s: ProtocolSettings): Data {
     s.payoutFeeBps,
     s.allowlistPolicy,
     s.allowlistName,
+    s.unitsPolicy,
+    s.plbHash,
   ]);
 }
 
@@ -159,7 +168,7 @@ export function allowlistToData(investors: string[]): Data {
   return mConStr0([investors]);
 }
 
-const R = {
+export const R = {
   buy: (units: bigint, vaultOut: number, positionOut: number) =>
     mConStr0([units, vaultOut, positionOut]),
   closeFunding: (vaultOut: number, reserveOut: number) => mConStr1([vaultOut, reserveOut]),
@@ -170,6 +179,8 @@ const R = {
   refund: (vaultOut: number) => mConStr(6, [vaultOut, -1]),
   transfer: (units: bigint, to: string, newOut: number, keepOut: number | null) =>
     mConStr(7, [units, to, newOut, keepOut === null ? none : some(keepOut)]),
+  release: () => mConStr(8, []),
+  seize: () => mConStr(9, []),
   createNote: (seed: OutRef, vaultOut: number) => mConStr0([outRefToData(seed), vaultOut]),
   units: () => mConStr1([]),
 };
@@ -205,9 +216,13 @@ function decodeStage(d: PD): Stage {
 
 export function decodeMeridianDatum(
   cbor: string,
-): { kind: "vault"; datum: VaultDatum } | { kind: "position"; datum: PositionDatum } {
+):
+  | { kind: "vault"; datum: VaultDatum }
+  | { kind: "position"; datum: PositionDatum }
+  | { kind: "pledge"; datum: { noteId: string } } {
   const d = deserializeDatum<PD>(cbor);
   const f = d.fields!;
+  if (con(d) === 2) return { kind: "pledge", datum: { noteId: bytes(f[0]) } };
   if (con(d) === 0) {
     return {
       kind: "vault",
@@ -224,6 +239,20 @@ export function decodeMeridianDatum(
 export function decodeAllowlist(utxo: UTxO): string[] {
   const d = deserializeDatum<PD>(utxo.output.plutusData!);
   return (d.fields![0].fields![0].list ?? []).map(bytes);
+}
+
+/** The whole allow-list Settings state: current list, and a pending proposal if any. */
+export function decodeAllowlistState(utxo: UTxO): { current: string[]; next: string[] | null; nextApply: number | null } {
+  const d = deserializeDatum<PD>(utxo.output.plutusData!);
+  const [cur, next, at] = d.fields!;
+  const some = (o: PD) => (con(o) === 0 ? o.fields![0] : null);
+  const n = some(next);
+  const a = some(at);
+  return {
+    current: (cur.fields![0].list ?? []).map(bytes),
+    next: n ? (n.fields![0].list ?? []).map(bytes) : null,
+    nextApply: a ? Number(int(a)) : null,
+  };
 }
 
 /** The `start_time` of a ContractsLibrary vesting UTxO's datum. */
@@ -320,15 +349,15 @@ export function maxDeposit(vault: VaultDatum, settings: ProtocolSettings): bigin
 
 // ------------------------------------------------------------------ helpers
 
-type ValueRecord = Record<string, bigint>;
+export type ValueRecord = Record<string, bigint>;
 
-function valueOf(utxo: UTxO): ValueRecord {
+export function valueOf(utxo: UTxO): ValueRecord {
   const v: ValueRecord = {};
   for (const a of utxo.output.amount) v[a.unit] = (v[a.unit] ?? 0n) + BigInt(a.quantity);
   return v;
 }
 
-function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueRecord {
+export function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueRecord {
   const unit = terms.stablePolicy + terms.stableName;
   const out = { ...v };
   if (amount > 0n) out[unit] = amount;
@@ -336,10 +365,10 @@ function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueReco
   return out;
 }
 
-const stableUnit = (t: NoteTerms) => t.stablePolicy + t.stableName;
+export const stableUnit = (t: NoteTerms) => t.stablePolicy + t.stableName;
 const outRef = (u: UTxO): OutRef => ({ txHash: u.input.txHash, outputIndex: u.input.outputIndex });
 
-function treasuryParts(dep: Deployment, treasuryUtxo: UTxO, terms: NoteTerms, fee: bigint): PartEntry[] {
+export function treasuryParts(dep: Deployment, treasuryUtxo: UTxO, terms: NoteTerms, fee: bigint): PartEntry[] {
   if (fee <= 0n) return [];
   return walletDepositParts({
     script: dep.treasury.script,
@@ -372,6 +401,8 @@ export function createNoteParts(p: {
   terms: NoteTerms;
   validFrom: number;
   company?: Company;
+  /** Collateral pledged with the note (e.g. tokenized vehicles), released on repayment. */
+  collateral?: Record<string, bigint>;
 }): { parts: PartEntry[]; noteId: string } {
   const script = meridianScript(p.dep);
   const policy = scriptHashOf(script);
@@ -392,6 +423,7 @@ export function createNoteParts(p: {
         value: { lovelace: VAULT_LOVELACE, [policy + nftName(noteId)]: 1n },
         datum: { type: "inline", data: vaultToData(vault) },
       }),
+      p.collateral && pledgeOutput(p.dep, noteId, p.collateral),
       guard.pubKey({ keyHash: p.terms.issuer }),
       validity({ from: p.validFrom }),
       p.company &&
@@ -409,6 +441,90 @@ export function createNoteParts(p: {
         }),
     ].filter(Boolean) as PartEntry[],
   };
+}
+
+// ---------------------------------------------------------------- collateral
+
+const PLEDGE_LOVELACE = 3_000_000n;
+
+export const pledgeToData = (noteId: string): Data => mConStr(2, [noteId]);
+
+function pledgeOutput(dep: Deployment, noteId: string, assets: Record<string, bigint>): PartEntry {
+  const lovelace = (assets.lovelace ?? 0n) > PLEDGE_LOVELACE ? assets.lovelace : PLEDGE_LOVELACE;
+  return output({
+    label: "pledge",
+    address: meridianAddress(dep),
+    value: { ...assets, lovelace },
+    datum: { type: "inline", data: pledgeToData(noteId) },
+  });
+}
+
+/** Pledge (more) collateral for a note; anyone may add, only the issuer gets it back. */
+export function pledgeParts(p: { dep: Deployment; noteId: string; assets: Record<string, bigint> }): PartEntry[] {
+  return [pledgeOutput(p.dep, p.noteId, p.assets)];
+}
+
+/** Pledge UTxOs of a note at the Meridian address. */
+export async function findPledges(fetcher: Fetcher, dep: Deployment, noteId: string): Promise<UTxO[]> {
+  return (await fetcher.fetchAddressUTxOs(meridianAddress(dep))).filter((u) => {
+    if (!u.output.plutusData) return false;
+    try {
+      const d = decodeMeridianDatum(u.output.plutusData);
+      return d.kind === "pledge" && d.datum.noteId === noteId;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Issuer takes the collateral back: the cap is repaid, or the raise failed. */
+export function releaseParts(p: {
+  dep: Deployment;
+  pledgeUtxo: UTxO;
+  vaultUtxo: UTxO;
+  vault: VaultDatum;
+  issuerAddress: string;
+  validFrom: number;
+}): PartEntry[] {
+  return [
+    spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.release() } }),
+    referenceInput({ utxo: p.vaultUtxo }),
+    output({ address: p.issuerAddress, value: valueOf(p.pledgeUtxo) }),
+    guard.pubKey({ keyHash: p.vault.terms.issuer }),
+    validity({ from: p.validFrom }),
+  ];
+}
+
+/**
+ * Default: after `recovery` with the cap unpaid, anyone moves the collateral
+ * into the trustee (the treasury M-of-N Smart wallet), which liquidates it and
+ * deposits the proceeds into the vault for the investors.
+ */
+export function seizeParts(p: {
+  dep: Deployment;
+  pledgeUtxo: UTxO;
+  vaultUtxo: UTxO;
+  settingsUtxo: UTxO;
+  treasuryUtxo: UTxO;
+  validFrom: number;
+}): PartEntry[] {
+  const deposit = Object.entries(valueOf(p.pledgeUtxo)).map(([unit, q]) => ({ unit, quantity: q.toString() }));
+  return [
+    spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.seize() } }),
+    referenceInput({ utxo: p.vaultUtxo }),
+    referenceInput({ utxo: p.settingsUtxo }),
+    ...walletDepositParts({ script: p.dep.treasury.script, walletUtxo: p.treasuryUtxo, datum: p.dep.treasury.datum, deposit }),
+    validity({ from: p.validFrom }),
+  ];
+}
+
+/** Where a note stands for its holders, from the vault and the clock. */
+export function noteStatus(v: VaultDatum, now = Date.now()): "funding" | "refundable" | "repaying" | "repaid" | "late" | "default" {
+  if (v.stage.kind === "funding") return now >= v.terms.fundingDeadline ? "refundable" : "funding";
+  if (v.stage.paid >= capOf(v.terms, v.stage.raised)) return "repaid";
+  if (now >= v.terms.recovery) return "default";
+  if (now >= v.terms.maturity) return "late";
+  return "repaying";
 }
 
 export function buyParts(p: {
@@ -455,7 +571,7 @@ export function buyParts(p: {
 }
 
 /** A validity upper bound safely before the funding deadline. */
-function untilBefore(terms: NoteTerms, wanted?: number): number {
+export function untilBefore(terms: NoteTerms, wanted?: number): number {
   const latest = terms.fundingDeadline - 2_000; // slack for slot rounding
   const until = Math.min(wanted ?? Date.now() + 10 * 60_000, latest);
   if (until <= Date.now()) throw new Error("The funding deadline has passed.");
@@ -597,6 +713,8 @@ export function pullReserveParts(p: {
   vaultUtxo: UTxO;
   vault: VaultDatum;
   vestingUtxo: UTxO;
+  /** Protocol Settings (the vault checks no CIP-113 units are minted alongside). */
+  settingsUtxo: UTxO;
   /** Slot-aligned POSIX ms: the on-chain "now" the vested amount is computed at. */
   validFrom: number;
 }): { parts: PartEntry[]; pulled: bigint } {
@@ -652,6 +770,7 @@ export function pullReserveParts(p: {
         value: withStable(valueOf(p.vaultUtxo), vault.terms, inStable + pulled),
         datum: { type: "inline", data: vaultToData({ ...vault, stage: nextStage }) },
       }),
+      referenceInput({ utxo: p.settingsUtxo }),
       validity({ from: p.validFrom }),
     ].filter(Boolean) as PartEntry[],
   };

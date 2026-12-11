@@ -39,14 +39,16 @@ UTxO, read as a reference input. Fees are deposited into a ContractsLibrary
 - **Issuer** (`terms.issuer`, a key): creates the note, closes funding, is the vesting `locker`.
 - **Investor**: buys units (signs as `owner` of the position), claims, closes their position.
 - **Depositor**: anyone. Deposits are permissionless so customer payments can route revenue directly into the vault.
-- **Treasury**: the Smart wallet identified by `(treasury_policy, treasury_name)` in Settings.
+- **Treasury / trustee**: the Smart wallet identified by `(treasury_policy, treasury_name)` in Settings (a ContractsLibrary M-of-N wallet). Collects fees and, on default, receives the issuer's collateral to liquidate it and deposit the proceeds into the vault.
 - **Settings authority**: the `apply_auth` / `propose_auth` of the Settings instance.
 
 ## 4. State
 
 ### 4.1 Settings (`current` field of the ContractsLibrary `SettingsDatum`)
 
-`ProtocolSettings { treasury_policy, treasury_name, issue_fee_bps, payout_fee_bps, allowlist_policy, allowlist_name }`
+`ProtocolSettings { treasury_policy, treasury_name, issue_fee_bps, payout_fee_bps, allowlist_policy, allowlist_name, units_policy, plb_hash }`
+
+`units_policy` / `plb_hash`: the CIP-113 programmable-token policy of note units and the Programmable Logic Base they live at (see `spec/cip113.md`).
 
 ### 4.1b Investor allow-list (`current` of a second Settings UTxO)
 
@@ -77,10 +79,17 @@ Vault {
 Value: the note NFT, min-ADA, and exactly the stablecoin balance tracked by the
 stage (Funding: `sold × unit_price`; Active: undistributed + unclaimed revenue).
 
-### 4.3 Position datum
+### 4.3 Position datum (a CIP-113 holding)
 
 `Position { note_id, owner: VerificationKeyHash, units: Int, snapshot: Int }`
-Value: min-ADA + exactly `units` of `0x01 ‖ note_id`.
+Lives at the Programmable Logic Base with `owner`'s key as stake credential.
+Value: min-ADA + exactly `units` of `units_policy ‖ 0x01 ‖ note_id`.
+
+### 4.4 Pledge datum (collateral)
+
+`Pledge { note_id }` at the Meridian address. Value: any assets the issuer
+pledges (tokenized vehicles, stablecoin, ADA). Anyone may add a pledge; it is
+only ever released to the issuer or seized into the trustee.
 
 ## 5. Actions
 
@@ -96,7 +105,8 @@ Value: min-ADA + exactly `units` of `0x01 ‖ note_id`.
 | **Claim** `{vault_out, position_out}` | vault + exactly one position | Owner signs; `payout = units × (acc − snapshot) / SCALE`; vault stable `−= payout`; position continues with `snapshot = acc`; owner's key address receives `≥ payout`. |
 | **Refund** `{vault_out, position_out = -1}` | vault + exactly one position | Stage still `Funding` and `now ≥ funding_deadline` (never closed); owner signs; burns exactly the position's `units`; vault pays `units × unit_price` to the owner's key, `sold −= units`. No funds can be stuck in an abandoned raise. |
 | **Transfer** `{units, to, new_out, keep_out}` | position only | Owner signs; `0 < units ≤ position.units`; **`to` is on the allow-list**; new position `{note_id, to, units, snapshot}` (same snapshot: unclaimed revenue travels with the units); the rest, if any, stays with the owner at `keep_out`; no mint. Compliant secondary market. |
-| **ClosePosition** | position only | Owner signs; vault (reference input) is `Active`, repaid (`paid = cap`) and `snapshot = acc`; burns exactly `units`. |
+| **Release** | exactly one pledge | Vault of `note_id` as reference input (found by its NFT); issuer signs; vault `Active` with `paid ≥ cap`, or still `Funding` with `now ≥ funding_deadline` (failed raise). |
+| **Seize** | exactly one pledge | Vault as reference input is `Active`, `paid < cap` and `now ≥ recovery` (default); the trustee Smart wallet's continuing output gains at least the pledge's whole value (every asset). Permissionless: anyone can trigger it, nobody can divert it. |
 
 Every action fixes the exact number of `meridian` script inputs and the exact
 `meridian` mint, so no two validations can be satisfied by the same output.
@@ -125,11 +135,13 @@ Every action fixes the exact number of `meridian` script inputs and the exact
 | Issuer never closes the raise (funds stuck) | `funding_deadline`: buys and close only before it, refunds only after it. |
 | Selling units to a non-KYC'd wallet, or resetting a snapshot to claim twice | Transfer requires the recipient on the allow-list and copies the snapshot verbatim. |
 | Junk tokens to bloat the vault | Vault output may only hold ADA, the NFT and the note's stablecoin. |
-| Issuer stops paying | Reserve keeps streaming to investors until maturity. (On-chain default detection is out of scope for stage 1.) |
+| Issuer stops paying | Reserve keeps streaming to investors until maturity; after `recovery` with the cap unpaid the collateral is seized into the trustee. |
+| Issuer pulls collateral early | Release only with the cap repaid or after a failed raise, and only with the issuer's signature. |
+| Seize into an attacker's wallet, or one treasury top-up covering two pledges | Seize checks the trustee's NFT-identified output gains the full pledge; one pledge per tx. |
 
 ## 8. Out of scope / future
 
-- Stage 2: CIP-113 programmable units (custody at the Programmable Logic Base, transfer logic = this allow-list), so wallets and custodians that speak CIP-113 can hold and move notes.
+- Collateral as CIP-113 tokens (a tokenized fleet whose third-party logic is the trustee), so seizure needs no escrow UTxO.
 - Allow-list scale: one Settings UTxO holds the whole list (~50 investors with 10 ADA of min-UTxO, since a proposal carries the current and next lists). Beyond that, a Merkle-Patricia-Forestry root or an on-chain linked list (Anastasia Labs design patterns) with membership proofs.
-- On-chain default detection (minimum revenue per 30 days) and maturity enforcement.
+- Finer default detection (minimum revenue per 30 days) instead of the single `recovery` date.
 - Meridian Pay (customer payment split in one transaction) — already possible because deposits are permissionless.
