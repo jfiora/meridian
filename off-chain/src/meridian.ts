@@ -9,6 +9,7 @@ import {
   applyParamsToScript,
   deserializeDatum,
   guard,
+  metadata,
   mConStr,
   mConStr0,
   mConStr1,
@@ -65,6 +66,7 @@ export type NoteTerms = {
   reserveBps: bigint;
   maturity: number; // POSIX ms
   recovery: number; // POSIX ms
+  fundingDeadline: number; // POSIX ms: buy/close before, refund after
 };
 
 export type Stage =
@@ -79,7 +81,22 @@ export type ProtocolSettings = {
   treasuryName: string; // hex
   issueFeeBps: bigint;
   payoutFeeBps: bigint;
+  allowlistPolicy: string;
+  allowlistName: string; // hex
+  /** Stage 2: CIP-113 units policy and Programmable Logic Base hash. */
+  unitsPolicy: string;
+  plbHash: string;
 };
+
+/** Off-chain company profile, published as metadata of the CreateNote tx. */
+export type Company = {
+  name: string;
+  sector: string;
+  revenue: string; // e.g. "$2.1M ARR"
+  description: string;
+  website?: string;
+};
+export const COMPANY_METADATA_LABEL = 2026;
 
 /** Where the protocol lives: its Settings NFT and its treasury Smart wallet. */
 export type Deployment = {
@@ -90,6 +107,12 @@ export type Deployment = {
   /** Cached copy of the Settings `current` value. */
   settings: ProtocolSettings;
   treasury: { script: PlutusScript; datum: WalletDatum; address: string };
+  /** The investor allow-list: a ContractsLibrary Settings instance. */
+  allowlist: { script: PlutusScript; address: string };
+  /** Stage 2: the CIP-113 core and Meridian's units module, when deployed. */
+  cip113?: { core: unknown; units: unknown };
+  /** Reference-script outputs (unspendable) by script hash. */
+  refScripts?: Record<string, { txHash: string; outputIndex: number }>;
 };
 
 // ------------------------------------------------------------------ encoders
@@ -109,6 +132,7 @@ export function termsToData(t: NoteTerms): Data {
     t.reserveBps,
     t.maturity,
     t.recovery,
+    t.fundingDeadline,
   ]);
 }
 
@@ -127,10 +151,24 @@ export function positionToData(p: PositionDatum): Data {
 }
 
 export function protocolSettingsToData(s: ProtocolSettings): Data {
-  return mConStr0([s.treasuryPolicy, s.treasuryName, s.issueFeeBps, s.payoutFeeBps]);
+  return mConStr0([
+    s.treasuryPolicy,
+    s.treasuryName,
+    s.issueFeeBps,
+    s.payoutFeeBps,
+    s.allowlistPolicy,
+    s.allowlistName,
+    s.unitsPolicy,
+    s.plbHash,
+  ]);
 }
 
-const R = {
+/** The `current` value of the allow-list Settings UTxO. */
+export function allowlistToData(investors: string[]): Data {
+  return mConStr0([investors]);
+}
+
+export const R = {
   buy: (units: bigint, vaultOut: number, positionOut: number) =>
     mConStr0([units, vaultOut, positionOut]),
   closeFunding: (vaultOut: number, reserveOut: number) => mConStr1([vaultOut, reserveOut]),
@@ -138,6 +176,11 @@ const R = {
   pullReserve: (vaultOut: number) => mConStr(3, [vaultOut]),
   claim: (vaultOut: number, positionOut: number) => mConStr(4, [vaultOut, positionOut]),
   closePosition: () => mConStr(5, []),
+  refund: (vaultOut: number) => mConStr(6, [vaultOut, -1]),
+  transfer: (units: bigint, to: string, newOut: number, keepOut: number | null) =>
+    mConStr(7, [units, to, newOut, keepOut === null ? none : some(keepOut)]),
+  release: () => mConStr(8, []),
+  seize: () => mConStr(9, []),
   createNote: (seed: OutRef, vaultOut: number) => mConStr0([outRefToData(seed), vaultOut]),
   units: () => mConStr1([]),
 };
@@ -161,6 +204,7 @@ function decodeTerms(d: PD): NoteTerms {
     reserveBps: int(f[6]),
     maturity: Number(int(f[7])),
     recovery: Number(int(f[8])),
+    fundingDeadline: Number(int(f[9])),
   };
 }
 
@@ -172,9 +216,13 @@ function decodeStage(d: PD): Stage {
 
 export function decodeMeridianDatum(
   cbor: string,
-): { kind: "vault"; datum: VaultDatum } | { kind: "position"; datum: PositionDatum } {
+):
+  | { kind: "vault"; datum: VaultDatum }
+  | { kind: "position"; datum: PositionDatum }
+  | { kind: "pledge"; datum: { noteId: string } } {
   const d = deserializeDatum<PD>(cbor);
   const f = d.fields!;
+  if (con(d) === 2) return { kind: "pledge", datum: { noteId: bytes(f[0]) } };
   if (con(d) === 0) {
     return {
       kind: "vault",
@@ -185,6 +233,12 @@ export function decodeMeridianDatum(
     kind: "position",
     datum: { noteId: bytes(f[0]), owner: bytes(f[1]), units: int(f[2]), snapshot: int(f[3]) },
   };
+}
+
+/** The investors of an allow-list Settings UTxO (its `current` value). */
+export function decodeAllowlist(utxo: UTxO): string[] {
+  const d = deserializeDatum<PD>(utxo.output.plutusData!);
+  return (d.fields![0].fields![0].list ?? []).map(bytes);
 }
 
 /** The `start_time` of a ContractsLibrary vesting UTxO's datum. */
@@ -281,15 +335,15 @@ export function maxDeposit(vault: VaultDatum, settings: ProtocolSettings): bigin
 
 // ------------------------------------------------------------------ helpers
 
-type ValueRecord = Record<string, bigint>;
+export type ValueRecord = Record<string, bigint>;
 
-function valueOf(utxo: UTxO): ValueRecord {
+export function valueOf(utxo: UTxO): ValueRecord {
   const v: ValueRecord = {};
   for (const a of utxo.output.amount) v[a.unit] = (v[a.unit] ?? 0n) + BigInt(a.quantity);
   return v;
 }
 
-function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueRecord {
+export function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueRecord {
   const unit = terms.stablePolicy + terms.stableName;
   const out = { ...v };
   if (amount > 0n) out[unit] = amount;
@@ -297,10 +351,10 @@ function withStable(v: ValueRecord, terms: NoteTerms, amount: bigint): ValueReco
   return out;
 }
 
-const stableUnit = (t: NoteTerms) => t.stablePolicy + t.stableName;
+export const stableUnit = (t: NoteTerms) => t.stablePolicy + t.stableName;
 const outRef = (u: UTxO): OutRef => ({ txHash: u.input.txHash, outputIndex: u.input.outputIndex });
 
-function treasuryParts(dep: Deployment, treasuryUtxo: UTxO, terms: NoteTerms, fee: bigint): PartEntry[] {
+export function treasuryParts(dep: Deployment, treasuryUtxo: UTxO, terms: NoteTerms, fee: bigint): PartEntry[] {
   if (fee <= 0n) return [];
   return walletDepositParts({
     script: dep.treasury.script,
@@ -312,11 +366,29 @@ function treasuryParts(dep: Deployment, treasuryUtxo: UTxO, terms: NoteTerms, fe
 
 // ------------------------------------------------------------------ actions
 
+/** Metadata strings are at most 64 bytes: split long text into a list. */
+function chunk64(text: string): string | string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const ch of text) {
+    if (new TextEncoder().encode(cur + ch).length > 64) {
+      out.push(cur);
+      cur = "";
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out.length === 1 ? out[0] : out;
+}
+
 export function createNoteParts(p: {
   dep: Deployment;
   seed: UTxO;
   terms: NoteTerms;
   validFrom: number;
+  company?: Company;
+  /** Collateral pledged with the note (e.g. tokenized vehicles), released on repayment. */
+  collateral?: Record<string, bigint>;
 }): { parts: PartEntry[]; noteId: string } {
   const script = meridianScript(p.dep);
   const policy = scriptHashOf(script);
@@ -337,10 +409,108 @@ export function createNoteParts(p: {
         value: { lovelace: VAULT_LOVELACE, [policy + nftName(noteId)]: 1n },
         datum: { type: "inline", data: vaultToData(vault) },
       }),
+      p.collateral && pledgeOutput(p.dep, noteId, p.collateral),
       guard.pubKey({ keyHash: p.terms.issuer }),
       validity({ from: p.validFrom }),
-    ],
+      p.company &&
+        metadata({
+          metadataLabel: COMPANY_METADATA_LABEL,
+          value: {
+            v: 1,
+            note: noteId,
+            name: chunk64(p.company.name),
+            sector: chunk64(p.company.sector),
+            revenue: chunk64(p.company.revenue),
+            description: chunk64(p.company.description),
+            ...(p.company.website ? { website: chunk64(p.company.website) } : {}),
+          },
+        }),
+    ].filter(Boolean) as PartEntry[],
   };
+}
+
+// ---------------------------------------------------------------- collateral
+
+const PLEDGE_LOVELACE = 3_000_000n;
+
+export const pledgeToData = (noteId: string): Data => mConStr(2, [noteId]);
+
+function pledgeOutput(dep: Deployment, noteId: string, assets: Record<string, bigint>): PartEntry {
+  const lovelace = (assets.lovelace ?? 0n) > PLEDGE_LOVELACE ? assets.lovelace : PLEDGE_LOVELACE;
+  return output({
+    label: "pledge",
+    address: meridianAddress(dep),
+    value: { ...assets, lovelace },
+    datum: { type: "inline", data: pledgeToData(noteId) },
+  });
+}
+
+/** Pledge (more) collateral for a note; anyone may add, only the issuer gets it back. */
+export function pledgeParts(p: { dep: Deployment; noteId: string; assets: Record<string, bigint> }): PartEntry[] {
+  return [pledgeOutput(p.dep, p.noteId, p.assets)];
+}
+
+/** Pledge UTxOs of a note at the Meridian address. */
+export async function findPledges(fetcher: Fetcher, dep: Deployment, noteId: string): Promise<UTxO[]> {
+  return (await fetcher.fetchAddressUTxOs(meridianAddress(dep))).filter((u) => {
+    if (!u.output.plutusData) return false;
+    try {
+      const d = decodeMeridianDatum(u.output.plutusData);
+      return d.kind === "pledge" && d.datum.noteId === noteId;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Issuer takes the collateral back: the cap is repaid, or the raise failed. */
+export function releaseParts(p: {
+  dep: Deployment;
+  pledgeUtxo: UTxO;
+  vaultUtxo: UTxO;
+  vault: VaultDatum;
+  issuerAddress: string;
+  validFrom: number;
+}): PartEntry[] {
+  return [
+    spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.release() } }),
+    referenceInput({ utxo: p.vaultUtxo }),
+    output({ address: p.issuerAddress, value: valueOf(p.pledgeUtxo) }),
+    guard.pubKey({ keyHash: p.vault.terms.issuer }),
+    validity({ from: p.validFrom }),
+  ];
+}
+
+/**
+ * Default: after `recovery` with the cap unpaid, anyone moves the collateral
+ * into the trustee (the treasury M-of-N Smart wallet), which liquidates it and
+ * deposits the proceeds into the vault for the investors.
+ */
+export function seizeParts(p: {
+  dep: Deployment;
+  pledgeUtxo: UTxO;
+  vaultUtxo: UTxO;
+  settingsUtxo: UTxO;
+  treasuryUtxo: UTxO;
+  validFrom: number;
+}): PartEntry[] {
+  const deposit = Object.entries(valueOf(p.pledgeUtxo)).map(([unit, q]) => ({ unit, quantity: q.toString() }));
+  return [
+    spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.seize() } }),
+    referenceInput({ utxo: p.vaultUtxo }),
+    referenceInput({ utxo: p.settingsUtxo }),
+    ...walletDepositParts({ script: p.dep.treasury.script, walletUtxo: p.treasuryUtxo, datum: p.dep.treasury.datum, deposit }),
+    validity({ from: p.validFrom }),
+  ];
+}
+
+/** Where a note stands for its holders, from the vault and the clock. */
+export function noteStatus(v: VaultDatum, now = Date.now()): "funding" | "refundable" | "repaying" | "repaid" | "late" | "default" {
+  if (v.stage.kind === "funding") return now >= v.terms.fundingDeadline ? "refundable" : "funding";
+  if (v.stage.paid >= capOf(v.terms, v.stage.raised)) return "repaid";
+  if (now >= v.terms.recovery) return "default";
+  if (now >= v.terms.maturity) return "late";
+  return "repaying";
 }
 
 export function buyParts(p: {
@@ -349,6 +519,10 @@ export function buyParts(p: {
   vault: VaultDatum;
   units: bigint;
   owner: string;
+  settingsUtxo: UTxO;
+  allowlistUtxo: UTxO;
+  /** POSIX ms the tx expires at; at most the funding deadline. Default: now + 10 min, capped. */
+  validUntil?: number;
 }): PartEntry[] {
   const { vault, units } = p;
   const script = meridianScript(p.dep);
@@ -376,7 +550,18 @@ export function buyParts(p: {
       datum: { type: "inline", data: positionToData(position) },
     }),
     guard.pubKey({ keyHash: p.owner }),
+    referenceInput({ utxo: p.settingsUtxo }),
+    referenceInput({ utxo: p.allowlistUtxo }),
+    validity({ until: untilBefore(vault.terms, p.validUntil) }),
   ];
+}
+
+/** A validity upper bound safely before the funding deadline. */
+export function untilBefore(terms: NoteTerms, wanted?: number): number {
+  const latest = terms.fundingDeadline - 2_000; // slack for slot rounding
+  const until = Math.min(wanted ?? Date.now() + 10 * 60_000, latest);
+  if (until <= Date.now()) throw new Error("The funding deadline has passed.");
+  return until;
 }
 
 export function closeFundingParts(p: {
@@ -432,8 +617,41 @@ export function closeFundingParts(p: {
     referenceInput({ utxo: p.settingsUtxo }),
     treasuryParts(p.dep, p.treasuryUtxo, vault.terms, fee),
     guard.pubKey({ keyHash: vault.terms.issuer }),
-    validity({ from: p.validFrom }),
+    validity({ from: p.validFrom, until: untilBefore(vault.terms) }),
   ].filter(Boolean) as PartEntry[];
+}
+
+/** A raise never closed by its deadline: the investor takes back what they paid. */
+export function refundParts(p: {
+  dep: Deployment;
+  vaultUtxo: UTxO;
+  vault: VaultDatum;
+  positionUtxo: UTxO;
+  position: PositionDatum;
+  ownerAddress: string;
+  /** Slot-aligned POSIX ms at or after the funding deadline. */
+  validFrom: number;
+}): PartEntry[] {
+  const { vault, position } = p;
+  if (vault.stage.kind !== "funding") throw new Error("Only a note still in funding can be refunded.");
+  const script = meridianScript(p.dep);
+  const refund = position.units * vault.terms.unitPrice;
+  const inStable = valueOf(p.vaultUtxo)[stableUnit(vault.terms)] ?? 0n;
+  const redeemer = { data: (tx: { output: (l: string) => number }) => R.refund(tx.output("vault")) };
+  return [
+    spend.plutus({ utxo: p.vaultUtxo, script, redeemer }),
+    spend.plutus({ utxo: p.positionUtxo, script, redeemer }),
+    mint.plutus({ script, redeemer: { data: R.units() }, assets: { [unitName(vault.noteId)]: -position.units } }),
+    output({
+      label: "vault",
+      address: p.vaultUtxo.output.address,
+      value: withStable(valueOf(p.vaultUtxo), vault.terms, inStable - refund),
+      datum: { type: "inline", data: vaultToData({ ...vault, sold: vault.sold - position.units }) },
+    }),
+    output({ address: p.ownerAddress, value: { [stableUnit(vault.terms)]: refund } }),
+    guard.pubKey({ keyHash: position.owner }),
+    validity({ from: p.validFrom }),
+  ];
 }
 
 export function depositParts(p: {
@@ -481,6 +699,8 @@ export function pullReserveParts(p: {
   vaultUtxo: UTxO;
   vault: VaultDatum;
   vestingUtxo: UTxO;
+  /** Protocol Settings (the vault checks no CIP-113 units are minted alongside). */
+  settingsUtxo: UTxO;
   /** Slot-aligned POSIX ms: the on-chain "now" the vested amount is computed at. */
   validFrom: number;
 }): { parts: PartEntry[]; pulled: bigint } {
@@ -536,6 +756,7 @@ export function pullReserveParts(p: {
         value: withStable(valueOf(p.vaultUtxo), vault.terms, inStable + pulled),
         datum: { type: "inline", data: vaultToData({ ...vault, stage: nextStage }) },
       }),
+      referenceInput({ utxo: p.settingsUtxo }),
       validity({ from: p.validFrom }),
     ].filter(Boolean) as PartEntry[],
   };
@@ -580,6 +801,53 @@ export function claimParts(p: {
       guard.pubKey({ keyHash: position.owner }),
     ].filter(Boolean) as PartEntry[],
   };
+}
+
+/**
+ * Move `units` of a position to an allow-listed investor `to` (payment key
+ * hash). The accumulator snapshot travels with the units, so any unclaimed
+ * revenue moves with them; claim first to keep it.
+ */
+export function transferPositionParts(p: {
+  dep: Deployment;
+  positionUtxo: UTxO;
+  position: PositionDatum;
+  units: bigint;
+  to: string;
+  settingsUtxo: UTxO;
+  allowlistUtxo: UTxO;
+}): PartEntry[] {
+  const { position, units } = p;
+  if (units <= 0n || units > position.units) throw new Error(`Can move 1 to ${position.units} units.`);
+  const script = meridianScript(p.dep);
+  const policy = scriptHashOf(script);
+  const kept = position.units - units;
+  const unit = policy + unitName(position.noteId);
+  return [
+    spend.plutus({
+      utxo: p.positionUtxo,
+      script,
+      redeemer: {
+        data: (tx) => R.transfer(units, p.to, tx.output("new"), kept > 0n ? tx.output("kept") : null),
+      },
+    }),
+    output({
+      label: "new",
+      address: p.positionUtxo.output.address,
+      value: { lovelace: POSITION_LOVELACE, [unit]: units },
+      datum: { type: "inline", data: positionToData({ ...position, owner: p.to, units }) },
+    }),
+    kept > 0n &&
+      output({
+        label: "kept",
+        address: p.positionUtxo.output.address,
+        value: { lovelace: POSITION_LOVELACE, [unit]: kept },
+        datum: { type: "inline", data: positionToData({ ...position, units: kept }) },
+      }),
+    referenceInput({ utxo: p.settingsUtxo }),
+    referenceInput({ utxo: p.allowlistUtxo }),
+    guard.pubKey({ keyHash: position.owner }),
+  ].filter(Boolean) as PartEntry[];
 }
 
 export function closePositionParts(p: {
@@ -682,4 +950,29 @@ export async function listVaults(fetcher: Fetcher, dep: Deployment): Promise<{ u
     .map((u) => ({ utxo: u, d: decodeMeridianDatum(u.output.plutusData!) }))
     .filter((x) => x.d.kind === "vault")
     .map((x) => ({ utxo: x.utxo, datum: x.d.datum as VaultDatum }));
+}
+
+export const findAllowlist = (fetcher: Fetcher, dep: Deployment) =>
+  findByUnit(fetcher, dep.allowlist.address, dep.settings.allowlistPolicy + dep.settings.allowlistName);
+
+/** Any Blockfrost-compatible provider (BlockfrostProvider, YaciProvider). */
+export type RawGetter = { get(path: string): Promise<any> };
+
+/**
+ * The company profile published with a note (metadata of its CreateNote tx),
+ * or null. Reads the NFT's first mint through the Blockfrost-style API.
+ */
+export async function fetchCompany(api: RawGetter, dep: Deployment, noteId: string): Promise<Company | null> {
+  try {
+    const unit = scriptHashOf(meridianScript(dep)) + nftName(noteId);
+    const asset = await api.get(`assets/${unit}`);
+    const entries = await api.get(`txs/${asset.initial_mint_tx_hash}/metadata`);
+    const entry = (entries as { label: string; json_metadata: any }[]).find((e) => e.label === String(COMPANY_METADATA_LABEL));
+    if (!entry) return null;
+    const j = entry.json_metadata;
+    const text = (v: unknown) => (Array.isArray(v) ? v.join("") : String(v ?? ""));
+    return { name: text(j.name), sector: text(j.sector), revenue: text(j.revenue), description: text(j.description), website: j.website ? text(j.website) : undefined };
+  } catch {
+    return null;
+  }
 }

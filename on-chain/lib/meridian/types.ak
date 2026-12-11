@@ -2,8 +2,8 @@
 
 use aiken/crypto.{VerificationKeyHash}
 use aiken/primitive/bytearray
-use cardano/assets.{AssetName, PolicyId}
 use cardano/address.{Address, Inline, Script}
+use cardano/assets.{AssetName, PolicyId}
 use cardano/transaction.{OutputReference}
 
 /// Fixed-point scale of the reward-per-unit accumulator.
@@ -21,6 +21,19 @@ pub type ProtocolSettings {
   treasury_name: AssetName,
   issue_fee_bps: Int,
   payout_fee_bps: Int,
+  /// The Settings instance holding the investor allow-list (KYC'd investors).
+  allowlist_policy: PolicyId,
+  allowlist_name: AssetName,
+  /// CIP-113: the programmable policy of note units (issuance_mint applied
+  /// with Meridian's issuance logic) and the Programmable Logic Base hash.
+  units_policy: PolicyId,
+  plb_hash: ByteArray,
+}
+
+/// The `current` value of the allow-list Settings UTxO: investors who passed
+/// KYC / qualified-investor checks. Only they can buy note units.
+pub type Allowlist {
+  investors: List<VerificationKeyHash>,
 }
 
 pub type NoteTerms {
@@ -33,6 +46,9 @@ pub type NoteTerms {
   reserve_bps: Int,
   maturity: Int,
   recovery: Int,
+  /// Buys and CloseFunding must happen before this; after it, a note still
+  /// in Funding can be refunded by its investors (no funds stuck forever).
+  funding_deadline: Int,
 }
 
 pub type Stage {
@@ -48,6 +64,10 @@ pub type MeridianDatum {
     units: Int,
     snapshot: Int,
   }
+  /// Collateral pledged by the issuer for a note (any assets, e.g. tokenized
+  /// fleet vehicles). Returned to the issuer once the note is repaid; seized
+  /// into the trustee (treasury M-of-N) after `recovery` if it is in default.
+  Pledge { note_id: ByteArray }
 }
 
 pub type SpendAction {
@@ -57,11 +77,32 @@ pub type SpendAction {
   PullReserve { vault_out: Int }
   Claim { vault_out: Int, position_out: Int }
   ClosePosition
+  Refund { vault_out: Int, position_out: Int }
+  /// Move `units` of a position to `to` (an allow-listed investor). The rest,
+  /// if any, stays with the owner at `keep_out`.
+  Transfer {
+    units: Int,
+    to: VerificationKeyHash,
+    new_out: Int,
+    keep_out: Option<Int>,
+  }
+  /// Pledge: back to the issuer after full repayment (or a raise that failed).
+  Release
+  /// Pledge: into the trustee after `recovery` with the cap unpaid (default).
+  Seize
 }
 
 pub type MintAction {
   CreateNote { seed: OutputReference, vault_out: Int }
   Units
+}
+
+/// Redeemer of Meridian's CIP-113 issuance logic (withdraw-0).
+pub type IssuanceAction {
+  /// Registry insert / node update / third-party action: the admin signs.
+  Admin
+  /// Mint or burn note units alongside a Meridian vault action.
+  MintBurn
 }
 
 /// Asset name of a note's NFT: 0x00 ‖ note_id.

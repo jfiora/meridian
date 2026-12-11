@@ -1,6 +1,5 @@
-# Landing (Vite, React, TypeScript).
-# / is this site. /app.html is the preprod app, which uses the off-chain
-# library's source, so a build installs that first.
+# Frontend (Vite, plain TypeScript) — Meridian on preprod.
+# Uses the off-chain library's source, so it builds that first.
 
 _install:
     @just -f ../off-chain/Justfile build

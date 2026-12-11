@@ -55,6 +55,7 @@ const ORBITS = [
 const NOTE_POLICY = "c32d6f8f854e9418e17c72c5944f5d72a698cacb66eb55821aadd493";
 const GITHUB = "https://github.com/jfiora/meridian";
 const X = "https://x.com/MeridianOnADA";
+const APP_URL = import.meta.env.VITE_APP_URL || "/app.html";
 
 const ROLES = [
   {
@@ -134,7 +135,7 @@ export function App() {
             <a href="#roles">Who it is for</a>
             <a href="#limits">Terms</a>
             <a href="#app">The app</a>
-            <a className="button" href="/app.html">
+            <a className="button" href={APP_URL}>
               Launch app
             </a>
           </nav>
@@ -165,7 +166,7 @@ export function App() {
               a promise that revenue arrives.
             </p>
             <div className="hero-actions">
-              <a className="button" href="/app.html">
+              <a className="button" href={APP_URL}>
                 Try now
               </a>
               <a className="button button-quiet" href="#life">
@@ -356,12 +357,12 @@ export function App() {
             </p>
           </div>
           <div className="hero-actions">
-            <a className="button" href="/app.html">
+            <a className="button" href={APP_URL}>
               Try now
             </a>
           </div>
           <div className="channels">
-            <a className="channel" href="/app.html">
+            <a className="channel" href={APP_URL}>
               <strong>The app</strong>
               <span>Lace or Eternl. Open a note, fund it, claim it.</span>
             </a>
@@ -404,7 +405,7 @@ export function App() {
               <a href="#life">How it works</a>
               <a href="#roles">Who it is for</a>
               <a href="#limits">Terms</a>
-              <a href="/app.html">Launch app</a>
+              <a href={APP_URL}>Launch app</a>
             </div>
             <div>
               <p className="eyebrow">Protocol</p>

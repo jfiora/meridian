@@ -14,14 +14,13 @@ import { MeshWallet, output, TxBuilder, YaciProvider } from "@meshsdk/core";
 import { slotStart } from "@contracts-library/meshjs";
 
 import { type Ctx, deployProtocol, keyHashOf, mintStable, run, seedOf } from "./deploy.js";
+import { buyParts113, claimParts113, ctx113, findHoldings, transferParts113 } from "./cip113/units.js";
 import {
-  buyParts,
-  claimParts,
   closeFundingParts,
   createNoteParts,
   type Deployment,
   depositParts,
-  findPositions,
+  findAllowlist,
   findReserve,
   findSettings,
   findTreasury,
@@ -45,6 +44,7 @@ const explorer = (h: string) =>
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fmt = (n: bigint) => `${(Number(n) / 1e6).toLocaleString("en-US")} USDCx`;
 const USDCX = Buffer.from("USDCx").toString("hex");
+const TRUCK = Buffer.from("TRUCK").toString("hex");
 
 const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x), 2);
 const parse = <T>(s: string): T =>
@@ -126,12 +126,16 @@ async function setup() {
     { address: bob.address, amount: 1_000_000_000_000n },
   ]);
   console.log(stablePolicy);
-  console.log("• Deploy: treasury config (Settings) → treasury (Smart wallet) → protocol Settings → stake registration ...");
+  process.stdout.write("• Tokenize the issuer's collateral: 2 delivery trucks ... ");
+  await mintStable(issuer.ctx, TRUCK, [{ address: issuer.address, amount: 2n }]);
+  console.log("TRUCK × 2");
+  console.log("• Deploy: CIP-113 core → treasury (Settings + Smart wallet) → allow-list → protocol Settings → units module → reference scripts ...");
   const dep = await deployProtocol(issuer.ctx, {
     members: [issuer.pkh],
     threshold: 1,
     issueFeeBps: 150n,
     payoutFeeBps: 50n,
+    investors: [alice.pkh, bob.pkh], // KYC'd investors
   });
   writeFileSync(file, json({ dep, stablePolicy }));
   console.log(`✓ Deployed. Saved to off-chain/${file}`);
@@ -155,6 +159,7 @@ async function runStory(resumeId?: string) {
     reserveBps: 500n, // 5% held back as a reserve
     maturity: now + 15 * 60_000,
     recovery: now + 30 * 60_000,
+    fundingDeadline: now + 10 * 60_000,
   };
   let noteId: string;
   if (resumeId) {
@@ -166,18 +171,36 @@ async function runStory(resumeId?: string) {
     noteId = unit.slice(58);
     console.log(`• Resuming note ${noteId.slice(0, 12)}…`);
   } else {
-    const created = createNoteParts({ dep, seed: await seedOf(issuer.ctx), terms, validFrom: slotStart(builder, now - 60_000) });
+    const created = createNoteParts({
+      dep,
+      seed: await seedOf(issuer.ctx),
+      terms,
+      validFrom: slotStart(builder, now - 60_000),
+      // Pledged with the note: back to Acme once repaid, to the trustee on default.
+      collateral: { [stablePolicy + TRUCK]: 2n },
+      company: {
+        name: "Acme Route Optimizer",
+        sector: "B2B SaaS · Logistics",
+        revenue: "$3.0M ARR ($250k MRR)",
+        description: "Route planning for mid-size delivery fleets in LatAm. 140 customers billed in USD. Raising $250k for sales expansion in Mexico without giving up equity.",
+        website: "https://example.com/acme",
+      },
+    });
     noteId = created.noteId;
-    await step(`Issuer creates note ${noteId.slice(0, 12)}…`, issuer.ctx, created.parts);
+    await step(`Issuer creates note ${noteId.slice(0, 12)}… pledging 2 tokenized trucks as collateral`, issuer.ctx, created.parts);
   }
   const unitPrice = (await findVault(provider, dep, noteId)).datum.terms.unitPrice;
+  // Note units are CIP-113 programmable tokens held at the programmable logic base.
+  const c = await ctx113(provider, dep);
+  const refs = async () => ({ settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep) });
+  const holdings = (pkh: string) => findHoldings(provider, c.core, c.mod, noteId, pkh);
 
   if ((await findVault(provider, dep, noteId)).datum.stage.kind === "funding") {
     for (const [who, name, units] of [[alice, "Alice", 1_000n], [bob, "Bob", 1_500n]] as const) {
-      if ((await findPositions(provider, dep, noteId, who.pkh)).length > 0) continue;
-      await step(`${name} buys ${units} units (${fmt(units * unitPrice)})`, who.ctx, async () => {
+      if ((await holdings(who.pkh)).length > 0) continue;
+      await step(`${name} buys ${units} units (${fmt(units * unitPrice)}), minted as CIP-113 tokens`, who.ctx, async () => {
         const v = await findVault(provider, dep, noteId);
-        return buyParts({ dep, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh });
+        return buyParts113({ ...c, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh, ...(await refs()) });
       });
     }
     await step("Issuer closes the raise: $250k in, 5% reserve → Vesting, 0.75% fee → treasury", issuer.ctx, async () => {
@@ -207,19 +230,20 @@ async function runStory(resumeId?: string) {
     let payout = 0n;
     await step(`${name} claims`, who.ctx, async () => {
       const vv = await findVault(provider, dep, noteId);
-      const [pos] = await findPositions(provider, dep, noteId, who.pkh);
-      if (!pos) throw new Error(`no position for ${name} yet`);
-      const c = claimParts({ dep, vaultUtxo: vv.utxo, vault: vv.datum, positionUtxo: pos.utxo, position: pos.datum, ownerAddress: who.address });
-      if (c.payout === 0n) throw new Error(`${name} has nothing to claim`);
-      payout = c.payout;
-      return c.parts;
+      const [pos] = (await holdings(who.pkh)).filter((h) => pendingPayout(h.datum, vv.datum) > 0n);
+      if (!pos) throw new Error(`${name} has nothing to claim`);
+      const cl = claimParts113({
+        ...c, vaultUtxo: vv.utxo, vault: vv.datum, holding: pos.utxo, position: pos.datum, ownerAddress: who.address, ...(await refs()),
+      });
+      payout = cl.payout;
+      return cl.parts;
     });
     console.log(`    → ${name} received ${fmt(payout)}`);
   };
   for (const [who, name] of [[alice, "Alice"], [bob, "Bob"]] as const) {
     const vv = await findVault(provider, dep, noteId);
-    const [pos] = await findPositions(provider, dep, noteId, who.pkh);
-    if (!pos || pendingPayout(pos.datum, vv.datum) > 0n) await claim(who, name);
+    const mine = await holdings(who.pkh);
+    if (mine.some((h) => pendingPayout(h.datum, vv.datum) > 0n)) await claim(who, name);
   }
 
   let pulled = 0n;
@@ -227,11 +251,20 @@ async function runStory(resumeId?: string) {
     const vv = await findVault(provider, dep, noteId);
     const reserve = await findReserve(provider, dep, noteId);
     if (!reserve) throw new Error("reserve not found yet");
-    const pull = pullReserveParts({ dep, vaultUtxo: vv.utxo, vault: vv.datum, vestingUtxo: reserve, validFrom: slotStart(builder, Date.now() - 60_000) });
+    const pull = pullReserveParts({ dep, vaultUtxo: vv.utxo, vault: vv.datum, vestingUtxo: reserve, settingsUtxo: await findSettings(provider, dep), validFrom: slotStart(builder, Date.now() - 60_000) });
     pulled = pull.pulled;
     return pull.parts;
   });
   console.log(`    → ${fmt(pulled)} of reserve now distributable to holders`);
+
+  // Secondary market: CIP-113 transfer logic only lets units reach allow-listed investors.
+  const bobUnits = (await holdings(bob.pkh)).reduce((s, h) => s + h.datum.units, 0n);
+  if (bobUnits === 1_500n) {
+    await step("Bob sells 500 units to Alice (both KYC'd; the transfer logic checks the allow-list)", bob.ctx, async () => {
+      const [h] = (await holdings(bob.pkh)).sort((a, b) => Number(b.datum.units - a.datum.units));
+      return transferParts113({ ...c, holding: h.utxo, position: h.datum, units: 500n, to: alice.pkh, ...(await refs()) });
+    });
+  }
 
   v = await findVault(provider, dep, noteId);
   if (v.datum.stage.kind === "active") {

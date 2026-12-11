@@ -15,12 +15,12 @@ import {
 } from "./meridian.js";
 import { serializeData } from "@meshsdk/core";
 
-const settings: ProtocolSettings = { treasuryPolicy: "d1".repeat(28), treasuryName: "", issueFeeBps: 150n, payoutFeeBps: 50n };
+const settings: ProtocolSettings = { treasuryPolicy: "d1".repeat(28), treasuryName: "", issueFeeBps: 150n, payoutFeeBps: 50n, allowlistPolicy: "a1".repeat(28), allowlistName: "" };
 const vault: VaultDatum = {
   noteId: "44".repeat(28),
   terms: {
     issuer: "11".repeat(28), stablePolicy: "b1".repeat(28), stableName: "55534443", unitPrice: 1000n,
-    maxUnits: 100n, capBps: 11000n, reserveBps: 1000n, maturity: 1_000_000, recovery: 2_000_000,
+    maxUnits: 100n, capBps: 11000n, reserveBps: 1000n, maturity: 1_000_000, recovery: 2_000_000, fundingDeadline: 600_000,
   },
   sold: 10n,
   stage: { kind: "active", acc: 199n * SCALE, paid: 1990n, raised: 10000n },

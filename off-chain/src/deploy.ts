@@ -7,6 +7,7 @@ import {
   deserializeAddress,
   mint,
   output,
+  type PlutusScript,
   type PartEntry,
   resolveNativeScriptHash,
   resolveScriptHash,
@@ -15,7 +16,11 @@ import {
   type UTxO,
 } from "@meshsdk/core";
 import {
+  applyParts,
   launchParts,
+  proposalTiming,
+  proposeParts,
+  slotStart,
   registerWithdrawalScript,
   SETTINGS_TOKEN_NAME,
   settingsScript,
@@ -27,8 +32,13 @@ import {
   type WalletDatum,
 } from "@contracts-library/meshjs";
 
+import { type Cip113Deployment, deployCip113Core } from "./cip113/deploy.js";
+import { registerUnitsParts, unitsModule } from "./cip113/units.js";
 import {
+  allowlistToData,
+  decodeAllowlist,
   type Deployment,
+  findAllowlist,
   meridianScript,
   type ProtocolSettings,
   protocolSettingsToData,
@@ -44,10 +54,15 @@ export type Ctx = {
 };
 
 /** Build with `ctx.wallet` as payer, sign, submit and wait for it. */
-export async function run(ctx: Ctx, parts: PartEntry[]): Promise<string> {
-  const built = await ctx.builder.build(parts, { payer: ctx.wallet });
+export async function run(
+  ctx: Ctx,
+  parts: PartEntry[],
+  options: { canSelect?: (utxo: { txHash: string; outputIndex: number }) => boolean } = {},
+): Promise<string> {
+  const built = await ctx.builder.build(parts, { payer: ctx.wallet, ...options });
   await built.sign();
   await built.submit();
+  if (process.env.MERIDIAN_VERBOSE) process.stdout.write(`    tx ${built.txHash} submitted, confirming...\n`);
   await ctx.confirm(built.txHash);
   return built.txHash;
 }
@@ -56,14 +71,16 @@ export async function keyHashOf(ctx: Pick<Ctx, "wallet">): Promise<string> {
   return deserializeAddress(await ctx.wallet.getChangeAddress()).pubKeyHash;
 }
 
-/** A pure-ADA wallet UTxO to use as a one-shot seed. */
+/** A wallet UTxO to use as a one-shot seed. */
 export async function seedOf(ctx: Ctx): Promise<UTxO> {
   const utxos = await ctx.provider.fetchAddressUTxOs(await ctx.wallet.getChangeAddress());
-  const pure = utxos
-    .filter((u) => u.output.amount.length === 1)
-    .sort((a, b) => Number(BigInt(b.output.amount[0].quantity) - BigInt(a.output.amount[0].quantity)));
-  if (!pure[0]) throw new Error("No pure-ADA UTxO to use as a seed.");
-  return pure[0];
+  // Any UTxO works as a one-shot seed (its tokens go back as change); prefer
+  // a pure-ADA one, then the one with the most lovelace.
+  const lovelace = (u: UTxO) => BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+  const sorted = [...utxos].sort((a, b) =>
+    (a.output.amount.length === 1 ? 0 : 1) - (b.output.amount.length === 1 ? 0 : 1) || Number(lovelace(b) - lovelace(a)));
+  if (!sorted[0]) throw new Error("The wallet has no UTxOs.");
+  return sorted[0];
 }
 
 /**
@@ -87,9 +104,20 @@ export async function mintStable(
 
 export async function deployProtocol(
   ctx: Ctx,
-  opts: { members: string[]; threshold: number; issueFeeBps: bigint; payoutFeeBps: bigint },
+  opts: {
+    members: string[];
+    threshold: number;
+    issueFeeBps: bigint;
+    payoutFeeBps: bigint;
+    /** Payment key hashes of the KYC'd investors allowed to buy. */
+    investors: string[];
+    /** CIP-113 core to register the note units in (deployed fresh when omitted). */
+    cip113?: Cip113Deployment;
+  },
 ): Promise<Deployment> {
   const admin = { kind: "key" as const, hash: await keyHashOf(ctx) };
+  // 0. The CIP-113 programmable-token core (registry, PLB, issuance) the units live in.
+  const core113 = opts.cip113 ?? (await deployCip113Core(ctx));
 
   // 1. The treasury's M-of-N config lives in its own Settings UTxO.
   const seed1 = await seedOf(ctx);
@@ -132,13 +160,28 @@ export async function deployProtocol(
     networkId: ctx.networkId,
   }));
 
-  // 3. The protocol's own Settings: fees and treasury.
-  const settings: ProtocolSettings = {
-    treasuryPolicy: resolveScriptHash(treasury.code, treasury.version),
-    treasuryName: walletTokenName,
-    issueFeeBps: opts.issueFeeBps,
-    payoutFeeBps: opts.payoutFeeBps,
-  };
+  // 3. The investor allow-list: its own Settings instance.
+  const seedA = await seedOf(ctx);
+  const allowlist = settingsScript({
+    seedUtxo: seedA.input,
+    proposeAuth: admin,
+    applyAuth: admin,
+    applyDelay: 0,
+    settingsTokenName: SETTINGS_TOKEN_NAME,
+  });
+  await run(ctx, launchParts({
+    script: allowlist,
+    seedUtxo: seedA,
+    datum: { current: allowlistToData(opts.investors), next: null, nextApply: null },
+    applyAuth: admin,
+    networkId: ctx.networkId,
+    // A proposal holds both the current and the next list: room for ~50 investors.
+    minUtxoLovelace: 10_000_000n,
+  }));
+
+  // 4. The protocol's own Settings: fees, treasury, allow-list (+ CIP-113 units).
+  //    Its policy depends only on the seed, so the Meridian hash, the units
+  //    module and the units policy are known before the datum is written.
   const seed3 = await seedOf(ctx);
   const protocolSettings = settingsScript({
     seedUtxo: seed3.input,
@@ -147,12 +190,32 @@ export async function deployProtocol(
     applyDelay: 0,
     settingsTokenName: SETTINGS_TOKEN_NAME,
   });
+  const settingsPolicy = resolveScriptHash(protocolSettings.code, protocolSettings.version);
+  const meridian = meridianScript({ settingsPolicy, settingsName: SETTINGS_TOKEN_NAME });
+  const units = unitsModule({
+    core: core113,
+    admin: admin.hash,
+    meridianHash: resolveScriptHash(meridian.code, meridian.version),
+    settingsPolicy,
+    settingsName: SETTINGS_TOKEN_NAME,
+  });
+  const settings: ProtocolSettings = {
+    treasuryPolicy: resolveScriptHash(treasury.code, treasury.version),
+    treasuryName: walletTokenName,
+    issueFeeBps: opts.issueFeeBps,
+    payoutFeeBps: opts.payoutFeeBps,
+    allowlistPolicy: resolveScriptHash(allowlist.code, allowlist.version),
+    allowlistName: SETTINGS_TOKEN_NAME,
+    unitsPolicy: units.unitsPolicy,
+    plbHash: units.plbHash,
+  };
   await run(ctx, launchParts({
     script: protocolSettings,
     seedUtxo: seed3,
     datum: { current: protocolSettingsToData(settings), next: null, nextApply: null },
     applyAuth: admin,
     networkId: ctx.networkId,
+    minUtxoLovelace: 3_000_000n,
   }));
 
   const dep: Deployment = {
@@ -166,9 +229,88 @@ export async function deployProtocol(
       datum: walletDatum,
       address: smartWalletScriptAddress(treasury, ctx.networkId),
     },
+    allowlist: { script: allowlist, address: settingsScriptAddress(allowlist, ctx.networkId) },
   };
 
-  // 4. Register the meridian stake credential once (withdraw-0 needs it).
+  // 5. Register the meridian stake credential once (withdraw-0 needs it).
   await run(ctx, [registerWithdrawalScript(meridianScript(dep))]);
+
+  // 6. Register the units module: stake credentials + registry insert.
+  await run(ctx, [registerWithdrawalScript(units.issuance), registerWithdrawalScript(units.transfer)]);
+  await run(ctx, registerUnitsParts({
+    core: core113,
+    units,
+    admin: admin.hash,
+    covering: core113.refs.originNode,
+    coveringNext: "ff".repeat(30),
+  }));
+  dep.cip113 = { core: core113, units };
+
+  // 7. Reference scripts: a units tx runs up to eight scripts, too many to attach.
+  const c = core113.core;
+  dep.refScripts = await publishRefScripts(ctx, [
+    c.programmableLogicBase, c.programmableLogicGlobal, c.transfer, c.issuanceLogic,
+    units.transfer, units.issuance, units.issuanceMint, meridianScript(dep),
+  ]);
   return dep;
+}
+
+/**
+ * Publish scripts as reference scripts at an unspendable native-script address
+ * ("any of none"), a few per tx to stay under the size limit.
+ */
+export async function publishRefScripts(
+  ctx: Ctx,
+  scripts: PlutusScript[],
+): Promise<Record<string, { txHash: string; outputIndex: number }>> {
+  const sink = ctx.builder.scriptAddress({ type: "any", scripts: [] });
+  const size = (s: PlutusScript) => s.code.length / 2;
+  const batches: PlutusScript[][] = [[]];
+  for (const s of scripts) {
+    const last = batches[batches.length - 1];
+    if (last.length > 0 && last.reduce((n, x) => n + size(x), 0) + size(s) > 11_000) batches.push([s]);
+    else last.push(s);
+  }
+  const out: Record<string, { txHash: string; outputIndex: number }> = {};
+  for (const batch of batches) {
+    const txHash = await run(ctx, batch.map((s) =>
+      output({ address: sink, value: { lovelace: 4_310n * BigInt(size(s) + 500) }, scriptRef: s }),
+    ));
+    batch.forEach((s, i) => (out[resolveScriptHash(s.code, s.version)] = { txHash, outputIndex: i }));
+  }
+  return out;
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Replace the investor allow-list, through the ContractsLibrary Settings
+ * propose → apply flow (apply delay 0: two transactions). `ctx.wallet` must be
+ * the allow-list's propose/apply authority.
+ */
+export async function setAllowlist(ctx: Ctx, dep: Deployment, investors: string[]): Promise<void> {
+  const admin = { kind: "key" as const, hash: await keyHashOf(ctx) };
+  const before = await findAllowlist(ctx.provider, dep);
+  const current = allowlistToData(decodeAllowlist(before));
+  const next = allowlistToData(investors);
+  const validFrom = slotStart(ctx.builder, Date.now() - 10_000);
+  await run(ctx, proposeParts({
+    script: dep.allowlist.script,
+    settingsUtxo: before,
+    datum: { current, next: null, nextApply: null },
+    newValue: next,
+    validFrom,
+    proposeAuth: admin,
+    applyDelay: 0,
+  }));
+  const { nextApply } = proposalTiming({ validFrom, applyDelay: 0 });
+  while (Date.now() < nextApply + 3_000) await pause(2_000);
+  const proposed = await findAllowlist(ctx.provider, dep);
+  await run(ctx, applyParts({
+    script: dep.allowlist.script,
+    settingsUtxo: proposed,
+    datum: { current, next, nextApply },
+    validFrom: ctx.builder.timeAt(ctx.builder.slotAt(nextApply, "up")),
+    applyAuth: admin,
+  }));
 }
