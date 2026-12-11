@@ -113,7 +113,7 @@ function allocationDonut(target: HTMLElement, issuers: ChartRow[], total: bigint
   target.replaceChildren(chart, tooltip);
 }
 
-export function renderOverview(vaults?: readonly Snapshot[]) {
+export function renderOverview(vaults?: readonly Snapshot[], names?: ReadonlyMap<string, string>) {
   const capital = document.getElementById("capital-chart");
   const allocation = document.getElementById("allocation-chart");
   if (!capital || !allocation) return;
@@ -134,7 +134,7 @@ export function renderOverview(vaults?: readonly Snapshot[]) {
   capitalMetrics(capital, funded, repaid);
   const issuers = Array.from(byIssuer).sort((a, b) => a[1] === b[1] ? 0 : a[1] > b[1] ? -1 : 1);
   allocationDonut(allocation, issuers.map(([issuer, value]) => ({
-    label: issuer.length > 20 ? `${issuer.slice(0, 8)}…${issuer.slice(-6)}` : issuer,
+    label: names?.get(issuer) ?? (issuer.length > 20 ? `${issuer.slice(0, 8)}…${issuer.slice(-6)}` : issuer),
     detail: issuer,
     value,
   })), funded);

@@ -306,8 +306,18 @@ function escapeText(value: string) {
 function collateralText(pledges: { output: { amount: { unit: string; quantity: string }[] } }[]) {
   const stable = testStablePolicy() + TEST_STABLE_NAME;
   const total = pledges.flatMap((p) => p.output.amount).filter((a) => a.unit === stable).reduce((s, a) => s + BigInt(a.quantity), 0n);
-  const other = pledges.flatMap((p) => p.output.amount).filter((a) => a.unit !== stable && a.unit !== "lovelace").length;
-  return pledges.length ? `collateral ${usd(total)}${other ? ` + ${other} other asset(s)` : ""}` : "no collateral";
+  // Other pledged assets (e.g. tokenized vehicles) by their readable token name.
+  const named = new Map<string, bigint>();
+  for (const a of pledges.flatMap((p) => p.output.amount)) {
+    if (a.unit === stable || a.unit === "lovelace") continue;
+    const hex = a.unit.slice(56);
+    const name = /^([0-9a-f]{2})*$/.test(hex) && hex
+      ? new TextDecoder().decode(Uint8Array.from(hex.match(/../g)!, (b) => parseInt(b, 16)))
+      : "token";
+    named.set(name, (named.get(name) ?? 0n) + BigInt(a.quantity));
+  }
+  const parts = [total > 0n ? usd(total) : "", ...Array.from(named, ([n, q]) => `${q} × ${escapeText(n)}`)].filter(Boolean);
+  return pledges.length ? `Collateral: ${parts.join(" + ") || "ADA only"}` : "No collateral";
 }
 
 async function refresh() {
@@ -315,6 +325,7 @@ async function refresh() {
   document.getElementById("financial-overview")?.setAttribute("aria-busy", "true");
   try {
     const vaults = await listVaults(provider, dep);
+    const names = new Map<string, string>(); // issuer key → company name, for the overview
     const cards = await Promise.all(vaults.map(async ({ datum: v }) => {
       const mine = me.pkh ? await holdingsOf(v.noteId, me.pkh) : [];
       const units = mine.reduce((s, p) => s + p.datum.units, 0n);
@@ -340,6 +351,7 @@ async function refresh() {
         (isIssuer && (status === "repaid" || status === "refundable") ? btn("release", "Release collateral") : "") +
         (status === "default" ? btn("seize", "Seize collateral → trustee") : "");
       const company = await fetchCompany(provider as never, dep, v.noteId);
+      if (company) names.set(v.terms.issuer, company.name);
       const shortId = `${v.noteId.slice(0, 12)}…`;
       const who = company
         ? `<h3>${escapeText(company.name)}</h3>
@@ -392,7 +404,7 @@ async function refresh() {
     } else {
       $("notes").textContent = "No notes yet.";
     }
-    renderOverview(vaults.map(({ datum }) => datum));
+    renderOverview(vaults.map(({ datum }) => datum), names);
     $("notes").querySelectorAll<HTMLElement>(".note-card").forEach(card => {
       const toggle = card.querySelector<HTMLButtonElement>(".note-flip-toggle");
       const front = card.querySelector<HTMLElement>(".note-front");
