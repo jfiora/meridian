@@ -6,9 +6,11 @@ import deploymentJson from "../../off-chain/deployment.preprod.json?raw";
 import {
   BlockfrostProvider,
   BrowserWallet,
-  buyParts,
+  buyParts113,
   capOf,
-  claimParts,
+  claimParts113,
+  ctx113,
+  type Ctx113,
   closeFundingParts,
   createNoteParts,
   decodeAllowlist,
@@ -16,7 +18,7 @@ import {
   deserializeAddress,
   fetchCompany,
   findAllowlist,
-  findPositions,
+  findHoldings,
   findReserve,
   findSettings,
   findTreasury,
@@ -26,9 +28,9 @@ import {
   parseDeployment,
   pendingPayout,
   pullReserveParts,
-  refundParts,
+  refundParts113,
   setAllowlist,
-  transferPositionParts,
+  transferParts113,
   slotStart,
   TEST_STABLE_NAME,
   testStablePolicy,
@@ -36,7 +38,7 @@ import {
   type VaultDatum,
 } from "../../off-chain/src/browser.ts";
 
-type PartEntry = ReturnType<typeof buyParts>;
+type PartEntry = ReturnType<typeof buyParts113>;
 
 const { dep } = parseDeployment(deploymentJson);
 const env = import.meta.env;
@@ -138,6 +140,16 @@ $("create").addEventListener("click", () => {
   });
 });
 
+// Note units are CIP-113 programmable tokens: holdings live at the programmable
+// logic base under the owner's key; every move goes through the registry.
+let c113: Promise<Ctx113> | undefined;
+const units113 = () => (c113 ??= ctx113(provider, dep));
+const refs = async () => ({ settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep) });
+const holdingsOf = async (noteId: string, pkh: string) => {
+  const c = await units113();
+  return findHoldings(provider, c.core, c.mod, noteId, pkh);
+};
+
 async function vaultOf(noteId: string) {
   const v = (await listVaults(provider, dep)).find((x) => x.datum.noteId === noteId);
   if (!v) throw new Error("Vault not found (refresh).");
@@ -150,9 +162,8 @@ function act(noteId: string, action: string, input?: string) {
     case "buy":
       return send("Buy", async () => {
         const v = await vaultOf(noteId);
-        return buyParts({
-          dep, vaultUtxo: v.utxo, vault: v.datum, units: BigInt(input ?? "1"), owner: me.pkh,
-          settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep),
+        return buyParts113({
+          ...(await units113()), vaultUtxo: v.utxo, vault: v.datum, units: BigInt(input ?? "1"), owner: me.pkh, ...(await refs()),
         });
       });
     case "close":
@@ -175,29 +186,31 @@ function act(noteId: string, action: string, input?: string) {
     case "claim":
       return send("Claim", async () => {
         const v = await vaultOf(noteId);
-        const [pos] = (await findPositions(provider, dep, noteId, me.pkh)).filter((p) => pendingPayout(p.datum, v.datum) > 0n);
+        const [pos] = (await holdingsOf(noteId, me.pkh)).filter((p) => pendingPayout(p.datum, v.datum) > 0n);
         if (!pos) throw new Error("Nothing to claim.");
-        return claimParts({ dep, vaultUtxo: v.utxo, vault: v.datum, positionUtxo: pos.utxo, position: pos.datum, ownerAddress: me.address }).parts;
+        return claimParts113({
+          ...(await units113()), vaultUtxo: v.utxo, vault: v.datum, holding: pos.utxo, position: pos.datum,
+          ownerAddress: me.address, ...(await refs()),
+        }).parts;
       });
     case "refund":
       return send("Refund", async () => {
         const v = await vaultOf(noteId);
-        const [pos] = await findPositions(provider, dep, noteId, me.pkh);
+        const [pos] = await holdingsOf(noteId, me.pkh);
         if (!pos) throw new Error("You hold no units of this note.");
-        return refundParts({
-          dep, vaultUtxo: v.utxo, vault: v.datum, positionUtxo: pos.utxo, position: pos.datum,
-          ownerAddress: me.address, validFrom: slotStart(builder, Date.now() - 60_000),
+        return refundParts113({
+          ...(await units113()), vaultUtxo: v.utxo, vault: v.datum, holding: pos.utxo, position: pos.datum,
+          ownerAddress: me.address, validFrom: slotStart(builder, Date.now() - 60_000), ...(await refs()),
         });
       });
     case "transfer":
       return send("Transfer units", async () => {
         const [units, address] = (input ?? "").split("|");
         const to = deserializeAddress(address.trim()).pubKeyHash;
-        const [pos] = (await findPositions(provider, dep, noteId, me.pkh)).sort((a, b) => Number(b.datum.units - a.datum.units));
+        const [pos] = (await holdingsOf(noteId, me.pkh)).sort((a, b) => Number(b.datum.units - a.datum.units));
         if (!pos) throw new Error("You hold no units of this note.");
-        return transferPositionParts({
-          dep, positionUtxo: pos.utxo, position: pos.datum, units: BigInt(units), to,
-          settingsUtxo: await findSettings(provider, dep), allowlistUtxo: await findAllowlist(provider, dep),
+        return transferParts113({
+          ...(await units113()), holding: pos.utxo, position: pos.datum, units: BigInt(units), to, ...(await refs()),
         });
       });
     case "pull":
@@ -205,7 +218,7 @@ function act(noteId: string, action: string, input?: string) {
         const v = await vaultOf(noteId);
         const reserve = await findReserve(provider, dep, noteId);
         if (!reserve) throw new Error("No reserve left.");
-        return pullReserveParts({ dep, vaultUtxo: v.utxo, vault: v.datum, vestingUtxo: reserve, validFrom: slotStart(builder, Date.now() - 60_000) }).parts;
+        return pullReserveParts({ dep, vaultUtxo: v.utxo, vault: v.datum, vestingUtxo: reserve, settingsUtxo: await findSettings(provider, dep), validFrom: slotStart(builder, Date.now() - 60_000) }).parts;
       });
   }
 }
@@ -222,7 +235,7 @@ async function refresh() {
   try {
     const vaults = await listVaults(provider, dep);
     const rows = await Promise.all(vaults.map(async ({ datum: v }) => {
-      const mine = me.pkh ? await findPositions(provider, dep, v.noteId, me.pkh) : [];
+      const mine = me.pkh ? await holdingsOf(v.noteId, me.pkh) : [];
       const units = mine.reduce((s, p) => s + p.datum.units, 0n);
       const pending = mine.reduce((s, p) => s + pendingPayout(p.datum, v), 0n);
       const isIssuer = me.pkh === v.terms.issuer;

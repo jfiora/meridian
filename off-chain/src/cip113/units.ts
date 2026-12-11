@@ -40,7 +40,9 @@ import {
 import { bundledBlueprint } from "../blueprint.generated.js";
 import {
   capOf,
+  decodeMeridianDatum,
   type Deployment,
+  meridianScript,
   pendingPayout,
   type PositionDatum,
   positionToData,
@@ -152,10 +154,25 @@ export function registerUnitsParts(p: {
 
 // ------------------------------------------------------------------ plumbing
 
-type Ctx113 = { dep: Deployment; core: Cip113Deployment; mod: UnitsModule; meridian: PlutusScript; node: UTxO };
+export type Ctx113 = {
+  dep: Deployment;
+  core: Cip113Deployment;
+  mod: UnitsModule;
+  meridian: PlutusScript;
+  node: UTxO;
+  /** Reference-script UTxOs by script hash: keeps units txs under the size limit. */
+  refScripts?: Record<string, UTxO>;
+};
 
-const w0 = (script: PlutusScript, data: Data | ((tx: { referenceInput: (u: UTxO) => number }) => Data)) =>
-  withdrawal.plutus({ script, redeemer: { data: data as never }, amount: 0n });
+/** A script by reference when one is published, attached otherwise. */
+function S(c: Ctx113, script: PlutusScript) {
+  const hash = scriptHashOf(script);
+  const ref = c.refScripts?.[hash];
+  return ref ? { reference: ref, scriptHash: hash, version: "V3" as const } : script;
+}
+
+const w0 = (c: Ctx113, script: PlutusScript, data: Data | ((tx: { referenceInput: (u: UTxO) => number }) => Data)) =>
+  withdrawal.plutus({ script: S(c, script) as never, redeemer: { data: data as never }, amount: 0n });
 
 /** Index of the dispatcher among all of the tx's (script) withdrawals. */
 function plgIndex(c: Ctx113, scripts: PlutusScript[]): number {
@@ -171,12 +188,12 @@ function holdingSpend(c: Ctx113, holding: UTxO, withdrawals: PlutusScript[]): Pa
   return [
     spend.plutus({
       utxo: holding,
-      script: core.programmableLogicBase,
+      script: S(c, core.programmableLogicBase) as never,
       redeemer: { data: (tx) => baseSpendRedeemer(tx.referenceInput(c.core.refs.protocolParams), wdrlIdx) },
     }),
-    w0(core.programmableLogicGlobal, transferAct()),
-    w0(core.transfer, (tx) => transferRedeemer([{ nodeIdx: tx.referenceInput(c.node) }])),
-    w0(c.mod.transfer, mConStr0([])),
+    w0(c, core.programmableLogicGlobal, transferAct()),
+    w0(c, core.transfer, (tx) => transferRedeemer([{ nodeIdx: tx.referenceInput(c.node) }])),
+    w0(c, c.mod.transfer, mConStr0([])),
   ];
 }
 
@@ -184,14 +201,14 @@ function holdingSpend(c: Ctx113, holding: UTxO, withdrawals: PlutusScript[]): Pa
 function unitsMint(c: Ctx113, assets: Record<string, bigint>): PartEntry[] {
   return [
     mint.plutus({
-      script: c.mod.issuanceMint,
+      script: S(c, c.mod.issuanceMint) as never,
       redeemer: { data: (tx) => issuanceMintRedeemer(tx.referenceInput(c.core.refs.protocolParams)) },
       assets,
     }),
-    w0(c.core.core.issuanceLogic, (tx) =>
+    w0(c, c.core.core.issuanceLogic, (tx) =>
       issuanceLogicRedeemer([{ policy: c.mod.unitsPolicy, index: tx.referenceInput(c.node), proof: "ref" }]),
     ),
-    w0(c.mod.issuance, MINT_BURN),
+    w0(c, c.mod.issuance, MINT_BURN),
   ];
 }
 
@@ -213,7 +230,7 @@ export function buyParts113(c: Ctx113 & {
   return [
     spend.plutus({
       utxo: c.vaultUtxo,
-      script: c.meridian,
+      script: S(c, c.meridian) as never,
       redeemer: { data: (tx) => R.buy(units, tx.output("vault"), tx.output("position")) },
     }),
     ...unitsMint(c, { [unitName(vault.noteId)]: units }),
@@ -248,7 +265,7 @@ export function claimParts113(c: Ctx113 & {
     parts: [
       spend.plutus({
         utxo: c.vaultUtxo,
-        script: c.meridian,
+        script: S(c, c.meridian) as never,
         redeemer: { data: (tx) => R.claim(tx.output("vault"), tx.output("position")) },
       }),
       ...holdingSpend(c, c.holding, []),
@@ -306,7 +323,7 @@ export function refundParts113(c: Ctx113 & {
   const inStable = valueOf(c.vaultUtxo)[stableUnit(vault.terms)] ?? 0n;
   const core = c.core.core;
   return [
-    spend.plutus({ utxo: c.vaultUtxo, script: c.meridian, redeemer: { data: (tx) => R.refund(tx.output("vault")) } }),
+    spend.plutus({ utxo: c.vaultUtxo, script: S(c, c.meridian) as never, redeemer: { data: (tx) => R.refund(tx.output("vault")) } }),
     ...holdingSpend(c, c.holding, [core.issuanceLogic, c.mod.issuance]),
     ...unitsMint(c, { [unitName(vault.noteId)]: -position.units }),
     output({
@@ -323,3 +340,42 @@ export function refundParts113(c: Ctx113 & {
 }
 
 export { capOf };
+
+// ------------------------------------------------------------------- queries
+
+type Fetcher = { fetchAddressUTxOs: (address: string, asset?: string) => Promise<UTxO[]> };
+
+/** The registry node of the units policy (reference input of every units tx). */
+export async function findUnitsNode(provider: Fetcher, core: Cip113Deployment, mod: UnitsModule): Promise<UTxO> {
+  const unit = core.core.registryNodeCs + mod.unitsPolicy;
+  const node = (await provider.fetchAddressUTxOs(scriptAddressOf(core.core.registryNodeCs, core.config.networkId)))
+    .find((u) => u.output.amount.some((a) => a.unit === unit));
+  if (!node) throw new Error("The units policy is not registered in the CIP-113 registry.");
+  return node;
+}
+
+/** PLB holdings of one note owned by `ownerKey`. */
+export async function findHoldings(
+  provider: Fetcher, core: Cip113Deployment, mod: UnitsModule, noteId: string, ownerKey: string,
+): Promise<{ utxo: UTxO; datum: PositionDatum }[]> {
+  const unit = mod.unitsPolicy + unitName(noteId);
+  return (await provider.fetchAddressUTxOs(holdingAddress(core, ownerKey)))
+    .filter((u) => u.output.amount.some((a) => a.unit === unit) && u.output.plutusData)
+    .map((u) => ({ utxo: u, datum: decodeMeridianDatum(u.output.plutusData!).datum as PositionDatum }))
+    .filter((h) => h.datum.noteId === noteId);
+}
+
+
+/** Everything a units tx needs, from a deployment record. */
+export async function ctx113(provider: Fetcher, dep: Deployment): Promise<Ctx113> {
+  if (!dep.cip113) throw new Error("This deployment has no CIP-113 units module.");
+  const core = dep.cip113.core as Cip113Deployment;
+  const mod = dep.cip113.units as UnitsModule;
+  const refScripts: Record<string, UTxO> = {};
+  const fetchOut = (provider as Partial<{ fetchUTxOs: (h: string, i?: number) => Promise<UTxO[]> }>).fetchUTxOs;
+  for (const [hash, ref] of Object.entries(dep.refScripts ?? {})) {
+    const utxo = fetchOut ? (await fetchOut.call(provider, ref.txHash, ref.outputIndex)).find((u) => u.input.outputIndex === ref.outputIndex) : undefined;
+    if (utxo) refScripts[hash] = utxo;
+  }
+  return { dep, core, mod, meridian: meridianScript(dep), node: await findUnitsNode(provider, core, mod), refScripts };
+}
