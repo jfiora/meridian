@@ -53,6 +53,7 @@ on-chain/    Aiken: validators/meridian.ak (mint + spend + withdraw + publish), 
 off-chain/   MeshJS: src/meridian.ts (builders), deploy.ts, demo.ts, e2e test
 devnet/      Yaci DevKit: ephemeral devnet for `just test`
 frontend/    Minimal web UI (CIP-30 wallet, preprod)
+landing/     Marketing landing site (Vite, React, TypeScript)
 spec/        Protocol specification
 blueprint/   CIP-57 blueprint (built from on-chain)
 brand/       Meridian brand kit: logos, design tokens, templates (see brand/README.md)
