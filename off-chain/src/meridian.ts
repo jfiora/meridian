@@ -111,6 +111,8 @@ export type Deployment = {
   allowlist: { script: PlutusScript; address: string };
   /** Stage 2: the CIP-113 core and Meridian's units module, when deployed. */
   cip113?: { core: unknown; units: unknown };
+  /** Reference-script outputs (unspendable) by script hash. */
+  refScripts?: Record<string, { txHash: string; outputIndex: number }>;
 };
 
 // ------------------------------------------------------------------ encoders
@@ -604,6 +606,8 @@ export function pullReserveParts(p: {
   vaultUtxo: UTxO;
   vault: VaultDatum;
   vestingUtxo: UTxO;
+  /** Protocol Settings (the vault checks no CIP-113 units are minted alongside). */
+  settingsUtxo: UTxO;
   /** Slot-aligned POSIX ms: the on-chain "now" the vested amount is computed at. */
   validFrom: number;
 }): { parts: PartEntry[]; pulled: bigint } {
@@ -659,6 +663,7 @@ export function pullReserveParts(p: {
         value: withStable(valueOf(p.vaultUtxo), vault.terms, inStable + pulled),
         datum: { type: "inline", data: vaultToData({ ...vault, stage: nextStage }) },
       }),
+      referenceInput({ utxo: p.settingsUtxo }),
       validity({ from: p.validFrom }),
     ].filter(Boolean) as PartEntry[],
   };

@@ -7,6 +7,7 @@ import {
   deserializeAddress,
   mint,
   output,
+  type PlutusScript,
   type PartEntry,
   resolveNativeScriptHash,
   resolveScriptHash,
@@ -31,7 +32,7 @@ import {
   type WalletDatum,
 } from "@contracts-library/meshjs";
 
-import { type Cip113Deployment } from "./cip113/deploy.js";
+import { type Cip113Deployment, deployCip113Core } from "./cip113/deploy.js";
 import { registerUnitsParts, unitsModule } from "./cip113/units.js";
 import {
   allowlistToData,
@@ -109,11 +110,13 @@ export async function deployProtocol(
     payoutFeeBps: bigint;
     /** Payment key hashes of the KYC'd investors allowed to buy. */
     investors: string[];
-    /** Stage 2: register note units as CIP-113 programmable tokens in this core. */
+    /** CIP-113 core to register the note units in (deployed fresh when omitted). */
     cip113?: Cip113Deployment;
   },
 ): Promise<Deployment> {
   const admin = { kind: "key" as const, hash: await keyHashOf(ctx) };
+  // 0. The CIP-113 programmable-token core (registry, PLB, issuance) the units live in.
+  const core113 = opts.cip113 ?? (await deployCip113Core(ctx));
 
   // 1. The treasury's M-of-N config lives in its own Settings UTxO.
   const seed1 = await seedOf(ctx);
@@ -188,15 +191,13 @@ export async function deployProtocol(
   });
   const settingsPolicy = resolveScriptHash(protocolSettings.code, protocolSettings.version);
   const meridian = meridianScript({ settingsPolicy, settingsName: SETTINGS_TOKEN_NAME });
-  const units = opts.cip113
-    ? unitsModule({
-        core: opts.cip113,
-        admin: admin.hash,
-        meridianHash: resolveScriptHash(meridian.code, meridian.version),
-        settingsPolicy,
-        settingsName: SETTINGS_TOKEN_NAME,
-      })
-    : undefined;
+  const units = unitsModule({
+    core: core113,
+    admin: admin.hash,
+    meridianHash: resolveScriptHash(meridian.code, meridian.version),
+    settingsPolicy,
+    settingsName: SETTINGS_TOKEN_NAME,
+  });
   const settings: ProtocolSettings = {
     treasuryPolicy: resolveScriptHash(treasury.code, treasury.version),
     treasuryName: walletTokenName,
@@ -204,8 +205,8 @@ export async function deployProtocol(
     payoutFeeBps: opts.payoutFeeBps,
     allowlistPolicy: resolveScriptHash(allowlist.code, allowlist.version),
     allowlistName: SETTINGS_TOKEN_NAME,
-    unitsPolicy: units?.unitsPolicy ?? "",
-    plbHash: units?.plbHash ?? "",
+    unitsPolicy: units.unitsPolicy,
+    plbHash: units.plbHash,
   };
   await run(ctx, launchParts({
     script: protocolSettings,
@@ -233,20 +234,50 @@ export async function deployProtocol(
   // 5. Register the meridian stake credential once (withdraw-0 needs it).
   await run(ctx, [registerWithdrawalScript(meridianScript(dep))]);
 
-  // 6. Stage 2: register the units module (stake credentials + registry insert).
-  if (opts.cip113 && units) {
-    await run(ctx, [registerWithdrawalScript(units.issuance), registerWithdrawalScript(units.transfer)]);
-    const origin = opts.cip113.refs.originNode;
-    await run(ctx, registerUnitsParts({
-      core: opts.cip113,
-      units,
-      admin: admin.hash,
-      covering: origin,
-      coveringNext: "ff".repeat(30),
-    }));
-    dep.cip113 = { core: opts.cip113, units };
-  }
+  // 6. Register the units module: stake credentials + registry insert.
+  await run(ctx, [registerWithdrawalScript(units.issuance), registerWithdrawalScript(units.transfer)]);
+  await run(ctx, registerUnitsParts({
+    core: core113,
+    units,
+    admin: admin.hash,
+    covering: core113.refs.originNode,
+    coveringNext: "ff".repeat(30),
+  }));
+  dep.cip113 = { core: core113, units };
+
+  // 7. Reference scripts: a units tx runs up to eight scripts, too many to attach.
+  const c = core113.core;
+  dep.refScripts = await publishRefScripts(ctx, [
+    c.programmableLogicBase, c.programmableLogicGlobal, c.transfer, c.issuanceLogic,
+    units.transfer, units.issuance, units.issuanceMint, meridianScript(dep),
+  ]);
   return dep;
+}
+
+/**
+ * Publish scripts as reference scripts at an unspendable native-script address
+ * ("any of none"), a few per tx to stay under the size limit.
+ */
+export async function publishRefScripts(
+  ctx: Ctx,
+  scripts: PlutusScript[],
+): Promise<Record<string, { txHash: string; outputIndex: number }>> {
+  const sink = ctx.builder.scriptAddress({ type: "any", scripts: [] });
+  const size = (s: PlutusScript) => s.code.length / 2;
+  const batches: PlutusScript[][] = [[]];
+  for (const s of scripts) {
+    const last = batches[batches.length - 1];
+    if (last.length > 0 && last.reduce((n, x) => n + size(x), 0) + size(s) > 11_000) batches.push([s]);
+    else last.push(s);
+  }
+  const out: Record<string, { txHash: string; outputIndex: number }> = {};
+  for (const batch of batches) {
+    const txHash = await run(ctx, batch.map((s) =>
+      output({ address: sink, value: { lovelace: 4_310n * BigInt(size(s) + 500) }, scriptRef: s }),
+    ));
+    batch.forEach((s, i) => (out[resolveScriptHash(s.code, s.version)] = { txHash, outputIndex: i }));
+  }
+  return out;
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
