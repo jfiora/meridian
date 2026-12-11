@@ -54,7 +54,10 @@ const configured = env.VITE_BLOCKFROST_PROJECT_ID
     ? new BlockfrostProvider(`https://${env.VITE_DEMETER_BLOCKFROST_KEY}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`)
     : env.VITE_KOIOS_TOKEN
       ? new KoiosProvider("preprod", env.VITE_KOIOS_TOKEN)
-      : undefined;
+      // Hosted build (Vercel): the key stays server-side behind /api/blockfrost.
+      : env.PROD
+        ? new BlockfrostProvider(`${location.origin}/api/blockfrost`)
+        : undefined;
 if (!configured) {
   document.querySelector("main")!.innerHTML =
     "<section class=\"panel\"><h2>Chain provider required</h2><p>Set a chain provider key in <code>frontend/.env.local</code> " +
