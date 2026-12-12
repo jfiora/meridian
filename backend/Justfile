@@ -1,0 +1,19 @@
+# Meridian mobile API (Hono + SQLite). See README.md.
+
+# Install dependencies (and the off-chain library's)
+install:
+    npm --prefix ../off-chain install
+    npm install
+
+build: install
+    npm --prefix ../off-chain run bundle-blueprint
+    npm run typecheck
+
+test: build
+
+clean:
+    rm -rf node_modules
+
+# Run the API with reload on save (http://localhost:8787)
+dev:
+    npm run dev

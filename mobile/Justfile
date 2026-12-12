@@ -1,0 +1,24 @@
+# Mobile (Expo / React Native) — Meridian investor app, iOS. Design rules: DESIGN.md.
+# Standalone: sample data only for now; it doesn't read other components yet.
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Start the dev server with a tunnel: scan the QR with the iPhone camera.
+dev: _install
+    npx expo start --tunnel
+
+# Preview in the browser with live reload: http://localhost:8081 (or the Mac's
+# IP from a phone on the same Wi-Fi).
+web: _install
+    npx expo start --web
+
+# Typecheck and bundle iOS (catches missing routes and imports).
+build: _install
+    npx tsc --noEmit
+    npx expo export --platform ios --output-dir dist
+
+test: build
+
+clean:
+    @rm -rf node_modules dist .expo
