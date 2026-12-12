@@ -1,3 +1,5 @@
+type NoteProgress = { label: string; current: bigint; target: bigint };
+
 type Position = {
   noteId: string;
   title: string;
@@ -5,6 +7,8 @@ type Position = {
   issueCost: bigint;
   claimable: bigint;
   status: string;
+  cap: bigint;
+  progress: NoteProgress;
 };
 
 const amount = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
@@ -16,12 +20,28 @@ export const formatAsset = (value: bigint) => {
 
 const element = (id: string) => document.getElementById(id)!;
 
+function progressMeter({ label, current, target }: NoteProgress) {
+  const group = document.createElement("div");
+  group.className = "investor-progress";
+  const caption = document.createElement("span");
+  caption.textContent = `${label} · ${formatAsset(current)} of ${formatAsset(target)} tUSDCx`;
+  const meter = document.createElement("progress");
+  meter.max = 100;
+  meter.value = target > 0n ? Number((current > target ? target : current) * 10_000n / target) / 100 : 0;
+  meter.setAttribute("aria-label", label);
+  group.append(caption, meter);
+  return group;
+}
+
 export function renderPositions(connected: boolean, positions?: readonly Position[]) {
   const list = element("portfolio-positions");
   list.replaceChildren();
   for (const [id, metric] of [
     ["portfolio-cost", positions?.reduce((sum, position) => sum + position.issueCost, 0n)],
     ["portfolio-claimable", positions?.reduce((sum, position) => sum + position.claimable, 0n)],
+    ["portfolio-cap", positions?.reduce((sum, position) => sum + position.cap, 0n)],
+    ["wallet-invested", positions?.reduce((sum, position) => sum + position.issueCost, 0n)],
+    ["wallet-claimable", positions?.reduce((sum, position) => sum + position.claimable, 0n)],
   ] as const) element(id).textContent = connected && metric !== undefined ? formatAsset(metric) + " tUSDCx" : "—";
 
   if (!positions?.length) {
@@ -36,7 +56,13 @@ export function renderPositions(connected: boolean, positions?: readonly Positio
     title.textContent = position.title;
     const details = document.createElement("p");
     details.className = "muted";
-    details.textContent = `${position.status} · ${position.units} units · ${formatAsset(position.claimable)} tUSDCx claimable`;
+    details.textContent = `${position.units} units · ${formatAsset(position.claimable)} tUSDCx claimable`;
+    const header = document.createElement("header");
+    header.className = "section-header";
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = position.status;
+    header.append(title, badge);
     const link = document.createElement("a");
     link.href = "#notes-title";
     link.textContent = "View note and actions";
@@ -50,7 +76,7 @@ export function renderPositions(connected: boolean, positions?: readonly Positio
         note?.querySelector<HTMLButtonElement>(".note-flip-toggle")?.focus({ preventScroll: true });
       });
     });
-    card.append(title, details, link);
+    card.append(header, details, progressMeter(position.progress), link);
     list.append(card);
   }
 }
@@ -92,11 +118,12 @@ function renderTerms(list: HTMLElement, terms: Terms) {
   }
 }
 
-export function showNoteDetails(title: string, description: string, terms: Terms) {
+export function showNoteDetails(title: string, description: string, terms: Terms, progress: NoteProgress) {
   element("note-dialog-title").textContent = title;
   const summary = element("note-dialog-description");
   summary.textContent = description;
   summary.hidden = !description;
+  element("note-dialog-progress").replaceChildren(progressMeter(progress));
   renderTerms(element("note-dialog-terms"), terms);
   document.querySelector<HTMLDialogElement>("#note-dialog")!.showModal();
 }

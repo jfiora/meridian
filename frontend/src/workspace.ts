@@ -1,4 +1,4 @@
-type ActivityStatus = "In progress" | "Submitted" | "Failed" | "Applied" | "Info";
+type ActivityStatus = "Pending" | "Submitted" | "Confirmed" | "Failed" | "Applied" | "Info";
 
 const cents = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6,
@@ -63,13 +63,15 @@ export function setupWorkspace(issueFeeBps: bigint) {
   dialog.addEventListener("close", () => opener.focus());
 
   document.getElementById("portfolio-wallet")?.addEventListener("click", () => {
-    walletMenu.open = true;
-    walletToggle.focus();
+    location.hash = "wallet-view-title";
   });
+  const walletControls = document.getElementById("wallet-controls")!;
+  const walletViewControls = document.getElementById("wallet-view-controls")!;
   const views = [
     ["notes-title", "explore-view", "nav-explore"],
     ["portfolio-title", "portfolio-view", "nav-portfolio"],
     ["activity-title", "activity-view", "nav-activity"],
+    ["wallet-view-title", "wallet-view", "nav-wallet"],
   ] as const;
   const selectView = () => {
     const hash = location.hash.slice(1);
@@ -80,8 +82,25 @@ export function setupWorkspace(issueFeeBps: bigint) {
       if (view === active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    const walletView = active[1] === "wallet-view";
+    const container = walletView ? walletViewControls : walletMenu;
+    if (walletControls.parentElement !== container) container.append(walletControls);
+    if (walletView) walletMenu.open = false;
     return document.getElementById(hash || active[0]);
   };
+  walletToggle.addEventListener("click", event => {
+    if (walletControls.parentElement !== walletViewControls) return;
+    event.preventDefault();
+    document.getElementById("wallet-view-title")?.focus();
+  });
+  document.getElementById("activity-filters")!.addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-category]");
+    if (!button) return;
+    button.parentElement!.querySelectorAll("button").forEach(option => {
+      option.setAttribute("aria-pressed", String(button === option));
+    });
+    filterActivity();
+  });
   selectView();
   window.addEventListener("hashchange", () => {
     const target = selectView();
@@ -90,34 +109,68 @@ export function setupWorkspace(issueFeeBps: bigint) {
   });
 }
 
-export function appendActivity(message: string, date: Date) {
+function filterActivity() {
+  const category = document.querySelector<HTMLButtonElement>('#activity-filters [aria-pressed="true"]')?.dataset.category;
+  const rows = Array.from(document.querySelectorAll<HTMLElement>("#activity-timeline > li"));
+  for (const row of rows) row.hidden = category !== "all" && row.dataset.category !== category;
+  document.getElementById("activity-filter-empty")!.hidden = !rows.length || rows.some(row => !row.hidden);
+}
+
+export function appendActivity(message: string, date: Date, amount?: string) {
   const match = /^([^:]+): (.*)$/.exec(message);
   const label = match?.[1] ?? message;
   const detail = match?.[2] ?? "";
   let status: ActivityStatus = "Info";
   if (detail.startsWith("submitted ")) status = "Submitted";
-  else if (detail.startsWith("✗ ")) status = "Failed";
-  else if (detail === "building…" || detail.startsWith("proposing and applying")) status = "In progress";
-  else if (label === "Allow-list" && detail.endsWith(" added.")) status = "Applied";
+  else if (detail.startsWith("confirmed ")) status = "Confirmed";
+  else if (detail.startsWith("✗ ") || detail.startsWith("failed on-chain ")) status = "Failed";
+  else if (detail === "building…" || detail.startsWith("proposing and applying") || detail.startsWith("verifying your wallet")) status = "Pending";
+  else if ((label === "Allow-list" && detail.endsWith(" added.")) ||
+    (label === "Testnet KYC" && (detail === "verified." || detail === "already verified."))) status = "Applied";
 
   const row = document.createElement("li");
   row.className = "activity-entry";
   row.dataset.status = status;
+  row.dataset.operation = label;
+  row.dataset.category = label === "Claim" || label === "Deposit revenue" ? "payouts"
+    : label === "Buy" ? "invested"
+    : label === "Mint tUSDCx" || label === "Connect wallet" ? "wallet" : "other";
   const icon = document.createElement("span");
   icon.className = "activity-icon";
   icon.setAttribute("aria-hidden", "true");
   icon.textContent = status === "Failed" ? "!" : status === "Submitted" ? "↗" : "·";
   const operation = document.createElement("span");
   operation.className = "activity-operation";
-  operation.textContent = label;
+  operation.textContent = amount ? `${label} · ${amount}` : label;
+  const transaction = /https:\/\/preprod\.cardanoscan\.io\/transaction\/([a-f0-9]{64})\b/i.exec(detail);
+  if (transaction) {
+    row.dataset.transaction = transaction[1];
+    const link = document.createElement("a");
+    link.href = transaction[0];
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = `${transaction[1].slice(0, 8)}…${transaction[1].slice(-6)}`;
+    link.setAttribute("aria-label", `View transaction ${transaction[1]} on Cardanoscan`);
+    operation.append(link);
+  }
   const time = document.createElement("time");
   time.dateTime = date.toISOString();
-  time.textContent = date.toLocaleTimeString();
+  time.textContent = date.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
   const badge = document.createElement("span");
   badge.className = "badge activity-state";
   badge.textContent = status;
   row.append(icon, operation, time, badge);
   const timeline = document.getElementById("activity-timeline")!;
+  if (status !== "Pending" && status !== "Info") {
+    const entries = Array.from(timeline.querySelectorAll<HTMLElement>("li"));
+    const pending = entries.find(entry => entry.dataset.status === "Pending" && entry.dataset.operation === label);
+    const submitted = transaction && status !== "Submitted"
+      ? entries.find(entry => entry.dataset.status === "Submitted" && entry.dataset.transaction === transaction[1])
+      : undefined;
+    pending?.remove();
+    submitted?.remove();
+  }
   timeline.prepend(row);
+  filterActivity();
   document.querySelector(".activity-empty")?.setAttribute("hidden", "");
 }

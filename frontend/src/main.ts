@@ -49,35 +49,36 @@ type PartEntry = ReturnType<typeof buyParts113>;
 
 const { dep } = parseDeployment(deploymentJson);
 const env = import.meta.env;
-const configured = env.VITE_BLOCKFROST_PROJECT_ID
-  ? new BlockfrostProvider(env.VITE_BLOCKFROST_PROJECT_ID)
-  : env.VITE_DEMETER_BLOCKFROST_KEY
-    ? new BlockfrostProvider(`https://${env.VITE_DEMETER_BLOCKFROST_KEY}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`)
-    : env.VITE_KOIOS_TOKEN
-      ? new KoiosProvider("preprod", env.VITE_KOIOS_TOKEN)
-      // Hosted build (Vercel): the key stays server-side behind /api/blockfrost.
-      : env.PROD
-        ? new BlockfrostProvider(`${location.origin}/api/blockfrost`)
-        : undefined;
-if (!configured) {
-  document.querySelector("main")!.innerHTML =
-    "<section class=\"panel\"><h2>Chain provider required</h2><p>Set a chain provider key in <code>frontend/.env.local</code> " +
-    "(see <code>frontend/.env.example</code>): a Blockfrost project id, a Demeter Blockfrost key or a Koios token. Then restart the dev server.</p></section>";
-  throw new Error("No provider configured");
-}
+const hostedProvider = new BlockfrostProvider(`${location.origin}/api/blockfrost`);
+const directProject = env.VITE_BLOCKFROST_PROJECT_ID?.trim();
+const demeterKey = env.VITE_DEMETER_BLOCKFROST_KEY?.trim();
+const koiosToken = env.VITE_KOIOS_TOKEN?.trim();
+const configured = directProject
+  ? (directProject.startsWith("preprod") ? new BlockfrostProvider(directProject) : undefined)
+  : demeterKey
+    ? new BlockfrostProvider(`https://${demeterKey}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`)
+    : koiosToken
+      ? new KoiosProvider("preprod", koiosToken)
+      : env.PROD ? hostedProvider : undefined;
 setupWorkspace(dep.settings.issueFeeBps);
 const reviewInvestment = makeInvestmentReview();
-const provider = configured;
+const provider = configured ?? hostedProvider;
 const builder = new TxBuilder({ network: "preprod", provider });
 
 const $ = (id: string) => document.getElementById(id)!;
 const USD = 1_000_000n; // 6 decimals
 const usd = (n: bigint) => `$${(Number(n) / 1e6).toLocaleString("en-US")}`;
-function log(msg: string) {
+function log(msg: string, friendly?: string, amount?: string) {
   const date = new Date();
-  appendActivity(msg, date);
+  appendActivity(msg, date, amount);
   $("latest-operation").parentElement!.hidden = false;
-  $("latest-operation").textContent = msg;
+  const transaction = /^(.*): (submitted|confirmed|failed on-chain) (https:\/\/preprod\.cardanoscan\.io\/transaction\/[a-f0-9]{64})\b/i.exec(msg);
+  $("latest-operation").textContent = friendly ?? (transaction
+    ? `${transaction[1]} ${transaction[2]}.${transaction[2] === "submitted" ? " Refresh to check confirmation." : ""}` : msg);
+  const link = $("operation-link") as HTMLAnchorElement;
+  link.hidden = !transaction;
+  if (transaction) link.href = transaction[3];
+  else link.removeAttribute("href");
   const entry = document.createElement("span");
   entry.textContent = `${date.toLocaleTimeString()}  ${msg}\n`;
   if (msg.includes(": submitted ")) entry.className = "log-submitted";
@@ -97,6 +98,107 @@ let connectingWallet = false;
 let operationPending = false;
 let operationSubmitted = false;
 let refreshing = false;
+let providerAvailable = false;
+let walletSessionValid = false;
+let buyerEligible = false;
+let balances: { stable: bigint; ada: bigint } | undefined;
+let submittedTx: { label: string; hash: string; link: string; amount?: string } | undefined;
+
+class WalletStateError extends Error {}
+
+function diagnostic(error: unknown) {
+  let detail = error instanceof Error ? error.message : String(error);
+  for (const secret of [directProject, demeterKey, koiosToken]) {
+    if (secret) detail = detail.replaceAll(secret, "[redacted]");
+  }
+  return detail;
+}
+
+function walletError(error: unknown, fallback: string) {
+  if (error instanceof WalletStateError) return error.message;
+  const detail = diagnostic(error);
+  if (/account.{0,20}chang|session.{0,20}expir|not enabled/i.test(detail)) {
+    return "Your wallet session changed or expired. Disconnect and connect again.";
+  }
+  if (/reject|declin|cancel|refus|denied/i.test(detail)) {
+    return "The wallet request was declined. Try again and approve it in the extension.";
+  }
+  if (/insufficient|no utxo|not enough/i.test(detail)) {
+    return "Your wallet has insufficient funds. Check your tUSDCx and test ADA balances.";
+  }
+  if (/HTTP (404|429|5\d\d)|protocol parameters|failed to fetch/i.test(detail)) {
+    return "Cardano Preprod is unavailable. Refresh and try again.";
+  }
+  return fallback;
+}
+
+async function readWalletAddress(connected: BrowserWallet) {
+  if (await connected.getNetworkId() !== 0) {
+    throw new WalletStateError("Wrong network. Switch your wallet to Cardano Preprod and reconnect.");
+  }
+  const address = await connected.getChangeAddress();
+  if (!address.startsWith("addr_test1")) {
+    throw new WalletStateError("The wallet did not return a testnet payment address. Switch to Preprod and reconnect.");
+  }
+  return address;
+}
+
+async function assertCurrentWallet(connected: BrowserWallet) {
+  const address = await readWalletAddress(connected);
+  if (connected !== wallet || address !== me.address) {
+    throw new WalletStateError("The wallet account changed. Disconnect and connect the intended account.");
+  }
+}
+
+function renderWalletSession(message: string) {
+  $("me").textContent = message;
+  $("wallet-session-actions").hidden = !wallet;
+  $("wallet-assets").hidden = !wallet;
+  $("preprod-tools").hidden = !wallet;
+  $("wallet-receive").hidden = !walletSessionValid;
+  $("wallet-address").textContent = walletSessionValid ? me.address : "";
+  $("wallet-copy-status").textContent = "";
+  for (const option of walletButtons) {
+    option.button.textContent = option.id === connectedWalletId ? `${option.name} connected` : `Connect ${option.name}`;
+  }
+}
+
+async function checkProvider() {
+  $("provider-status").textContent = "Checking Cardano Preprod…";
+  providerAvailable = false;
+  $("provider-refresh").hidden = true;
+  if (!configured) {
+    $("provider-status").textContent = "Preprod provider not configured. Use a Preprod project ID or a configured hosted preview.";
+    return;
+  }
+  try {
+    const params = await provider.fetchProtocolParameters();
+    if (!Number.isFinite(params.minFeeA) || !Number.isFinite(params.maxTxSize) || params.maxTxSize <= 0) {
+      throw new Error("Invalid protocol parameters.");
+    }
+    providerAvailable = true;
+    $("provider-status").textContent = "Cardano Preprod · provider available";
+  } catch (error) {
+    $("provider-status").textContent = "Preprod provider unavailable. Refresh to retry.";
+    $("provider-refresh").hidden = false;
+    console.warn("Preprod protocol parameters:", diagnostic(error));
+  }
+}
+
+async function checkSubmittedTransaction() {
+  const transaction = submittedTx;
+  if (!transaction) return;
+  try {
+    const info = await provider.fetchTxInfo(transaction.hash);
+    if (info.hash !== transaction.hash || !info.block) return;
+    submittedTx = undefined;
+    const status = info.validContract === false ? "failed on-chain" : "confirmed";
+    log(`${transaction.label}: ${status} ${transaction.link}`, undefined, transaction.amount);
+  } catch (error) {
+    console.debug("Transaction not yet verified:", diagnostic(error));
+  }
+}
+
 const walletButtons = installed.map(({ id, name }) => {
   const button = document.createElement("button");
   button.type = "button";
@@ -105,28 +207,26 @@ const walletButtons = installed.map(({ id, name }) => {
   button.addEventListener("click", async () => {
     if (connectingWallet || operationPending || refreshing) return;
     connectingWallet = true;
+    $("me").textContent = `Connecting to ${name}…`;
     updateActionButtons();
     try {
       const connected = await BrowserWallet.enable(id);
-      const address = await connected.getChangeAddress();
+      const address = await readWalletAddress(connected);
       const pkh = deserializeAddress(address).pubKeyHash;
       wallet = connected;
       connectedWalletId = id;
       me = { address, pkh };
-      const code = document.createElement("code");
-      code.textContent = address;
-      $("me").replaceChildren("Connected: ", code);
+      balances = undefined;
+      walletSessionValid = false;
+      buyerEligible = false;
+      renderWalletSession(`${name} connected. Select Cardano Preprod in your extension.`);
       await refresh();
       await refreshKyc();
-      operationSubmitted = false;
     } catch (error) {
-      log(`Connect wallet: ✗ ${error instanceof Error ? error.message : String(error)}`);
-      if (!wallet) $("me").textContent = "Could not connect to the selected wallet.";
+      const message = walletError(error, "Could not connect. Unlock the wallet extension and try again.");
+      log(`Connect wallet: ✗ ${diagnostic(error)}`, message);
+      renderWalletSession(wallet ? `${message} Your previous wallet is still connected.` : message);
     } finally {
-      for (const option of walletButtons) {
-        const active = option.id === connectedWalletId;
-        option.button.textContent = active ? `${option.name} connected` : `Connect ${option.name}`;
-      }
       connectingWallet = false;
       updateActionButtons();
     }
@@ -134,22 +234,58 @@ const walletButtons = installed.map(({ id, name }) => {
   return { id, name, button };
 });
 if (walletButtons.length) walletOptions.replaceChildren(...walletButtons.map(({ button }) => button));
-else walletOptions.textContent = "No CIP-30 wallet found. Install Lace or Eternl and switch it to preprod.";
+else walletOptions.textContent = "No Cardano wallet detected. Open Meridian in a browser with Lace or Eternl enabled.";
+
+$("provider-refresh").addEventListener("click", () => { void refreshWorkspace(); });
+$("wallet-refresh").addEventListener("click", () => { void refreshWorkspace(); });
+$("wallet-disconnect").addEventListener("click", () => {
+  if (connectingWallet || operationPending || refreshing) return;
+  wallet = undefined;
+  connectedWalletId = undefined;
+  me = { address: "", pkh: "" };
+  balances = undefined;
+  walletSessionValid = false;
+  buyerEligible = false;
+  $("wallet-available").textContent = "—";
+  $("wallet-stable").textContent = "—";
+  $("wallet-ada").textContent = "—";
+  $("kyc").textContent = "Connect a wallet to see your status.";
+  $("kyc-self").hidden = true;
+  renderWalletSession("Disconnected from Meridian.");
+  renderPositions(false);
+  void refreshWorkspace();
+});
+$("wallet-copy").addEventListener("click", async () => {
+  const address = me.address;
+  if (!address) return;
+  try {
+    await navigator.clipboard.writeText(address);
+    if (me.address === address) $("wallet-copy-status").textContent = "Address copied.";
+  } catch {
+    if (me.address === address) $("wallet-copy-status").textContent = "Select the address above to copy it.";
+  }
+});
 
 // Keep the lock across note-list replacement and wallet confirmation prompts.
 function updateActionButtons() {
   const busy = connectingWallet || operationPending || refreshing;
-  const blocked = !wallet || busy || operationSubmitted;
+  const blocked = !wallet || !walletSessionValid || !providerAvailable || busy || operationSubmitted || Boolean(submittedTx);
   document.querySelectorAll<HTMLButtonElement>("#mint, #create, #kyc-add, #kyc-self, #notes button[data-action], #invest-review button[type=submit]")
-    .forEach(button => { button.disabled = blocked; });
+    .forEach(button => {
+      button.disabled = blocked || ((button.dataset.action === "buy" || button.closest("#invest-review") !== null) && !buyerEligible);
+    });
   ($("refresh") as HTMLButtonElement).disabled = busy;
+  ($("provider-refresh") as HTMLButtonElement).disabled = busy;
+  for (const id of ["wallet-refresh", "wallet-disconnect", "wallet-copy"]) {
+    ($(id) as HTMLButtonElement).disabled = !wallet || busy || (id === "wallet-copy" && !walletSessionValid);
+  }
   for (const option of walletButtons) {
     option.button.disabled = busy || option.id === connectedWalletId;
   }
 }
 
 function beginOperation() {
-  if (!wallet || connectingWallet || operationPending || operationSubmitted || refreshing) return false;
+  if (!wallet || !walletSessionValid || !providerAvailable || connectingWallet || operationPending || operationSubmitted || submittedTx || refreshing) return false;
   operationPending = true;
   updateActionButtons();
   return true;
@@ -161,18 +297,25 @@ function endOperation() {
 }
 
 /** Build with the connected wallet as payer, sign in the wallet, submit. */
-async function send(label: string, parts: () => Promise<PartEntry> | PartEntry) {
-  if (!wallet) return log("Connect a wallet first.");
+async function send(label: string, parts: () => Promise<PartEntry> | PartEntry, amount?: string | (() => string | undefined)) {
+  const connected = wallet;
+  if (!connected) return log("Connect a wallet first.");
   if (!beginOperation()) return;
   try {
+    await assertCurrentWallet(connected);
+    if (balances?.ada === 0n) throw new WalletStateError("No test ADA available for network fees. Fund this Preprod wallet and refresh.");
     log(`${label}: building…`);
-    const built = await builder.build(await parts(), { payer: wallet as never });
+    const built = await builder.build(await parts(), { payer: connected as never });
+    await assertCurrentWallet(connected);
     await built.sign();
+    await assertCurrentWallet(connected);
     await built.submit();
-    operationSubmitted = true;
-    log(`${label}: submitted https://preprod.cardanoscan.io/transaction/${built.txHash} (refresh in ~30 s)`);
-  } catch (e) {
-    log(`${label}: ✗ ${e instanceof Error ? e.message : String(e)}`);
+    const link = `https://preprod.cardanoscan.io/transaction/${built.txHash}`;
+    const submittedAmount = typeof amount === "function" ? amount() : amount;
+    submittedTx = { label, hash: built.txHash, link, amount: submittedAmount };
+    log(`${label}: submitted ${link}`, undefined, submittedAmount);
+  } catch (error) {
+    log(`${label}: ✗ ${diagnostic(error)}`, walletError(error, `${label} could not be completed. Check Activity for details.`));
   } finally {
     endOperation();
   }
@@ -181,7 +324,7 @@ async function send(label: string, parts: () => Promise<PartEntry> | PartEntry) 
 // ---------------------------------------------------------------- actions
 
 $("mint").addEventListener("click", () =>
-  send("Mint tUSDCx", () => mintTestStableParts(me.address, 10_000n * USD)),
+  send("Mint tUSDCx", () => mintTestStableParts(me.address, 10_000n * USD), "10,000 tUSDCx"),
 );
 
 $("create").addEventListener("click", () => {
@@ -237,15 +380,16 @@ async function vaultOf(noteId: string) {
   return v;
 }
 
-function act(noteId: string, action: string, input?: string) {
+function act(noteId: string, action: string, input?: string, investmentAmount?: string) {
   switch (action) {
     case "buy":
+      if (!buyerEligible) return;
       return send("Buy", async () => {
         const v = await vaultOf(noteId);
         return buyParts113({
           ...(await units113()), vaultUtxo: v.utxo, vault: v.datum, units: BigInt(input ?? "1"), owner: me.pkh, ...(await refs()),
         });
-      });
+      }, investmentAmount);
     case "close":
       return send("Close funding", async () => {
         const v = await vaultOf(noteId);
@@ -264,16 +408,19 @@ function act(noteId: string, action: string, input?: string) {
           settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
         });
       });
-    case "claim":
+    case "claim": {
+      let claimAmount: string | undefined;
       return send("Claim", async () => {
         const v = await vaultOf(noteId);
         const [pos] = (await holdingsOf(noteId, me.pkh)).filter((p) => pendingPayout(p.datum, v.datum) > 0n);
         if (!pos) throw new Error("Nothing to claim.");
+        claimAmount = formatAsset(pendingPayout(pos.datum, v.datum)) + " tUSDCx";
         return claimParts113({
           ...(await units113()), vaultUtxo: v.utxo, vault: v.datum, holding: pos.utxo, position: pos.datum,
           ownerAddress: me.address, ...(await refs()),
         }).parts;
-      });
+      }, () => claimAmount);
+    }
     case "refund":
       return send("Refund", async () => {
         const v = await vaultOf(noteId);
@@ -387,17 +534,33 @@ async function refreshWalletAssets() {
   const connected = wallet;
   if (!connected) return;
   $("wallet-assets").hidden = false;
+  $("wallet-available").textContent = "Loading…";
   const stableUnit = testStablePolicy() + TEST_STABLE_NAME;
   try {
+    await assertCurrentWallet(connected);
     const utxos = await connected.getUtxos();
     if (connected !== wallet) return;
     const assets = utxos.flatMap(utxo => utxo.output.amount);
-    for (const [id, unit] of [["wallet-ada", "lovelace"], ["wallet-stable", stableUnit]]) {
-      $(id).textContent = formatAsset(assets.filter(asset => asset.unit === unit)
-        .reduce((sum, asset) => sum + BigInt(asset.quantity), 0n));
-    }
-  } catch {
+    const balanceOf = (unit: string) => assets.filter(asset => asset.unit === unit)
+      .reduce((sum, asset) => sum + BigInt(asset.quantity), 0n);
+    balances = { stable: balanceOf(stableUnit), ada: balanceOf("lovelace") };
+    walletSessionValid = true;
+    $("wallet-address").textContent = me.address;
+    $("wallet-receive").hidden = false;
+    const name = walletButtons.find(option => option.id === connectedWalletId)?.name ?? "Wallet";
+    $("me").textContent = `${name} connected. Select Cardano Preprod in your extension.`;
+    $("wallet-ada").textContent = formatAsset(balances.ada);
+    $("wallet-stable").textContent = formatAsset(balances.stable);
+    $("wallet-available").textContent = formatAsset(balances.stable) + " tUSDCx";
+  } catch (error) {
     if (connected !== wallet) return;
+    balances = undefined;
+    walletSessionValid = false;
+    $("wallet-receive").hidden = true;
+    $("wallet-address").textContent = "";
+    $("me").textContent = walletError(error, "Could not read wallet balances. Unlock your wallet and refresh.");
+    console.warn("Wallet balances:", diagnostic(error));
+    $("wallet-available").textContent = "Unavailable";
     for (const id of ["wallet-ada", "wallet-stable"]) $(id).textContent = "Unavailable";
   }
 }
@@ -416,15 +579,16 @@ function filterNotes() {
 $("note-filter").addEventListener("change", filterNotes);
 
 async function refresh() {
-  void refreshWalletAssets();
+  await refreshWalletAssets();
   $("notes-filter-empty").hidden = true;
   $("notes").setAttribute("aria-busy", "true");
   document.getElementById("financial-overview")?.setAttribute("aria-busy", "true");
   try {
+    if (!providerAvailable) throw new Error("Preprod provider unavailable");
     const vaults = await listVaults(provider, dep);
     const names = new Map<string, string>(); // issuer key → company name, for the overview
     const cards = await Promise.all(vaults.map(async ({ datum: v }) => {
-      const mine = me.pkh ? await holdingsOf(v.noteId, me.pkh) : [];
+      const mine = walletSessionValid && me.pkh ? await holdingsOf(v.noteId, me.pkh) : [];
       const units = mine.reduce((s, p) => s + p.datum.units, 0n);
       const pending = mine.reduce((s, p) => s + pendingPayout(p.datum, v), 0n);
       const isIssuer = me.pkh === v.terms.issuer;
@@ -437,6 +601,10 @@ async function refresh() {
           ? `<p class="muted">Funding window closed without closing the raise.</p>${units > 0n ? btn("refund", `Refund ${usd(units * v.terms.unitPrice)}`) : ""}`
           : `<div class="action-fields">
               <label class="field">Units to buy<input id="u-${v.noteId}" value="1" inputmode="numeric" /></label>
+              <div class="button-group workspace-filters" role="group" aria-label="Units to buy">
+                ${[1n, 5n, 10n].filter(units => units <= v.terms.maxUnits - v.sold).map(units =>
+                  `<button type="button" class="button-secondary" data-unit-preset="${units}">${units} ${units === 1n ? "unit" : "units"}</button>`).join("")}
+              </div>
               <div class="button-group">${btn("buy", `Buy units (${usd(v.terms.unitPrice)} each)`, "u")}${isIssuer && v.sold > 0n ? btn("close", "Close funding") : ""}</div>
             </div>`
         : `<div class="action-fields">
@@ -470,7 +638,10 @@ async function refresh() {
           </div>`
         : "";
       const hasActions = Boolean(holdings || actions || collateralButtons);
-      const position = { noteId: v.noteId, title: company?.name ?? shortId, units,
+      const progress = v.stage.kind === "active"
+        ? { label: "Note repayment", current: v.stage.paid, target: capOf(v.terms, v.stage.raised) }
+        : { label: "Note funding", current: v.sold * v.terms.unitPrice, target: v.terms.maxUnits * v.terms.unitPrice };
+      const position = { progress, cap: capOf(v.terms, units * v.terms.unitPrice), noteId: v.noteId, title: company?.name ?? shortId, units,
         issueCost: units * v.terms.unitPrice, claimable: pending, status: noteBadges[status].label };
       const html = `<article class="note-card" id="note-${v.noteId}" data-note-status="${status}" data-funding-deadline="${v.terms.fundingDeadline}">
         <div class="note-faces">
@@ -506,7 +677,9 @@ async function refresh() {
       $("notes").textContent = "No notes yet.";
     }
     filterNotes();
-    renderPositions(Boolean(me.pkh), cards.map(({ position }) => position).filter(position => position.units > 0n));
+    renderPositions(Boolean(wallet), walletSessionValid
+      ? cards.map(({ position }) => position).filter(position => position.units > 0n)
+      : undefined);
     const noteData = new Map(vaults.map(({ datum }, index) => [datum.noteId, { datum, title: cards[index].position.title }]));
     $("notes").querySelectorAll<HTMLButtonElement>("button[data-view-note]").forEach(button => {
       button.addEventListener("click", () => {
@@ -529,7 +702,7 @@ async function refresh() {
           ["Maturity", new Date(terms.maturity).toLocaleString()],
           ["Recovery", new Date(terms.recovery).toLocaleString()],
           ["Note ID", noteId],
-        ]);
+        ], position.progress);
       });
     });
     renderOverview(vaults.map(({ datum }) => datum), names);
@@ -539,6 +712,15 @@ async function refresh() {
       const back = card.querySelector<HTMLElement>(".note-back");
       const faces = card.querySelector<HTMLElement>(".note-faces");
       if (!toggle || !front || !back || !faces) return;
+
+      const unitsInput = card.querySelector<HTMLInputElement>('input[id^="u-"]');
+      card.querySelectorAll<HTMLButtonElement>("[data-unit-preset]").forEach(button => {
+        button.addEventListener("click", () => {
+          if (!unitsInput) return;
+          unitsInput.value = button.dataset.unitPreset!;
+          unitsInput.setCustomValidity("");
+        });
+      });
 
       let turn = 0;
       const showBack = (flipped: boolean) => {
@@ -593,15 +775,23 @@ async function refresh() {
         }
         input.setCustomValidity("");
         const cost = BigInt(units) * datum.terms.unitPrice;
+        if (balances && (cost > balances.stable || balances.ada === 0n)) {
+          input.setCustomValidity(cost > balances.stable
+            ? "Insufficient tUSDCx for this investment."
+            : "Add test ADA to pay network fees.");
+          input.reportValidity();
+          return;
+        }
         reviewInvestment([["Issuer", title], ["Units", units], ["Investment", formatAsset(cost) + " tUSDCx"],
           ["Repayment cap", formatAsset(capOf(datum.terms, cost)) + " tUSDCx"]],
-          () => act(noteId, operation, units));
+          () => act(noteId, operation, units, formatAsset(cost) + " tUSDCx"));
       });
     });
   } catch (e) {
-    $("notes").textContent = `Could not load notes: ${e instanceof Error ? e.message : String(e)}`;
+    $("notes").textContent = "Could not load Preprod notes. Refresh to retry.";
+    if (providerAvailable) console.warn("Preprod notes:", diagnostic(e));
     renderOverview();
-    renderPositions(Boolean(me.pkh));
+    renderPositions(Boolean(wallet));
   } finally {
     $("notes").setAttribute("aria-busy", "false");
     updateActionButtons();
@@ -609,19 +799,26 @@ async function refresh() {
 }
 
 async function refreshKyc() {
+  buyerEligible = false;
+  if (!wallet || !walletSessionValid || !providerAvailable) {
+    $("kyc").textContent = wallet ? "Investor verification is unavailable. Refresh to retry." : "Connect a wallet to see your status.";
+    $("kyc-self").hidden = true;
+    return;
+  }
   try {
     const investors = decodeAllowlist(await findAllowlist(provider, dep));
+    buyerEligible = investors.includes(me.pkh);
     $("kyc").textContent = !me.pkh
       ? `${investors.length} verified investors.`
-      : investors.includes(me.pkh)
+      : buyerEligible
         ? `✓ Verified investor (${investors.length} on the allow-list).`
         : `Not verified: you cannot buy notes yet (${investors.length} on the allow-list).`;
     // Testnet: the hosted app plays the KYC provider (frontend/api/kyc.ts).
-    ($("kyc-self") as HTMLButtonElement).hidden = !me.pkh || investors.includes(me.pkh) || !env.PROD;
+    ($("kyc-self") as HTMLButtonElement).hidden = !me.pkh || buyerEligible || !env.PROD;
   } catch (e) {
     $("kyc").textContent = "Investor verification is unavailable. Try refreshing.";
     ($("kyc-self") as HTMLButtonElement).hidden = true;
-    console.warn("Could not read the allow-list", e);
+    console.warn("Could not read the allow-list:", diagnostic(e));
   }
 }
 
@@ -629,6 +826,7 @@ $("kyc-add").addEventListener("click", async () => {
   if (!beginOperation()) return;
   const addr = ($("kyc-addr") as HTMLInputElement).value.trim();
   try {
+    await assertCurrentWallet(wallet!);
     const pkh = deserializeAddress(addr).pubKeyHash;
     const current = decodeAllowlist(await findAllowlist(provider, dep));
     if (current.includes(pkh)) return log("Already on the allow-list.");
@@ -650,7 +848,7 @@ $("kyc-add").addEventListener("click", async () => {
     log(`Allow-list: ${addr.slice(0, 20)}… added.`);
     await refreshKyc();
   } catch (e) {
-    log(`Allow-list: ✗ ${e instanceof Error ? e.message : String(e)}`);
+    log(`Allow-list: ✗ ${diagnostic(e)}`, walletError(e, "Could not update the allow-list. Check Activity for details."));
   } finally {
     endOperation();
   }
@@ -661,6 +859,7 @@ $("kyc-self").addEventListener("click", async () => {
   log("Testnet KYC: verifying your wallet (2 transactions, ~1-2 min)…");
   $("kyc").textContent = "Verifying… this takes a minute or two.";
   try {
+    await assertCurrentWallet(wallet!);
     const res = await fetch("/api/kyc", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -671,7 +870,7 @@ $("kyc-self").addEventListener("click", async () => {
     operationSubmitted = true;
     log(`Testnet KYC: ${body.status === "already-verified" ? "already verified" : "verified"}.`);
   } catch (e) {
-    log(`Testnet KYC: ✗ ${e instanceof Error ? e.message : String(e)}`);
+    log(`Testnet KYC: ✗ ${diagnostic(e)}`, walletError(e, "Testnet verification is unavailable. Try again after refreshing."));
   } finally {
     await refreshKyc();
     endOperation();
@@ -683,7 +882,10 @@ async function refreshWorkspace() {
   refreshing = true;
   updateActionButtons();
   try {
-    await Promise.all([refresh(), refreshKyc()]);
+    await checkProvider();
+    if (providerAvailable) await checkSubmittedTransaction();
+    await refresh();
+    await refreshKyc();
     operationSubmitted = false;
   } finally {
     refreshing = false;
