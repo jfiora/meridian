@@ -5,7 +5,7 @@ import { useRef, type ComponentRef } from "react";
 import { View } from "react-native";
 
 import { Icon, type IconName } from "@/components/Icon";
-import { useExpand } from "@/components/expand";
+import { measurable, useExpand } from "@/components/expand";
 import { CompanyImage, PaperCard, paper } from "@/components/paper";
 import { PHOTOS } from "@/data/photos";
 import { T, s, statusOf, type Status } from "@/components/ui";
@@ -142,7 +142,7 @@ export function NoteCard({ note }: { note: Note }) {
       back={<CompanyBack note={note} />}
       front={
         <View style={{ gap: space.sm }}>
-          <View ref={photo} collapsable={false}><CompanyImage note={note} height={124} /></View>
+          <View ref={photo} {...measurable}><CompanyImage note={note} height={124} /></View>
           <View style={[s.between, { alignItems: "flex-start" }]}>
             <View style={{ gap: 2, flex: 1 }}>
               <Eyebrow>{`REVENUE NOTE · ${note.code}`}</Eyebrow>

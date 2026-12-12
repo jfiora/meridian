@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { Platform, View } from "react-native";
 
 import { ExpandProvider } from "@/components/expand";
+import { Intro } from "@/components/Intro";
 import { StoreProvider } from "@/data/store";
 import { color } from "@/theme";
 
@@ -23,6 +24,7 @@ export default function RootLayout() {
           })}
         />
       </ExpandProvider>
+      <Intro />
     </StoreProvider>
   );
   // On a desktop browser, show the app at iPhone width so the design reads as

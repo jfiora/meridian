@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Linking, View } from "react-native";
 
-import { Symbol } from "@/components/Icon";
+import { DrawnSymbol } from "@/components/DrawnSymbol";
 import { Button, Screen, T , Loading } from "@/components/ui";
 import { type Note, money, PAYMENT_EVERY, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
@@ -25,7 +25,7 @@ function InvestedBody({ note }: { note: Note }) {
       }
     >
       <View style={{ alignItems: "center", gap: space.md, paddingTop: space.xl }}>
-        <Symbol size={104} />
+        <DrawnSymbol size={112} delay={200} />
         <T v="display" center>You’re in!</T>
         <T v="bodyL" c={color.textMuted} center>You invested {money(Number(amount))} in {note.company}.</T>
       </View>
