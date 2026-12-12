@@ -70,7 +70,7 @@ export default function Verify() {
           <View key={title} accessible accessibilityLabel={`${title}: ${done ? "done" : working ? "in progress" : "waiting"}`}
             style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: color.surface, alignItems: "center", justifyContent: "center" }}>
-              {working ? <ActivityIndicator color={color.accent} /> : <Icon name={done ? "check" : icon} tint={done ? color.scan : color.textMuted} />}
+              {working ? <ActivityIndicator color={color.accent} /> : <Icon name={done ? "check" : icon} tint={done ? color.accent : color.textMuted} />}
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <T v="bodyStrong" c={done || working ? color.text : color.textMuted}>{title}</T>

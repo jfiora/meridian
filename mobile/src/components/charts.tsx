@@ -6,7 +6,7 @@ import { Pressable, View } from "react-native";
 import Svg, { Circle, G } from "react-native-svg";
 
 import { Icon } from "@/components/Icon";
-import { FadeIn, Pulse, useCountUp } from "@/components/motion";
+import { FadeIn, useCountUp } from "@/components/motion";
 import { Pill, PillTabs, T, s, tap } from "@/components/ui";
 import type { Note, Profile } from "@/lib/api";
 import { money } from "@/data/store";
@@ -15,27 +15,9 @@ import { color, radius, space } from "@/theme";
 const ease = (k: number) => Math.max(0, Math.min(1, k));
 const initials = (name: string) => name.replace(/^(Dr|Dra)\.\s*/, "").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
-/** A company's initials on its colour: stands in for a logo. */
-export function Logo({ name, tint, size = 56 }: { name: string; tint: string; size?: number }) {
-  return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.28, backgroundColor: tint, alignItems: "center", justifyContent: "center" }}>
-      <T v="heading" c="#141318" style={{ fontSize: size * 0.36, lineHeight: size * 0.44 }}>{initials(name)}</T>
-    </View>
-  );
-}
-
-/** Facts in a row of chips. */
+/** Facts, in one quiet line. */
 export function Facts({ p }: { p: Profile }) {
-  const facts = [`Since ${p.founded}`, `${p.employees} people`, p.customers];
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-      {facts.map((f) => (
-        <View key={f} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.full, backgroundColor: color.surface }}>
-          <T v="bodyS" c={color.text}>{f}</T>
-        </View>
-      ))}
-    </View>
-  );
+  return <T v="bodyS" c={color.textMuted}>{`Since ${p.founded} · ${p.employees} people · ${p.customers}`}</T>;
 }
 
 // ------------------------------------------------------------------ sales
@@ -63,7 +45,7 @@ export function SalesChart({ note }: { note: Note }) {
         {growth !== 0 && (
           <View style={{ gap: 2 }}>
             <T v="bodyS" c={color.textMuted}>In a year</T>
-            <T v="heading" c={growth > 0 ? color.scan : color.risk}>{`${growth > 0 ? "▲" : "▼"} ${Math.abs(growth)}%`}</T>
+            <T v="heading" c={growth > 0 ? color.text : color.risk}>{`${growth > 0 ? "+" : "−"}${Math.abs(growth)}%`}</T>
           </View>
         )}
         <View style={{ gap: 2 }}>
@@ -218,7 +200,7 @@ export function UseOfFunds({ note, p }: { note: Note; p: Profile }) {
         <T v="bodyStrong">What they expect to achieve</T>
         {p.milestones.map((m) => (
           <View key={m} style={{ flexDirection: "row", gap: space.xs, alignItems: "flex-start" }}>
-            <Icon name="check" size={18} tint={color.scan} weight={2} />
+            <Icon name="check" size={18} tint={color.accent} weight={2} />
             <T style={{ flex: 1 }} c={color.text}>{m}</T>
           </View>
         ))}
@@ -243,11 +225,11 @@ export function PaymentHistory({ note, p }: { note: Note; p: Profile }) {
             <FadeIn key={i} delay={i * 40}>
               <View style={{
                 width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center",
-                backgroundColor: paid ? (wasLate ? "rgba(227,160,74,0.18)" : "rgba(95,211,154,0.16)") : "transparent",
+                backgroundColor: paid ? (wasLate ? "rgba(224,122,104,0.16)" : "rgba(183,177,203,0.16)") : "transparent",
                 borderWidth: paid ? 0 : 1.5, borderColor: color.line,
               }}>
                 {paid
-                  ? <Icon name={wasLate ? "clock" : "check"} size={16} tint={wasLate ? color.highlight : color.scan} weight={2.2} />
+                  ? <Icon name={wasLate ? "clock" : "check"} size={16} tint={wasLate ? color.risk : color.accent} weight={2.2} />
                   : <T v="caption" c={color.textMuted} style={{ fontSize: 10 }}>{i + 1}</T>}
               </View>
             </FadeIn>
@@ -265,7 +247,8 @@ export function PaymentHistory({ note, p }: { note: Note; p: Profile }) {
 
 // ------------------------------------------------------------------ risk
 
-const GRADE_TINT = { A: color.scan, B: color.accent, C: color.highlight, D: color.risk } as const;
+// One accent for the scale; Ember only where the brand allows it, on high risk.
+const GRADE_TINT = { A: color.accent, B: color.accent, C: color.accent, D: color.risk } as const;
 const GRADE_TEXT = { A: "Lower risk", B: "Moderate risk", C: "Higher risk", D: "High risk" } as const;
 
 export function RiskGrade({ note, p }: { note: Note; p: Profile }) {
@@ -312,8 +295,8 @@ export function Team({ p }: { p: Profile }) {
     <View style={{ gap: space.md }}>
       {p.team.map((m) => (
         <View key={m.name} style={{ flexDirection: "row", gap: space.md, alignItems: "flex-start" }}>
-          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: color.surface, borderWidth: 1.5, borderColor: p.tint, alignItems: "center", justifyContent: "center" }}>
-            <T v="bodyStrong" c={p.tint}>{initials(m.name)}</T>
+          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: color.surface, alignItems: "center", justifyContent: "center" }}>
+            <T v="bodyStrong" c={color.accent}>{initials(m.name)}</T>
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <T v="bodyStrong">{m.name} <T c={color.textMuted}>{`· ${m.role}`}</T></T>
@@ -338,10 +321,6 @@ export function LiveRaise({ note }: { note: Note }) {
   const k = (n: number) => (n < 1000 ? `$${Math.round(n)}` : `$${Math.round(n / 1000)}K`);
   return (
     <View style={{ gap: space.md }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-        <Pulse color={color.scan} />
-        <T v="caption" c={color.scan} style={{ letterSpacing: 1 }}>LIVE ON CARDANO</T>
-      </View>
       <View style={s.baseline}>
         <T v="figureL" c={color.highlight}>{money(raised, false)}</T>
         <T c={color.textMuted}>{`of ${k(note.goal)} · ${pct}%`}</T>

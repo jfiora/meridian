@@ -57,7 +57,7 @@ export default function AddMoney() {
             disabled={!!busy || settingUp}
             onPress={add}
           />
-          {note && <T v="bodyS" c={note.ok ? color.scan : color.risk} center>{note.text}</T>}
+          {note && <T v="bodyS" c={note.ok ? color.accent : color.risk} center>{note.text}</T>}
         </>
       }
     >

@@ -37,7 +37,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
       accessibilityRole="button"
       accessibilityLabel={done ? "Copied" : label}
       onPress={copy}
-      style={{ flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", minHeight: 40, paddingHorizontal: 14, borderRadius: radius.full, borderWidth: 1, borderColor: done ? color.scan : color.line }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", minHeight: 40, paddingHorizontal: 14, borderRadius: radius.full, borderWidth: 1, borderColor: done ? color.accent : color.line }}
     >
       <View style={{ width: 20, height: 20 }}>
         <Animated.View style={{
@@ -53,7 +53,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
         <Svg width={20} height={20} viewBox="0 0 24 24" style={{ position: "absolute" }}>
           <AnimatedPath
             d="m5 12 5 5 9-10"
-            stroke={color.scan}
+            stroke={color.accent}
             strokeWidth={2.4}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -63,7 +63,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
           />
         </Svg>
       </View>
-      <T v="bodyStrong" c={done ? color.scan : color.accent}>{done ? "Copied" : label}</T>
+      <T v="bodyStrong" c={done ? color.accent : color.accent}>{done ? "Copied" : label}</T>
     </Pressable>
   );
 }

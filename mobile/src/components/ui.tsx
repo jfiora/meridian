@@ -18,7 +18,7 @@ export function T({ v = "body", c = color.text, style, children, lines, center }
   v?: TypeName; c?: string; style?: StyleProp<TextStyle>; children: ReactNode; lines?: number; center?: boolean;
 }) {
   return (
-    <Text numberOfLines={lines} style={[type[v] as TextStyle, { color: c }, center && { textAlign: "center" }, style]}>
+    <Text numberOfLines={lines} style={[type[v] as TextStyle, { color: c, fontVariant: ["tabular-nums"] }, center && { textAlign: "center" }, style]}>
       {children}
     </Text>
   );
