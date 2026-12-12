@@ -7,7 +7,24 @@ import { Platform } from "react-native";
 
 // On the web the API is on the same machine as the page; on a phone, the same
 // machine as Metro.
-const host = Platform.OS === "web" ? globalThis.location?.hostname : Constants.expoConfig?.hostUri?.split(":")[0];
+// A build run from Xcode has no Expo hostUri; there the JS bundle's URL gives
+// the Mac's address.
+const devServer = (): string | undefined => {
+  try {
+    // React Native's own helper; it ships without type declarations.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const getDevServer = require("react-native/Libraries/Core/Devtools/getDevServer").default as () => {
+      url: string;
+      bundleLoadedFromServer: boolean;
+    };
+    const { url, bundleLoadedFromServer } = getDevServer();
+    return bundleLoadedFromServer ? url.match(/^https?:\/\/([^:/]+)/)?.[1] : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const host =
+  Platform.OS === "web" ? globalThis.location?.hostname : (Constants.expoConfig?.hostUri?.split(":")[0] ?? devServer());
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? (host ? `http://${host}:8787` : "http://localhost:8787")).replace(/\/$/, "");
 
 export type Stage = "Funding" | "Active" | "Repaid";
