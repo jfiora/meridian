@@ -10,7 +10,7 @@ Meridian connects investors and issuers through revenue-backed notes. The operat
 
 ## Users and workflows
 
-Investors discover notes, review terms, verify eligibility, purchase tickets and manage payouts. Issuers and authorized administrators use contextual tools for issuance, funding, collateral and compliance. The review environment uses Cardano Preprod and test assets.
+Investors discover notes, review terms, verify eligibility, purchase tickets and manage payouts. Issuers and authorized administrators use contextual tools for issuance, funding, collateral and compliance. Cardano Preprod uses test assets.
 
 ## Product requirements
 

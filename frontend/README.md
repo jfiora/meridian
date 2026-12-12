@@ -41,7 +41,6 @@ The Vercel deployment is defined in [vercel.json](vercel.json). Its build bundle
 - [Architecture and components](docs/ARCHITECTURE.md)
 - [Wallet and transaction flows](docs/FLOWS.md)
 - [Data and troubleshooting](docs/DATA.md)
-- [QA and repository synchronization](docs/QA-REPORT.md)
 - [Product context](../PRODUCT.md) and [Quantum design system](../DESIGN.md)
 - [Meridian protocol](../spec/meridian.md), [CIP-113 integration](../spec/cip113.md) and [repository instructions](../AGENTS.md)
 
