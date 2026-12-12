@@ -3,8 +3,7 @@
 // behind it. Tap the card to open it; tap the turn button to flip it.
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Animated, Image, Platform, Pressable, View, type ImageSourcePropType } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import { Animated, Image, Pressable, View, type ImageSourcePropType } from "react-native";
 
 import { Icon } from "@/components/Icon";
 import { PressScale } from "@/components/motion";
@@ -13,39 +12,29 @@ import { PHOTOS } from "@/data/photos";
 import type { Note } from "@/lib/api";
 import { radius, space } from "@/theme";
 
+// The brand's own light theme ("paper", brand/tokens): documents and notes.
 export const paper = {
-  bg: "#F3EDE2",
-  bgBack: "#ECE4D6",
-  ink: "#1E1B24",
-  muted: "#6B6475",
-  line: "rgba(30,27,36,0.14)",
-  gold: "#A8681C",
-  green: "#2F8A5B",
-  track: "rgba(30,27,36,0.10)",
+  bg: "#FFFFFF",
+  bgBack: "#EEEAF4", // Quartz
+  ink: "#141318", // Quantum
+  muted: "#5E5870", // Dusk
+  line: "#DDD8E6",
+  accent: "#4E4766", // Deep Violet
+  gold: "#8C5C10", // Horizon Gold, for text on light
+  risk: "#B23E2B",
+  track: "#DDD8E6",
 } as const;
-
-export const serif = Platform.select({ ios: "Georgia", default: "serif" });
-
-/** Engraved wavy lines in a corner, like the guilloche on a printed bond. */
-function Guilloche({ w }: { w: number }) {
-  const lines = Array.from({ length: 7 }, (_, i) => {
-    const y = 10 + i * 7;
-    let d = `M${w * 0.45} ${y}`;
-    for (let x = w * 0.45; x <= w; x += 12) d += ` Q${x + 6} ${y + (i % 2 ? 5 : -5)} ${x + 12} ${y}`;
-    return <Path key={i} d={d} stroke={paper.gold} strokeWidth={0.6} opacity={0.22} fill="none" />;
-  });
-  return <Svg width={w} height={64} style={{ position: "absolute", top: 0, left: 0 }} pointerEvents="none">{lines}</Svg>;
-}
 
 /** One face of the paper: cream stock, a double engraved frame. */
 function Sheet({ children, back, w }: { children: ReactNode; back?: boolean; w: number }) {
   return (
     <View style={{
       flex: back ? 1 : undefined, backgroundColor: back ? paper.bgBack : paper.bg, borderRadius: radius.xl, padding: 6,
-      shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 6,
+      shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, elevation: 4,
     }}>
       <View style={{ flex: back ? 1 : undefined, borderRadius: radius.xl - 4, borderWidth: 1, borderColor: paper.line, padding: 14, gap: space.sm, overflow: "hidden" }}>
-        {w > 0 && <Guilloche w={w} />}
+        {/* The Meridian symbol as a faint watermark, like the seal on a printed note. */}
+        <Image source={require("../../assets/brand/meridian-symbol-light.png")} style={{ position: "absolute", right: -28, top: -28, width: 140, height: 140, opacity: 0.07 }} />
         {children}
       </View>
     </View>
@@ -55,12 +44,11 @@ function Sheet({ children, back, w }: { children: ReactNode; back?: boolean; w: 
 /** A company's picture; while there is none, its colour with its initial. */
 export function CompanyImage({ note, height, round }: { note: Note; height: number; round?: number }) {
   const src: ImageSourcePropType | null = PHOTOS[note.company]?.src ?? (note.profile?.image ? { uri: note.profile.image } : null);
-  const tint = note.profile?.tint ?? "#6F687E";
   return (
-    <View style={{ height, borderRadius: round ?? radius.lg, overflow: "hidden", backgroundColor: tint }}>
+    <View style={{ height, borderRadius: round ?? radius.lg, overflow: "hidden", backgroundColor: paper.bgBack }}>
       {src
         ? <Image source={src} resizeMode="cover" style={{ width: "100%", height: "100%" }} accessibilityIgnoresInvertColors />
-        : <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><T v="display" c="rgba(20,19,24,0.55)">{note.company[0]}</T></View>}
+        : <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><T v="display" c={paper.accent}>{note.company[0]}</T></View>}
     </View>
   );
 }
@@ -103,10 +91,10 @@ export function PaperCard({ front, back, onOpen, label }: { front: ReactNode; ba
           onPress={flip}
           style={{
             position: "absolute", right: 14, bottom: 14, width: 36, height: 36, borderRadius: 18,
-            backgroundColor: paper.ink, alignItems: "center", justifyContent: "center",
+            backgroundColor: paper.accent, alignItems: "center", justifyContent: "center",
           }}
         >
-          <Icon name="rotate" size={18} tint={paper.bg} weight={2} />
+          <Icon name="rotate" size={18} tint="#FFFFFF" weight={2} />
       </Pressable>
     </Animated.View>
   );

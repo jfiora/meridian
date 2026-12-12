@@ -6,7 +6,7 @@ import { View } from "react-native";
 
 import { Icon, type IconName } from "@/components/Icon";
 import { useExpand } from "@/components/expand";
-import { CompanyImage, PaperCard, paper, serif } from "@/components/paper";
+import { CompanyImage, PaperCard, paper } from "@/components/paper";
 import { PHOTOS } from "@/data/photos";
 import { T, s, statusOf, type Status } from "@/components/ui";
 import { money, useStore, type Activity, type Note, type Position } from "@/data/store";
@@ -25,7 +25,7 @@ export function positionStatus(position: Position, note: Note): Status {
 
 /** A slanted ink stamp: the note's status, printed on the paper. */
 function Stamp({ status }: { status: Status }) {
-  const ink = status === "Raising" ? paper.gold : status === "Late" ? "#B4493A" : status === "Paid back" ? paper.muted : paper.green;
+  const ink = status === "Raising" ? paper.gold : status === "Late" ? paper.risk : status === "Paid back" ? paper.muted : paper.accent;
   return (
     <View style={{ transform: [{ rotate: "-6deg" }], borderWidth: 1.5, borderColor: ink, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 }}
       accessibilityLabel={`Status: ${status}`}>
@@ -53,17 +53,16 @@ function CompanyBack({ note }: { note: Note }) {
   const p = note.profile;
   return (
     <View style={{ gap: space.sm, flex: 1 }}>
-      <Eyebrow>THE COMPANY</Eyebrow>
-      <T v="heading" c={paper.ink} style={{ fontFamily: serif, fontSize: 20 }}>{note.company}</T>
+      <T v="heading" c={paper.ink} style={{ fontSize: 20 }}>{note.company}</T>
       <T v="bodyS" c={paper.ink} lines={3}>{note.blurb}</T>
       {p && (
         <>
           <T v="bodyS" c={paper.muted}>{`Since ${p.founded} · ${p.employees} people · ${p.customers}`}</T>
           <View style={{ gap: 6 }}>
-            <T v="caption" c={paper.muted}>WHERE THE MONEY GOES</T>
+            <T v="caption" c={paper.muted}>Where the money goes</T>
             <View style={{ flexDirection: "row", height: 8, borderRadius: 4, overflow: "hidden", gap: 2 }}>
               {p.useOfFunds.map((f, i) => (
-                <View key={f.label} style={{ flex: f.pct, backgroundColor: [paper.ink, paper.gold, paper.green, paper.muted][i % 4] }} />
+                <View key={f.label} style={{ flex: f.pct, backgroundColor: [paper.accent, paper.gold, paper.muted, paper.line][i % 4] }} />
               ))}
             </View>
             <T v="bodyS" c={paper.ink} lines={1}>{`${p.useOfFunds[0].pct}% ${p.useOfFunds[0].label.toLowerCase()}`}</T>
@@ -100,7 +99,7 @@ export function PositionCard({ position }: { position: Position }) {
             <View style={{ width: 56 }}><CompanyImage note={note} height={56} round={12} /></View>
             <View style={{ flex: 1, gap: 2 }}>
               <Eyebrow>{`YOUR NOTE · ${note.code}`}</Eyebrow>
-              <T v="heading" c={paper.ink} lines={1} style={{ fontFamily: serif, fontSize: 20 }}>{note.company}</T>
+              <T v="heading" c={paper.ink} lines={1} style={{ fontSize: 20 }}>{note.company}</T>
             </View>
             <Stamp status={status} />
           </View>
@@ -113,10 +112,10 @@ export function PositionCard({ position }: { position: Position }) {
           ) : (
             <>
               <View style={s.baseline}>
-                <T v="heading" c={paper.green}>{money(Math.min(position.received, back), false)}</T>
+                <T v="heading" c={paper.accent}>{money(Math.min(position.received, back), false)}</T>
                 <T c={paper.muted}>of {money(back, false)} back</T>
               </View>
-              <Bar value={progress} tint={paper.green} />
+              <Bar value={progress} tint={paper.accent} />
               <T v="bodyS" c={paper.muted} style={{ paddingRight: 44 }}>
                 {status === "Paid back" ? "Paid back in full" : `${pct}% paid back · you invested ${money(position.invested)}`}
               </T>
@@ -147,7 +146,7 @@ export function NoteCard({ note }: { note: Note }) {
           <View style={[s.between, { alignItems: "flex-start" }]}>
             <View style={{ gap: 2, flex: 1 }}>
               <Eyebrow>{`REVENUE NOTE · ${note.code}`}</Eyebrow>
-              <T v="title" c={paper.ink} style={{ fontFamily: serif, fontSize: 24, lineHeight: 30 }}>{note.company}</T>
+              <T v="title" c={paper.ink} style={{ fontSize: 24, lineHeight: 30 }}>{note.company}</T>
               <T v="bodyS" c={paper.muted}>{`${industry(note)} · ${note.profile?.city ?? place(note)}`}</T>
             </View>
             <Stamp status={status} />

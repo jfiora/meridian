@@ -5,7 +5,7 @@ import { View } from "react-native";
 import { industry, months, multiple, place } from "@/components/cards";
 import { Facts, LiveRaise, PaymentHistory, PayoutSim, RiskGrade, SalesChart, Team, UseOfFunds } from "@/components/charts";
 import { FadeIn, useCountUp } from "@/components/motion";
-import { CompanyImage, serif } from "@/components/paper";
+import { CompanyImage } from "@/components/paper";
 import { Badge, Button, Card, Details, ExpandingButton, Row, Screen, SectionTitle, T, statusOf } from "@/components/ui";
 import { PHOTOS } from "@/data/photos";
 import { money, PAYMENT_EVERY, useStore } from "@/data/store";
@@ -32,12 +32,13 @@ export default function NoteDetail() {
   const mine = positions.find((x) => x.noteId === note.id);
   const raising = note.stage === "Funding";
   const k = (n: number) => (n < 1000 ? `$${Math.round(n)}` : `$${Math.round(n / 1000)}K`);
-  let i = 0;
+  // Sections are separated by a hairline and whitespace, not boxed in cards:
+  // the one card on this page is the promise.
   const section = (title: string, body: ReactNode) => (
-    <FadeIn delay={Math.min(++i, 6) * 70} style={{ gap: space.md }}>
+    <View style={{ gap: space.md, borderTopWidth: 1, borderTopColor: color.line, paddingTop: space.lg }}>
       <SectionTitle title={title} />
       {body}
-    </FadeIn>
+    </View>
   );
 
   const invest = raising && note.open;
@@ -67,7 +68,7 @@ export default function NoteDetail() {
       <FadeIn style={{ gap: space.md }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
           <View style={{ flex: 1, gap: 4 }}>
-            <T v="display" style={{ fontFamily: serif }}>{note.company}</T>
+            <T v="display">{note.company}</T>
             <T v="bodyS" c={color.textMuted}>{`${industry(note)} · ${p?.city ?? place(note)}`}</T>
           </View>
           <Badge status={statusOf(note.stage)} />
@@ -76,7 +77,7 @@ export default function NoteDetail() {
         {p && <Facts p={p} />}
       </FadeIn>
 
-      <FadeIn delay={60}>
+      <FadeIn delay={80}>
         <Card style={{ gap: space.md, padding: 24 }}>
           <View style={{ gap: 4 }}>
             <T c={color.textMuted}>For every $1,000 you invest, you get back up to</T>
@@ -99,13 +100,7 @@ export default function NoteDetail() {
         </Card>
       </FadeIn>
 
-      {raising && (
-        <FadeIn delay={120}>
-          <Card style={{ gap: space.md }}>
-            <LiveRaise note={note} />
-          </Card>
-        </FadeIn>
-      )}
+      {raising && section("Raised so far", <LiveRaise note={note} />)}
 
       {raising && section("What your money could do", <PayoutSim note={note} />)}
 
