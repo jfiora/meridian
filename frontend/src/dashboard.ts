@@ -1,3 +1,5 @@
+import { animateFigure, animateMotion } from "./motion";
+
 type Snapshot = {
   terms: { issuer: string };
   stage: { kind: "funding" } | { kind: "active"; raised: bigint; paid: bigint };
@@ -15,6 +17,12 @@ export function percent(value: bigint, total: bigint) {
 }
 
 function capitalMetrics(target: HTMLElement, funded: bigint, repaid: bigint) {
+  const figures = target.querySelectorAll<HTMLElement>("dd");
+  if (figures.length === 2) {
+    animateFigure(figures[0], funded, dollars);
+    animateFigure(figures[1], repaid, dollars);
+    return;
+  }
   const metrics = document.createElement("dl");
   metrics.className = "capital-metrics";
   for (const [label, amount] of [["Funded capital", funded], ["Repaid capital", repaid]] as const) {
@@ -23,7 +31,7 @@ function capitalMetrics(target: HTMLElement, funded: bigint, repaid: bigint) {
     caption.className = "financial-label";
     caption.textContent = label;
     const figure = document.createElement("dd");
-    figure.textContent = dollars(amount);
+    animateFigure(figure, amount, dollars);
     metric.append(caption, figure);
     metrics.append(metric);
   }
@@ -33,12 +41,13 @@ function capitalMetrics(target: HTMLElement, funded: bigint, repaid: bigint) {
   target.replaceChildren(metrics, scope);
 }
 
-function allocationDonut(target: HTMLElement, issuers: ChartRow[], total: bigint) {
+function allocationDonut(target: HTMLElement, issuers: ChartRow[], total: bigint, issuerCount: number) {
   if (total <= 0n) {
     target.textContent = "No funded capital to allocate.";
     return;
   }
 
+  const firstDraw = !target.querySelector(".allocation-ring");
   const namespace = "http://www.w3.org/2000/svg";
   const ring = document.createElementNS(namespace, "svg");
   ring.setAttribute("viewBox", "0 0 120 120");
@@ -61,17 +70,14 @@ function allocationDonut(target: HTMLElement, issuers: ChartRow[], total: bigint
   legend.className = "allocation-legend";
   const tooltip = document.createElement("p");
   tooltip.className = "allocation-tooltip muted";
-  const description = `${issuers.length} ${issuers.length === 1 ? "issuer" : "issuers"} · share of closed raises`;
+  const description = `${issuerCount} ${issuerCount === 1 ? "issuer" : "issuers"} · share of closed raises`;
   tooltip.textContent = description;
 
   let offset = 0;
-  const palette = ["var(--accent)", "#9487b2", "#72658f", "#9c93a9", "#514762"];
-  for (const [index, row] of issuers.entries()) {
+  for (const row of issuers) {
     const portion = Number(row.value * 1_000_000n / total) / 10_000;
-    const color = palette[index % palette.length];
     const band = createBand();
     band.classList.add("allocation-segment");
-    band.style.setProperty("--series-color", color);
     const span = portion >= 100 ? 100 : Math.max(0, portion - Math.min(.8, portion / 3));
     band.setAttribute("stroke-dasharray", `${span} 100`);
     band.setAttribute("stroke-dashoffset", String(-offset));
@@ -80,7 +86,6 @@ function allocationDonut(target: HTMLElement, issuers: ChartRow[], total: bigint
     const key = document.createElement("button");
     key.className = "allocation-key";
     key.type = "button";
-    key.style.setProperty("--series-color", color);
     const label = document.createElement("span");
     label.textContent = row.label;
     const share = document.createElement("strong");
@@ -111,6 +116,7 @@ function allocationDonut(target: HTMLElement, issuers: ChartRow[], total: bigint
   }
   chart.append(ring, legend);
   target.replaceChildren(chart, tooltip);
+  if (firstDraw) animateMotion(ring, [{ opacity: .45, scale: ".98" }, { opacity: 1, scale: "1" }], "figure");
 }
 
 export function renderOverview(vaults?: readonly Snapshot[], names?: ReadonlyMap<string, string>) {
@@ -133,9 +139,15 @@ export function renderOverview(vaults?: readonly Snapshot[], names?: ReadonlyMap
   }
   capitalMetrics(capital, funded, repaid);
   const issuers = Array.from(byIssuer).sort((a, b) => a[1] === b[1] ? 0 : a[1] > b[1] ? -1 : 1);
-  allocationDonut(allocation, issuers.map(([issuer, value]) => ({
+  const labeled = issuers.slice(0, issuers.length > 4 ? 3 : 4).map(([issuer, value]) => ({
     label: names?.get(issuer) ?? (issuer.length > 20 ? `${issuer.slice(0, 8)}…${issuer.slice(-6)}` : issuer),
     detail: issuer,
     value,
-  })), funded);
+  }));
+  const additional = issuers.slice(labeled.length);
+  if (additional.length) {
+    labeled.push({ label: "Other", detail: `${additional.length} additional issuers`,
+      value: additional.reduce((total, [, value]) => total + value, 0n) });
+  }
+  allocationDonut(allocation, labeled, funded, issuers.length);
 }

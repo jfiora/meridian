@@ -2,32 +2,36 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#141318" />
-    <link rel="icon" href="/brand/meridian-symbol-notification.svg" type="image/svg+xml" />
+    <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml" />
     <title>Meridian (preprod)</title>
+    <link rel="preload" href="/brand/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/styles/tokens.css" />
     <link rel="stylesheet" href="/src/styles/global.css" />
     <link rel="stylesheet" href="/src/styles/layout.css" />
     <link rel="stylesheet" href="/src/styles/components.css" />
     <link rel="stylesheet" href="/src/styles/dashboard.css" />
     <link rel="stylesheet" href="/src/styles/workspace.css" />
+    <link rel="stylesheet" href="/src/styles/motion.css" />
+    <link rel="stylesheet" href="/src/styles/accessibility.css" />
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to Main Content</a>
     <header class="masthead shell">
-      <h1><a href="#dashboard-title"><img src="/brand/meridian-horizontal-dark.svg" alt="Meridian" width="150" /></a></h1>
+      <h1><a href="#dashboard-title" translate="no"><img src="/brand/meridian-horizontal-dark.svg" alt="Meridian" width="150" height="54" fetchpriority="high" /></a></h1>
       <nav class="top-nav" aria-label="Meridian">
-        <a href="#portfolio-title" id="nav-portfolio">Portfolio</a>
-        <a href="#notes-title" id="nav-explore">Explore</a>
-        <a href="#activity-title" id="nav-activity">Activity</a>
-        <a href="#wallet-view-title" id="nav-wallet">Wallet</a>
+        <a href="#portfolio-title" id="nav-portfolio"><svg class="nav-tab-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1v-8Z"/></svg>Portfolio</a>
+        <a href="#notes-title" id="nav-explore"><svg class="nav-tab-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/></svg>Explore</a>
+        <a href="#activity-title" id="nav-activity"><svg class="nav-tab-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</a>
+        <a href="#wallet-view-title" id="nav-wallet"><svg class="nav-tab-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/></svg>Wallet</a>
       </nav>
       <div class="header-actions">
         <span class="badge network-badge">Cardano preprod</span>
         <details class="wallet-menu">
           <summary id="wallet-title">
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="5" width="14" height="10" rx="2"/><path d="M17 8h-4a2 2 0 0 0 0 4h4"/></svg>
-            Wallet
+            <span id="wallet-header-status" class="wallet-header-status" role="status">Wallet</span>
           </summary>
           <div id="wallet-controls" class="wallet-popover">
             <div class="wallet-connection">
@@ -51,7 +55,10 @@
               <div class="operation-content">
                 <p class="muted">Use this address to receive test assets from another wallet on Cardano Preprod.</p>
                 <code id="wallet-address"></code>
-                <button id="wallet-copy" class="button-secondary" type="button" disabled>Copy address</button>
+                <button id="wallet-copy" class="button-secondary" type="button" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path class="copy-paper" d="M6 6h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1Zm-2 8H3V3h11v1"/>
+                    <path class="copy-check" d="m4 10 4 4 8-8"/>
+                  </svg>Copy address</button>
                 <p id="wallet-copy-status" class="muted" role="status"></p>
               </div>
             </details>
@@ -63,7 +70,7 @@
                 <summary>Manage allow-list</summary>
                 <div class="operation-content">
                   <label class="field" for="kyc-addr">Investor address
-                    <input id="kyc-addr" placeholder="addr_test1…" />
+                    <input id="kyc-addr" name="kyc-addr" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="addr_test1…" />
                   </label>
                   <button id="kyc-add" class="button-secondary" disabled>Add to allow-list (admin only)</button>
                 </div>
@@ -83,7 +90,7 @@
         </details>
       </div>
     </header>
-    <main class="shell">
+    <main class="shell" id="main-content" tabindex="-1">
       <section id="wallet-view" class="investor-view" aria-labelledby="wallet-view-title" hidden>
         <div class="section-header"><h2 id="wallet-view-title" tabindex="-1">Wallet</h2><span class="badge network-badge">Test assets</span></div>
         <div class="section-header wallet-network-status"><p id="provider-status" class="muted" role="status">Checking Cardano Preprod…</p><button id="provider-refresh" class="button-secondary" type="button" hidden>Retry connection</button></div>
@@ -95,9 +102,7 @@
         <div id="wallet-view-controls"></div>
       </section>
       <div class="operation-feedback" hidden>
-        <button type="button" class="meridian-mark" aria-label="Animate Meridian logo">
-          <img src="/brand/meridian-symbol-notification.svg" alt="" width="40" height="40" />
-        </button>
+        <img class="meridian-mark" src="/brand/meridian-symbol-dark.svg" alt="" width="40" height="40" />
         <p id="latest-operation" role="status"></p>
         <a id="operation-link" target="_blank" rel="noopener noreferrer" hidden>View transaction</a>
       </div>
@@ -108,15 +113,15 @@
           <section class="panel"><p class="financial-label">Cost at issue</p><p class="metric" id="portfolio-cost">—</p><p class="muted">Current holdings valued at their original unit price.</p></section>
           <section class="panel"><p class="financial-label">Ready to claim</p><p class="metric claimable" id="portfolio-claimable">—</p></section>
         </div>
-        <h3>Positions</h3>
-        <div id="portfolio-positions" class="investor-positions" aria-live="polite"><p class="muted">Connect a wallet to see your positions.</p></div>
+        <h3 id="positions-title">Positions</h3>
+        <div id="portfolio-positions" class="investor-positions notes-list" aria-live="polite"><p class="muted">Connect a wallet to see your positions.</p></div>
       </section>
       <div id="explore-view">
         <div class="overview" id="financial-overview" aria-busy="true">
           <section class="capital-panel" aria-labelledby="dashboard-title">
             <div class="capital-heading">
-              <h2 class="financial-label" id="capital-title">Capital overview</h2>
-              <h3 class="intro" id="dashboard-title">Revenue-backed notes</h3>
+              <p class="financial-label" id="capital-title">Capital overview</p>
+              <h2 class="intro" id="dashboard-title" tabindex="-1">Revenue-backed notes</h2>
             </div>
             <div id="capital-chart" class="chart-content"><p class="chart-skeleton">Loading capital data…</p></div>
           </section>
@@ -128,16 +133,23 @@
 
         <section class="explore-section" aria-labelledby="notes-title">
           <div class="section-header">
-            <h2 id="notes-title">Explore notes</h2>
+            <h2 id="notes-title" tabindex="-1">Explore notes</h2>
             <div class="button-group">
-              <label class="field" for="note-filter">Status
-                <select id="note-filter"><option value="all">All notes</option><option value="funding">Raising now</option><option value="closing">Closing soon</option><option value="repaying">Repaying</option><option value="repaid">Paid back</option></select>
+              <label class="field desktop-note-filter" for="note-filter">Status
+                <select id="note-filter" name="status"><option value="all">All notes</option><option value="funding">Raising now</option><option value="closing">Closing soon</option><option value="repaying">Repaying</option><option value="repaid">Paid back</option></select>
               </label>
               <button id="refresh" class="button-secondary">Refresh</button>
-              <button id="open-create" type="button">Create note</button>
+              <button id="open-create" type="button"><span>Create note</span></button>
             </div>
           </div>
-          <p class="muted" id="notes-filter-empty" hidden>No notes match this filter.</p>
+          <div class="button-group workspace-filters mobile-note-filters" id="mobile-note-filters" role="group" aria-label="Investment status">
+            <button type="button" class="button-secondary" data-note-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="button-secondary" data-note-filter="funding" aria-pressed="false">Raising now</button>
+            <button type="button" class="button-secondary" data-note-filter="closing" aria-pressed="false">Closing soon</button>
+            <button type="button" class="button-secondary" data-note-filter="repaying" aria-pressed="false">Paying back</button>
+            <button type="button" class="button-secondary" data-note-filter="repaid" aria-pressed="false">Paid back</button>
+          </div>
+          <p class="muted" id="notes-filter-empty" role="status" hidden>No notes match this filter.</p>
           <div id="notes" aria-busy="true"><p class="chart-skeleton">Loading notes…</p></div>
         </section>
 
@@ -168,6 +180,8 @@
             <span class="badge" id="note-detail-status"></span>
             <h3 id="note-dialog-title"></h3>
             <p class="muted" id="note-dialog-description" hidden></p>
+            <p class="muted" id="note-detail-city" hidden></p>
+            <p class="financial-label" id="note-detail-sample" hidden>Includes illustrative company data</p>
           </div>
           <section class="note-detail-highlight" aria-label="Maximum repayment">
             <p class="financial-label">Maximum repayment per 1,000 tUSDCx</p>
@@ -197,9 +211,14 @@
             <h3>How you get paid</h3>
             <p>Payments depend on issuer revenue and stop at the contractual repayment cap.</p>
           </section>
+          <section id="note-dialog-sales" class="note-detail-sales" aria-label="Monthly revenue"></section>
           <section class="note-detail-sales">
-            <h3>Monthly revenue</h3>
-            <p class="muted">Monthly revenue history is unavailable for this note.</p>
+            <h3>Where the money goes</h3>
+            <p class="muted" id="note-detail-purpose"></p>
+          </section>
+          <section class="note-detail-sales">
+            <h3>Who runs it</h3>
+            <p class="muted" id="note-detail-team"></p>
           </section>
           <details class="note-detail-sales" id="note-detail-terms">
             <summary>All terms</summary>
@@ -214,52 +233,72 @@
             <dl class="investor-terms" id="note-dialog-chain"></dl>
           </section>
         </div>
-        <div class="dialog-footer" id="note-invest-footer" hidden><button id="note-invest" type="button" aria-haspopup="dialog">Invest</button><p class="muted" id="note-invest-availability" hidden></p></div>
+        <div class="dialog-footer" id="note-invest-footer" hidden><button id="note-invest" type="button" aria-haspopup="dialog">Invest</button></div>
       </dialog>
       <dialog id="invest-dialog" class="invest-dialog" aria-labelledby="invest-title">
         <form id="invest-review">
-          <div class="dialog-header"><h2 id="invest-title">Review investment</h2><button id="invest-cancel" type="button" class="button-secondary" autofocus>Cancel</button></div>
+          <div class="dialog-header"><h2 id="invest-title" tabindex="-1"></h2><button id="invest-cancel" type="button" class="button-secondary">Close</button></div>
           <div class="invest-review-content">
-            <dl class="investor-terms" id="invest-terms"></dl>
-            <p class="muted">Payments depend on issuer revenue. You can lose part or all of your capital. Network fees are shown by your wallet.</p>
-            <label class="invest-consent"><input type="checkbox" required> I understand the investment risks.</label>
+            <img id="invest-photo" class="note-photo" alt="" width="640" height="190" decoding="async" referrerpolicy="no-referrer" hidden />
+            <div id="invest-quote" class="invest-quote">
+              <p class="muted" id="invest-issuer"></p>
+              <p class="metric" id="invest-total"></p>
+              <div id="invest-quantity-panel">
+                <p class="muted" id="invest-available"></p>
+                <div class="button-group invest-presets" aria-label="Ticket presets" id="invest-presets" role="group"></div>
+                <label class="field" for="invest-quantity">Tickets<input id="invest-quantity" name="tickets" autocomplete="off" aria-describedby="invest-available invest-validation" inputmode="numeric" maxlength="24" required /></label>
+                <p id="invest-validation" class="muted" role="status"></p>
+              </div>
+              <dl class="investor-terms" id="invest-terms"></dl>
+              <div id="invest-acknowledgement" hidden>
+                <label class="invest-consent"><input type="checkbox" id="invest-consent" name="risk-understood"> I understand that payments depend on the issuer’s sales and that I could lose some or all of my investment.</label>
+                <p class="muted">Lace shows the transaction and network fee before signing.</p>
+              </div>
+            </div>
+            <section id="invest-receipt" class="invest-receipt" hidden>
+              <img src="/brand/meridian-symbol-dark.svg" alt="" width="112" height="112" />
+              <p id="invest-status" role="status"></p>
+              <a id="invest-explorer" target="_blank" rel="noopener noreferrer" hidden>View receipt on Cardanoscan</a>
+              <a id="invest-done" href="#portfolio-title" hidden>Go to portfolio</a>
+            </section>
           </div>
-          <div class="dialog-footer"><button type="submit">Continue to wallet</button></div>
+          <div class="dialog-footer" id="invest-footer"><button id="invest-back" type="button" class="button-secondary" hidden>Back</button><button id="invest-submit" type="submit">Review investment</button></div>
         </form>
       </dialog>
       <dialog id="create-dialog" aria-labelledby="create-title">
         <div class="dialog-header">
           <h2 id="create-title">Create a note</h2>
-          <button id="close-create" type="button" class="button-secondary" aria-label="Close create note" autofocus>Close</button>
+          <button id="close-create" type="button" class="button-secondary" aria-label="Close create note">Close</button>
         </div>
         <div class="create-layout">
           <div class="create-fields">
             <fieldset>
               <legend>Company information</legend>
               <div class="fields company-fields">
-                <label class="field" for="c-name">Company<input id="c-name" value="Acme Route Optimizer" /></label>
-                <label class="field" for="c-sector">Sector<input id="c-sector" value="B2B SaaS · Logistics" /></label>
-                <label class="field" for="c-revenue">Revenue<input id="c-revenue" value="$3.0M ARR" /></label>
-                <label class="field field-wide" for="c-desc">Description<input id="c-desc" value="Route planning for mid-size delivery fleets in LatAm." /></label>
+                <label class="field" for="c-name">Company<input id="c-name" name="c-name" autocomplete="off" value="Acme Route Optimizer" /></label>
+                <label class="field" for="c-sector">Sector<input id="c-sector" name="c-sector" autocomplete="off" value="B2B SaaS · Logistics" /></label>
+                <label class="field" for="c-revenue">Revenue<input id="c-revenue" name="c-revenue" autocomplete="off" value="$3.0M ARR" /></label>
+                <label class="field field-wide" for="c-desc">Description<input id="c-desc" name="c-desc" autocomplete="off" value="Route planning for mid-size delivery fleets in LatAm." /></label>
               </div>
             </fieldset>
             <fieldset>
               <legend>Financing terms</legend>
               <div class="fields">
-                <label class="field" for="price">Price per unit ($)<input id="price" value="100" inputmode="decimal" /></label>
-                <label class="field" for="max">Max units<input id="max" value="100" inputmode="numeric" /></label>
-                <label class="field" for="cap">Cap (×)<input id="cap" value="1.10" inputmode="decimal" /></label>
-                <label class="field" for="reserve">Reserve (%)<input id="reserve" value="5" inputmode="decimal" /></label>
+                <label class="field" for="price">Price per unit ($)<input id="price" name="price" autocomplete="off" value="100" inputmode="decimal" /></label>
+                <label class="field" for="max">Max units<input id="max" name="max" autocomplete="off" value="100" inputmode="numeric" /></label>
+                <label class="field" for="cap">Cap (×)<input id="cap" name="cap" autocomplete="off" value="1.10" inputmode="decimal" /></label>
+                <label class="field" for="reserve">Reserve (%)<input id="reserve" name="reserve" autocomplete="off" value="5" inputmode="decimal" /></label>
                 <label class="field field-wide" for="collateral">Collateral (tUSDCx)
-                  <input id="collateral" value="1000" inputmode="decimal" title="Pledged with the note: back to you on repayment, to the trustee on default" />
+                  <input id="collateral" name="collateral" autocomplete="off" value="1000" inputmode="decimal" aria-describedby="collateral-help" />
+                  <small id="collateral-help">Returned to the issuer after repayment, or transferred to the trustee after default.</small>
                 </label>
               </div>
             </fieldset>
             <fieldset>
               <legend>Timing</legend>
               <div class="fields">
-                <label class="field" for="window">Funding window (min)<input id="window" value="30" inputmode="numeric" /></label>
-                <label class="field" for="maturity">Maturity (min)<input id="maturity" value="60" inputmode="numeric" /></label>
+                <label class="field" for="window">Funding window (min)<input id="window" name="window" autocomplete="off" value="30" inputmode="numeric" /></label>
+                <label class="field" for="maturity">Maturity (min)<input id="maturity" name="maturity" autocomplete="off" value="60" inputmode="numeric" /></label>
               </div>
             </fieldset>
           </div>

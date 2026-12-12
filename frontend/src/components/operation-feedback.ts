@@ -1,0 +1,43 @@
+import { appendActivity } from "../workspace";
+
+const $ = (id: string) => document.getElementById(id)!;
+
+export function setLoading(id: string, active: boolean) {
+  $(id).toggleAttribute("data-loading", active);
+}
+
+export function purchaseFeedback(message: string, link?: string, confirmed = false, pending = false) {
+  setLoading("invest-status", pending);
+  $("invest-status").textContent = message;
+  const explorer = $("invest-explorer") as HTMLAnchorElement;
+  explorer.hidden = !link;
+  if (link) explorer.href = link;
+  else explorer.removeAttribute("href");
+  $("invest-done").hidden = !confirmed;
+}
+
+export function log(msg: string, friendly?: string, amount?: string) {
+  const date = new Date();
+  appendActivity(msg, date, amount);
+  $("latest-operation").parentElement!.hidden = false;
+  const transaction = /^(.*): (awaiting wallet signature|signed|submitting|delivery unknown|submitted|pending|confirmed|failed on-chain|expired|rejected|failed) (https:\/\/preprod\.cardanoscan\.io\/transaction\/[a-f0-9]{64})\b/i.exec(msg);
+  $("latest-operation").textContent = friendly ?? (transaction
+    ? `${transaction[1]} ${transaction[2]}.${transaction[2] === "submitted" ? " Waiting for a block on Cardano Preprod." : ""}` : msg);
+  const pending = /^(?:awaiting wallet signature|signed|submitting|submitted|pending)$/.test(transaction?.[2] ?? "") ||
+    /: building$|^Allow-list: proposing|^Testnet KYC: verifying/.test(msg);
+  setLoading("latest-operation", pending);
+  const link = $("operation-link") as HTMLAnchorElement;
+  link.hidden = !transaction;
+  if (transaction) link.href = transaction[3];
+  else link.removeAttribute("href");
+  if (msg.startsWith("Buy: ")) {
+    const confirmed = transaction?.[2] === "confirmed";
+    purchaseFeedback(confirmed ? "You’re in! Your purchase was confirmed on Cardano Preprod."
+      : $("latest-operation").textContent ?? "", transaction?.[3], confirmed, pending);
+  }
+  const entry = document.createElement("span");
+  entry.textContent = `${date.toLocaleTimeString()}  ${msg}\n`;
+  if (msg.includes(": submitted ")) entry.className = "log-submitted";
+  if (msg.includes(": ✗ ")) entry.className = "log-error";
+  $("log").prepend(entry);
+}

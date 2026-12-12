@@ -1,3 +1,6 @@
+import { setLoading } from "./components/operation-feedback";
+import type { NotePresentation } from "./presentation";
+import { animateFigure, animateMotion, captureLayout } from "./motion";
 
 type NoteProgress = { label: string; current: bigint; target: bigint };
 
@@ -8,7 +11,7 @@ type Position = {
   issueCost: bigint;
   claimable: bigint;
   status: string;
-  tone: string;
+  cardFront: string;
   cap: bigint;
   progress: NoteProgress;
 };
@@ -35,9 +38,12 @@ function progressMeter({ label, current, target }: NoteProgress) {
   return group;
 }
 
-export function renderPositions(connected: boolean, positions?: readonly Position[]) {
+export function renderPositions(connected: boolean, positions?: readonly Position[], animate = true,
+  openCompanyDetails?: (noteId: string, source: HTMLButtonElement) => void) {
   const list = element("portfolio-positions");
+  const move = captureLayout(Array.from(list.querySelectorAll<HTMLElement>("[data-position]")), card => card.dataset.position!);
   const focus = document.activeElement?.closest<HTMLElement>("[data-position]")?.dataset.position;
+  const restoreCompanyFocus = document.activeElement?.hasAttribute("data-company-details");
   list.replaceChildren();
   for (const [id, metric] of [
     ["portfolio-cost", positions?.reduce((sum, position) => sum + position.issueCost, 0n)],
@@ -45,7 +51,7 @@ export function renderPositions(connected: boolean, positions?: readonly Positio
     ["portfolio-cap", positions?.reduce((sum, position) => sum + position.cap, 0n)],
     ["wallet-invested", positions?.reduce((sum, position) => sum + position.issueCost, 0n)],
     ["wallet-claimable", positions?.reduce((sum, position) => sum + position.claimable, 0n)],
-  ] as const) element(id).textContent = connected && metric !== undefined ? formatAsset(metric) + " tUSDCx" : "—";
+  ] as const) animateFigure(element(id), connected ? metric : undefined, value => formatAsset(value) + " tUSDCx", animate);
 
   if (!positions?.length) {
     list.textContent = !connected ? "Connect a wallet to see your positions."
@@ -56,35 +62,10 @@ export function renderPositions(connected: boolean, positions?: readonly Positio
     const card = document.createElement("article");
     card.className = "note-card";
     card.dataset.position = position.noteId;
-    const front = document.createElement("div");
-    front.className = "note-front";
-    const header = document.createElement("header");
-    header.className = "note-company";
-    const title = document.createElement("h3");
-    title.textContent = position.title;
-    const badge = document.createElement("span");
-    badge.className = `badge badge-${position.tone}`;
-    badge.textContent = position.status;
-    header.append(title, badge);
-    const financials = document.createElement("div");
-    financials.className = "note-status";
-    const label = document.createElement("p");
-    label.className = "financial-label";
-    label.textContent = "Cost at issue";
-    const value = document.createElement("p");
-    value.className = "metric";
-    value.textContent = formatAsset(position.issueCost) + " tUSDCx";
-    const units = document.createElement("p");
-    units.className = "muted";
-    units.textContent = `${position.units} ${position.units === 1n ? "unit" : "units"}`;
-    const terms = document.createElement("dl");
-    terms.className = "investor-terms";
-    renderTerms(terms, [
-      ["Repayment cap", formatAsset(position.cap) + " tUSDCx"],
-      ["Claimable", formatAsset(position.claimable) + " tUSDCx"],
-    ]);
-    financials.append(label, value, units, progressMeter(position.progress), terms);
-    front.append(header, financials);
+    const faces = document.createElement("div");
+    faces.className = "note-faces";
+    // The same escaped card face produced for Explore.
+    faces.innerHTML = position.cardFront;
     const link = document.createElement("a");
     link.href = "#notes-title";
     link.textContent = "View note and actions";
@@ -101,33 +82,155 @@ export function renderPositions(connected: boolean, positions?: readonly Positio
     const actions = document.createElement("div");
     actions.className = "note-details note-card-controls";
     actions.append(link);
-    card.append(front, actions);
+    const companyDetails = document.createElement("button");
+    companyDetails.type = "button";
+    companyDetails.className = "button-secondary";
+    companyDetails.textContent = "Company details";
+    companyDetails.setAttribute("aria-haspopup", "dialog");
+    companyDetails.dataset.companyDetails = "";
+    companyDetails.addEventListener("click", () => openCompanyDetails?.(position.noteId, companyDetails));
+    actions.append(companyDetails);
+    card.append(faces, actions);
     list.append(card);
-    if (focus === position.noteId) link.focus({ preventScroll: true });
+    if (focus === position.noteId) (restoreCompanyFocus ? companyDetails : link).focus({ preventScroll: true });
   }
+  move(Array.from(list.querySelectorAll<HTMLElement>("[data-position]")));
 }
+
+type PurchaseQuote = {
+  title: string; image?: string; unitPrice: bigint; remaining: bigint; stable?: bigint; ada?: bigint; unavailable?: string;
+  initial: string; maxRepayment: (amount: bigint) => bigint; confirm: (units: bigint) => void;
+};
 
 export function makeInvestmentReview() {
-  const dialog = document.querySelector<HTMLDialogElement>("#invest-dialog")!;
-  const form = document.querySelector<HTMLFormElement>("#invest-review")!;
-  let submit: (() => void) | undefined;
+  const dialog = element("invest-dialog") as HTMLDialogElement;
+  const form = element("invest-review") as HTMLFormElement;
+  const input = element("invest-quantity") as HTMLInputElement;
+  const consent = element("invest-consent") as HTMLInputElement;
+  const submit = element("invest-submit") as HTMLButtonElement;
+  let quote: PurchaseQuote | undefined;
+  let stage: "quantity" | "review" | "status" = "quantity";
+  let pressedPreset: HTMLButtonElement | undefined;
+  const focusHeading = () => {
+    dialog.scrollTop = 0;
+    element("invest-title").focus({ preventScroll: true });
+  };
+
+  const stable = (value: bigint) => formatAsset(value) + " tUSDCx";
+  function update() {
+    if (!quote) return;
+    const value = input.value.trim();
+    const units = /^\d{1,24}$/.test(value) ? BigInt(value) : 0n;
+    const cost = units * quote.unitPrice;
+    const error = quote.unavailable ?? (quote.unitPrice <= 0n ? "This offer has no valid unit price."
+      : units < 1n ? "Enter a positive whole number of tickets."
+      : units > quote.remaining ? "There are not enough tickets remaining."
+      : quote.stable !== undefined && cost > quote.stable ? "Insufficient tUSDCx for this purchase."
+      : (quote.ada ?? 0n) <= 0n ? "Add test ADA to cover fees and the new position output." : "");
+    const validation = element("invest-validation");
+    if (validation.textContent !== error) validation.textContent = error;
+    input.setAttribute("aria-invalid", String(Boolean(error)));
+    const presets = Array.from(element("invest-presets").querySelectorAll<HTMLButtonElement>("button"));
+    const selection = pressedPreset ?? presets.find(preset => !preset.disabled && units === BigInt(preset.value));
+    for (const preset of presets) preset.setAttribute("aria-pressed", String(preset === selection));
+    element("invest-total").textContent = units > 0n ? stable(cost) : "—";
+    renderTerms(element("invest-terms"), [
+      ["Unit price", stable(quote.unitPrice)], ["Tickets", String(units)],
+      ["Tickets remaining", String(quote.remaining)],
+      ["You could get back up to", stable(quote.maxRepayment(cost))],
+      ["Network balance", quote.ada === undefined ? "—" : formatAsset(quote.ada) + " test ADA"],
+    ]);
+    submit.disabled = Boolean(error) || (stage === "review" && !consent.checked);
+    return error ? undefined : units;
+  }
+  function showStep(next: "quantity" | "review") {
+    stage = next;
+    element("invest-title").textContent = next === "quantity" ? "Choose tickets" : "Check and confirm";
+    element("invest-quantity-panel").hidden = next !== "quantity";
+    element("invest-acknowledgement").hidden = next !== "review";
+    element("invest-back").hidden = next !== "review";
+    submit.textContent = next === "quantity" ? "Review Investment" : "Continue to Wallet";
+    input.required = next === "quantity";
+    consent.required = next === "review";
+    update();
+  }
   element("invest-cancel").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => { if (!dialog.open) submit = undefined; });
+  element("invest-done").addEventListener("click", () => dialog.close());
+  element("invest-back").addEventListener("click", () => {
+    showStep("quantity");
+    focusHeading();
+  });
+  input.addEventListener("input", () => {
+    pressedPreset = undefined;
+    update();
+  });
+  consent.addEventListener("change", update);
   form.addEventListener("submit", event => {
     event.preventDefault();
-    const action = submit;
-    submit = undefined;
-    dialog.close();
-    action?.();
+    if (!quote || stage === "status") return;
+    const units = update();
+    if (units === undefined) {
+      if (stage === "quantity") input.focus();
+      return;
+    }
+    if (stage === "quantity") {
+      showStep("review");
+      focusHeading();
+      return;
+    }
+    if (!consent.checked) return;
+    const confirm = quote.confirm;
+    stage = "status";
+    element("invest-quote").hidden = true;
+    element("invest-photo").hidden = true;
+    element("invest-footer").hidden = true;
+    element("invest-receipt").hidden = false;
+    element("invest-title").textContent = "Investment status";
+    setLoading("invest-status", true);
+    element("invest-status").textContent = "Preparing your Preprod transaction…";
+    focusHeading();
+    confirm(units);
   });
-  return (terms: ReadonlyArray<readonly [string, string]>, confirm: () => void) => {
+  return (next: PurchaseQuote) => {
+    if (dialog.open) return;
+    quote = next;
+    pressedPreset = undefined;
     form.reset();
-    renderTerms(element("invest-terms"), terms);
-    submit = confirm;
+    input.value = next.initial || "1";
+    const byBalance = next.stable === undefined ? next.remaining : next.unitPrice > 0n ? next.stable / next.unitPrice : 0n;
+    const max = byBalance < next.remaining ? byBalance : next.remaining;
+    element("invest-issuer").textContent = "You’re investing in " + next.title;
+    element("invest-available").textContent = next.stable === undefined ? "Wallet balance unavailable" : "Available to invest: " + stable(next.stable);
+    const photo = element("invest-photo") as HTMLImageElement;
+    photo.hidden = !next.image;
+    photo.onerror = () => { photo.hidden = true; };
+    if (next.image) photo.src = next.image;
+    else photo.removeAttribute("src");
+    const presets = element("invest-presets");
+    presets.replaceChildren();
+    for (const [label, value] of [["1", 1n], ["5", 5n], ["10", 10n], ["Max", max]] as const) {
+      const button = document.createElement("button");
+      button.className = "button-secondary";
+      button.type = "button";
+      button.textContent = label;
+      button.value = String(value);
+      button.disabled = value <= 0n || value > max;
+      button.addEventListener("click", () => {
+        pressedPreset = button;
+        input.value = String(value);
+        update();
+      });
+      presets.append(button);
+    }
+    for (const id of ["invest-explorer", "invest-done", "invest-receipt"]) element(id).hidden = true;
+    element("invest-quote").hidden = false;
+    element("invest-footer").hidden = false;
+    showStep("quantity");
     dialog.showModal();
+    focusHeading();
+    animateMotion(dialog, [{ opacity: .75, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], "modal");
   };
 }
-
 
 type Terms = ReadonlyArray<readonly [string, string]>;
 
@@ -144,13 +247,78 @@ function renderTerms(list: HTMLElement, terms: Terms) {
   }
 }
 
-export function showNoteDetails(title: string, description: string, terms: Terms, progress: NoteProgress, source: HTMLElement, repayment: (amount: bigint) => bigint, invest?: () => void, unavailable?: string) {
+function renderSales(profile: NotePresentation["sales"], readOnly: boolean) {
+  const section = element("note-dialog-sales");
+  section.replaceChildren();
+  const sales = profile.value;
+  const title = document.createElement("h3");
+  title.className = "financial-label";
+  title.textContent = "Monthly revenue";
+  const status = document.createElement("p");
+  status.className = "muted";
+  section.append(title, status);
+  status.textContent = sales?.length
+    ? profile.source === "mock" ? "Illustrative revenue from the local demo."
+      : "Issuer profile data. Past revenue does not guarantee future payments."
+    : "No monthly revenue has been reported for this note.";
+  if (!sales?.length) return;
+  const chart = document.createElement("ul");
+  const readout = document.createElement("p");
+  readout.className = "muted";
+  readout.setAttribute("role", "status");
+  readout.textContent = "Select a month to see its revenue.";
+  chart.className = "note-sales-chart";
+  const highest = Math.max(1, ...sales.map(point => point.value));
+  const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+  for (const point of sales) {
+    const column = document.createElement("li");
+    const bar = document.createElement("span");
+    bar.className = "note-sales-bar";
+    bar.style.setProperty("--sales-height", `${point.value / highest * 100}%`);
+    const label = document.createElement("span");
+    label.textContent = point.month;
+    const amount = document.createElement("span");
+    amount.className = "note-sales-value";
+    amount.textContent = dollars.format(point.value * 1000);
+    if (readOnly) {
+      column.className = "note-sales-static";
+      column.append(bar, label, amount);
+      chart.append(column);
+      continue;
+    }
+    const control = document.createElement("button");
+    control.type = "button";
+    control.className = "note-sales-point";
+    control.setAttribute("aria-label", `${point.month} · ${amount.textContent}`);
+    const show = () => { readout.textContent = control.getAttribute("aria-label"); };
+    control.addEventListener("click", show);
+    control.addEventListener("focus", show);
+    control.addEventListener("pointerenter", show);
+    control.append(bar, label, amount);
+    column.append(control);
+    chart.append(column);
+  }
+  section.append(chart);
+  if (!readOnly) section.append(readout);
+}
+
+export function showNoteDetails(title: string, profile: NotePresentation, terms: Terms, progress: NoteProgress, source: HTMLElement, repayment: (amount: bigint) => bigint, { readOnly, invest }: { readOnly: boolean; invest?: () => void }) {
   element("note-dialog-title").textContent = title;
   const noteId = terms.find(([label]) => label === "Note ID")?.[1];
   element("note-detail-reference").textContent = noteId ? `Note ${noteId.slice(0, 12)}…` : "Note details";
+  const city = element("note-detail-city");
+  city.textContent = profile.city.value ?? "";
+  city.hidden = !profile.city.value;
   const summary = element("note-dialog-description");
-  summary.textContent = description;
-  summary.hidden = !description;
+  const description = profile.description;
+  summary.textContent = description.value
+    ? description.value + (description.source === "mock" ? " (Illustrative profile)" : "")
+    : "";
+  summary.hidden = !description.value;
+  element("note-detail-purpose").textContent = profile.purpose.value ?? "No itemized use of funds has been reported for this note.";
+  element("note-detail-team").textContent = profile.team.value ?? "No management profile has been reported for this note.";
+  element("note-detail-sample").hidden = !Object.values(profile).some(field => field.source === "mock");
+  renderSales(profile.sales, readOnly);
   element("note-dialog-progress").replaceChildren(progressMeter(progress));
   const badge = source.closest(".note-card")?.querySelector(".note-company .badge");
   const status = element("note-detail-status");
@@ -163,32 +331,32 @@ export function showNoteDetails(title: string, description: string, terms: Terms
   element("note-detail-target").textContent = "of " + format(progress.target);
   const estimate = element("note-detail-estimate");
   const options = Array.from(element("note-detail-amounts").querySelectorAll<HTMLButtonElement>("button"));
-  for (const option of options) {
-    option.onclick = () => {
-      for (const other of options) other.setAttribute("aria-pressed", String(other === option));
-      const principal = BigInt(option.value) * 1_000_000n;
-      const cap = repayment(principal);
-      estimate.textContent = format(cap);
-      const invested = element("note-estimate-invested") as HTMLMeterElement;
-      const maximum = element("note-estimate-cap") as HTMLMeterElement;
-      invested.max = maximum.max = Number(cap > principal ? cap : principal);
-      invested.value = Number(principal);
-      maximum.value = Number(cap);
-    };
-  }
-  (element("note-detail-amounts").querySelector('button[value="1000"]') as HTMLButtonElement).click();
+  element("note-detail-amounts").hidden = readOnly;
+  const setEstimate = (option: HTMLButtonElement) => {
+    for (const other of options) other.setAttribute("aria-pressed", String(other === option));
+    const principal = BigInt(option.value) * 1_000_000n;
+    const cap = repayment(principal);
+    estimate.textContent = format(cap);
+    const invested = element("note-estimate-invested") as HTMLMeterElement;
+    const maximum = element("note-estimate-cap") as HTMLMeterElement;
+    invested.max = maximum.max = Number(cap > principal ? cap : principal);
+    invested.value = Number(principal);
+    maximum.value = Number(cap);
+  };
+  for (const option of options) option.onclick = readOnly ? null : () => setEstimate(option);
+  setEstimate(options.find(option => option.value === "1000")!);
   (element("note-detail-terms") as HTMLDetailsElement).open = false;
   renderTerms(element("note-dialog-terms"), terms.filter(([label]) => label !== "Note ID" && label !== "Vault"));
   renderTerms(element("note-dialog-chain"), terms.filter(([label]) => label === "Note ID" || label === "Vault"));
   const dialog = document.querySelector<HTMLDialogElement>("#note-dialog")!;
   element("note-invest-footer").hidden = !invest;
-  const button = element("note-invest") as HTMLButtonElement;
-  const message = element("note-invest-availability");
-  button.disabled = Boolean(unavailable);
-  button.onclick = invest ? () => invest() : null;
-  message.textContent = unavailable ?? "";
-  message.hidden = !unavailable;
+  element("note-invest").onclick = invest ? () => { dialog.close(); invest(); } : null;
+  const origin = source.getBoundingClientRect();
   dialog.showModal();
   dialog.scrollTop = 0;
   element("note-detail-reference").focus({ preventScroll: true });
+  const destination = dialog.getBoundingClientRect();
+  const x = Math.max(-18, Math.min(18, (origin.left + origin.width / 2 - destination.left - destination.width / 2) * .14));
+  const y = Math.max(-18, Math.min(18, (origin.top + origin.height / 2 - destination.top - destination.height / 2) * .14));
+  animateMotion(dialog, [{ opacity: .76, translate: `${x}px ${y}px`, scale: ".985" }, { opacity: 1, translate: "0 0", scale: "1" }], "modal");
 }

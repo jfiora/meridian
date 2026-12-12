@@ -1,18 +1,20 @@
-type ActivityStatus = "Pending" | "Submitted" | "Confirmed" | "Failed" | "Applied" | "Info";
+import { animateMotion, captureLayout, setupMotion } from "./motion";
+
+type ActivityStatus = "Building" | "Awaiting signature" | "Signed" | "Submitting" | "Delivery unknown" | "Expired" | "Rejected" | "Pending" | "Submitted" | "Confirmed" | "Failed" | "Applied" | "Info";
 
 const cents = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6,
 });
 
 export function setupWorkspace(issueFeeBps: bigint) {
-  document.querySelector<HTMLButtonElement>(".operation-feedback .meridian-mark")?.addEventListener("click", event => {
-    const image = (event.currentTarget as HTMLButtonElement).querySelector("img");
-    if (image && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      image.getAnimations().forEach(animation => animation.cancel());
-      image.animate([{ rotate: "0deg" }, { rotate: "-12deg", offset: .4 }, { rotate: "0deg" }],
-        { duration: 420, easing: "ease-in-out" });
-    }
+  document.querySelector(".skip-link")?.addEventListener("click", event => {
+    const main = document.getElementById("main-content");
+    if (!main) return;
+    event.preventDefault();
+    main.focus({ preventScroll: true });
+    main.scrollIntoView({ block: "start" });
   });
+  setupMotion();
   const walletMenu = document.querySelector<HTMLDetailsElement>(".wallet-menu")!;
   const walletToggle = document.getElementById("wallet-title")!;
   document.addEventListener("pointerdown", event => {
@@ -58,6 +60,7 @@ export function setupWorkspace(issueFeeBps: bigint) {
   opener.addEventListener("click", () => {
     update();
     dialog.showModal();
+    animateMotion(dialog, [{ opacity: .75, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], "modal");
   });
   document.getElementById("close-create")!.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => opener.focus());
@@ -73,6 +76,7 @@ export function setupWorkspace(issueFeeBps: bigint) {
     ["activity-title", "activity-view", "nav-activity"],
     ["wallet-view-title", "wallet-view", "nav-wallet"],
   ] as const;
+  let previousView: string | undefined;
   const selectView = () => {
     const hash = location.hash.slice(1);
     const active = views.find(([title]) => title === hash) ?? views[0];
@@ -86,6 +90,10 @@ export function setupWorkspace(issueFeeBps: bigint) {
     const container = walletView ? walletViewControls : walletMenu;
     if (walletControls.parentElement !== container) container.append(walletControls);
     if (walletView) walletMenu.open = false;
+    if (previousView && active[1] !== previousView) {
+      animateMotion(document.getElementById(active[1])!, [{ opacity: .72 }, { opacity: 1 }], "nav");
+    }
+    previousView = active[1];
     return document.getElementById(hash || active[0]);
   };
   walletToggle.addEventListener("click", event => {
@@ -109,12 +117,24 @@ export function setupWorkspace(issueFeeBps: bigint) {
   });
 }
 
-function filterActivity() {
+function activityRows() {
+  return Array.from(document.querySelectorAll<HTMLElement>("#activity-timeline > li"));
+}
+
+function activityLayoutKey(row: HTMLElement) {
+  return row.dataset.key!;
+}
+
+function filterActivity(animate = true) {
   const category = document.querySelector<HTMLButtonElement>('#activity-filters [aria-pressed="true"]')?.dataset.category;
-  const rows = Array.from(document.querySelectorAll<HTMLElement>("#activity-timeline > li"));
+  const rows = activityRows();
+  const move = animate ? captureLayout(rows, activityLayoutKey) : undefined;
   for (const row of rows) row.hidden = category !== "all" && row.dataset.category !== category;
   document.getElementById("activity-filter-empty")!.hidden = !rows.length || rows.some(row => !row.hidden);
+  move?.(rows);
 }
+
+let activitySequence = 0;
 
 export function appendActivity(message: string, date: Date, amount?: string) {
   const match = /^([^:]+): (.*)$/.exec(message);
@@ -123,13 +143,21 @@ export function appendActivity(message: string, date: Date, amount?: string) {
   let status: ActivityStatus = "Info";
   if (detail.startsWith("submitted ")) status = "Submitted";
   else if (detail.startsWith("confirmed ")) status = "Confirmed";
-  else if (detail.startsWith("✗ ") || detail.startsWith("failed on-chain ")) status = "Failed";
-  else if (detail === "building…" || detail.startsWith("proposing and applying") || detail.startsWith("verifying your wallet")) status = "Pending";
+  else if (detail.startsWith("rejected ")) status = "Rejected";
+  else if (detail.startsWith("expired ")) status = "Expired";
+  else if (detail.startsWith("failed") || detail.startsWith("✗ ")) status = "Failed";
+  else if (detail.startsWith("delivery unknown")) status = "Delivery unknown";
+  else if (detail.startsWith("awaiting wallet signature")) status = "Awaiting signature";
+  else if (detail.startsWith("signed ")) status = "Signed";
+  else if (detail.startsWith("submitting ")) status = "Submitting";
+  else if (detail.startsWith("building")) status = "Building";
+  else if (detail.startsWith("pending ") || detail.startsWith("proposing and applying") || detail.startsWith("verifying your wallet")) status = "Pending";
   else if ((label === "Allow-list" && detail.endsWith(" added.")) ||
     (label === "Testnet KYC" && (detail === "verified." || detail === "already verified."))) status = "Applied";
 
   const row = document.createElement("li");
   row.className = "activity-entry";
+  row.dataset.key = String(++activitySequence);
   row.dataset.status = status;
   row.dataset.operation = label;
   row.dataset.category = label === "Claim" || label === "Deposit revenue" ? "payouts"
@@ -161,6 +189,7 @@ export function appendActivity(message: string, date: Date, amount?: string) {
   badge.textContent = status;
   row.append(icon, operation, time, badge);
   const timeline = document.getElementById("activity-timeline")!;
+  const move = captureLayout(activityRows(), activityLayoutKey);
   if (status !== "Pending" && status !== "Info") {
     const entries = Array.from(timeline.querySelectorAll<HTMLElement>("li"));
     const pending = entries.find(entry => entry.dataset.status === "Pending" && entry.dataset.operation === label);
@@ -168,9 +197,11 @@ export function appendActivity(message: string, date: Date, amount?: string) {
       ? entries.find(entry => entry.dataset.status === "Submitted" && entry.dataset.transaction === transaction[1])
       : undefined;
     pending?.remove();
+    if (submitted) row.dataset.key = submitted.dataset.key;
     submitted?.remove();
   }
   timeline.prepend(row);
-  filterActivity();
+  filterActivity(false);
   document.querySelector(".activity-empty")?.setAttribute("hidden", "");
+  move(activityRows());
 }
