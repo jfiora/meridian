@@ -83,13 +83,25 @@ export function SalesChart({ note }: { note: Note }) {
 // -------------------------------------------------------------- simulator
 
 const SCENARIOS = [
-  { key: "drop", label: "Sales drop", g: -0.04 },
+  { key: "drop", label: "Sales drop", g: -0.05 },
   { key: "steady", label: "Steady", g: 0 },
-  { key: "grow", label: "Sales grow", g: 0.03 },
+  { key: "grow", label: "Sales grow", g: 0.05 },
 ] as const;
 const AMOUNTS = [500, 1000, 5000, 10000];
 
 /** What an amount could pay back, month by month, in three sales scenarios. */
+/** Monthly payments for one scenario, until the cap is reached or the deadline comes. */
+function payments(cap: number, first: number, g: number, months: number) {
+  const out: number[] = [];
+  let total = 0;
+  for (let m = 0; m < months && total < cap - 0.01; m++) {
+    const pay = Math.min(cap - total, first * Math.pow(1 + g, m));
+    out.push(pay);
+    total += pay;
+  }
+  return { out, total };
+}
+
 export function PayoutSim({ note }: { note: Note }) {
   const [amount, setAmount] = useState(1000);
   const [sc, setSc] = useState<(typeof SCENARIOS)[number]["key"]>("steady");
@@ -98,14 +110,10 @@ export function PayoutSim({ note }: { note: Note }) {
   const first = cap / note.months; // the stated term, at today's sales
   const latestBy = parseInt(note.maturity, 10) || 18;
 
-  const bars: number[] = [];
-  let total = 0;
-  for (let m = 0; total < cap && m < latestBy; m++) {
-    total = Math.min(cap, total + first * Math.pow(1 + g, m));
-    bars.push(total);
-  }
+  const { out: bars, total } = payments(cap, first, g, latestBy);
+  // One scale for all three scenarios, so switching shows the difference.
+  const top = Math.max(...SCENARIOS.flatMap((x) => payments(cap, first, x.g, latestBy).out));
   const reached = total >= cap - 0.01;
-  const monthsTo = bars.length;
 
   return (
     <View style={{ gap: space.md }}>
@@ -117,39 +125,50 @@ export function PayoutSim({ note }: { note: Note }) {
         ))}
       </View>
       <PillTabs fill options={SCENARIOS} value={sc} onChange={setSc} />
-      <SimBars key={`${amount}-${sc}`} bars={bars} cap={cap} />
+      <SimBars bars={bars} top={top} months={latestBy} reached={reached} />
       <View style={s.between}>
         <View style={{ gap: 2 }}>
-          <T v="bodyS" c={color.textMuted}>You get back</T>
-          <T v="heading" c={color.highlight}>{money(cap, false)}</T>
+          <T v="bodyS" c={color.textMuted}>{reached ? "You get back" : `Paid by month ${latestBy}`}</T>
+          <T v="heading" c={color.highlight}>{money(Math.round(total), false)}</T>
         </View>
         <View style={{ gap: 2, alignItems: "flex-end" }}>
-          <T v="bodyS" c={color.textMuted}>In about</T>
-          <T v="heading">{`${monthsTo} months`}</T>
+          <T v="bodyS" c={color.textMuted}>{reached ? "In about" : "Then due"}</T>
+          <T v="heading">{reached ? `${bars.length} months` : money(Math.round(cap - total), false)}</T>
         </View>
       </View>
       <T v="bodyS" c={color.textMuted}>
         {reached
-          ? `About ${money(first, false)} a month at first. If sales ${g < 0 ? "fall" : g > 0 ? "rise" : "hold"}, payments ${g < 0 ? "shrink and it takes longer" : g > 0 ? "grow and it’s faster" : "stay about the same"}.`
+          ? `Each bar is one month’s payment. About ${money(first, false)} at first; if sales ${g < 0 ? "fall, payments shrink and it takes longer" : g > 0 ? "rise, payments grow and it’s faster" : "hold, they stay about the same"}.`
           : `At this pace it isn’t paid back by month ${latestBy}: the company must pay the rest then. If it can’t, you could lose part of your money.`}
       </T>
     </View>
   );
 }
 
-function SimBars({ bars, cap }: { bars: number[]; cap: number }) {
-  const k = useCountUp(1, 800);
+/** One bar per month on a fixed axis up to the deadline; bars ease to each new scenario. */
+function SimBars({ bars, top, months, reached }: { bars: number[]; top: number; months: number; reached: boolean }) {
   return (
-    <View style={{ height: 110 }}>
-      <View style={{ position: "absolute", left: 0, right: 0, top: 4, borderTopWidth: 1, borderStyle: "dashed", borderColor: color.highlight, opacity: 0.6 }} />
-      <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", gap: 3, paddingTop: 4 }}>
-        {bars.map((b, i) => (
-          <View key={i} style={{
-            flex: 1, height: Math.max(2, (b / cap) * 100 * ease(k * 1.5 - i * 0.03)), borderRadius: 3,
-            backgroundColor: i === bars.length - 1 && b >= cap - 0.01 ? color.highlight : "rgba(227,160,74,0.45)",
-          }} />
+    <View style={{ gap: 6 }}>
+      <View style={{ height: 110, flexDirection: "row", alignItems: "flex-end", gap: 3 }}>
+        {Array.from({ length: months }, (_, i) => (
+          <SimBar key={i} value={bars[i] ?? 0} top={top} last={reached && i === bars.length - 1} />
         ))}
       </View>
+      <View style={s.between}>
+        <T v="caption" c={color.textMuted}>Month 1</T>
+        <T v="caption" c={color.textMuted}>{`Month ${months}`}</T>
+      </View>
+    </View>
+  );
+}
+
+function SimBar({ value, top, last }: { value: number; top: number; last: boolean }) {
+  const h = useCountUp((value / (top || 1)) * 104, 450);
+  return (
+    <View style={{ flex: 1, height: 110, justifyContent: "flex-end" }}>
+      {value > 0
+        ? <View style={{ height: Math.max(2, h), borderRadius: 3, backgroundColor: last ? color.highlight : "rgba(227,160,74,0.5)" }} />
+        : <View style={{ height: 2, borderRadius: 1, backgroundColor: color.track }} />}
     </View>
   );
 }
