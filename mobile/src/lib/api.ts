@@ -81,6 +81,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   signUp: (address: string, name: string) => call<User>("/users", { address, name }),
+  testAda: (address: string) => call<{ ok: true; ada: number }>("/faucet/ada", { address }),
   user: (address: string) => call<User>(`/users/${address}`),
   notes: () => call<Note[]>("/notes"),
   portfolio: (address: string) => call<Portfolio>(`/portfolio/${address}`),

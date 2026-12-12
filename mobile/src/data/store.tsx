@@ -34,6 +34,8 @@ type Store = {
   invest: (noteId: string, amount: number) => Promise<{ txHash: string; amount: number }>;
   claim: (noteId?: string) => Promise<number>;
   addMoney: (amount: number) => Promise<void>;
+  /** Asks the server's test faucet for ADA to pay network fees. */
+  getTestAda: () => Promise<void>;
   withdraw: (to: string, amount: number) => Promise<void>;
   removeWallet: () => Promise<void>;
 };
@@ -186,6 +188,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           })));
         after();
         return sent.reduce((s, t) => s + t.amount, 0);
+      },
+
+      async getTestAda() {
+        if (!address) throw new Error("Create your account first.");
+        await api.testAda(address);
+        await refresh();
       },
 
       async addMoney(amount) {

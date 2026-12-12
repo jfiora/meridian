@@ -53,26 +53,26 @@ function Scan() {
     let live = true;
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     (async () => {
-      await wait(2200); // "finding" the face
+      await wait(1400); // "finding" the face
       const perTurn = TICKS / TURNS.length;
       for (let turn = 0; turn < TURNS.length && live; turn++) {
         setStage(turn);
         haptic("turn");
-        await wait(900); // time to start moving
+        await wait(500); // time to start moving
         const pause = 3 + Math.floor(Math.random() * (perTurn - 6)); // one short hesitation per turn
         for (let i = 0; i < perTurn && live; i++) {
-          await wait(55 + Math.random() * 90 + (i === pause ? 550 : 0));
+          await wait(30 + Math.random() * 50 + (i === pause ? 300 : 0));
           setFilled((n) => n + 1);
           if (i % 3 === 0) haptic("tick");
         }
       }
       if (!live) return;
       setStage("still");
-      await wait(1300);
+      await wait(800);
       if (!live) return;
       setStage("done");
       haptic("done");
-      await wait(1400);
+      await wait(1000);
       if (!live) return;
       kyc.startedAt = Date.now();
       router.replace("/verify");

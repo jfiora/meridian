@@ -9,18 +9,18 @@ import { kyc } from "@/data/kyc";
 import { useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
-// Checking the identity, about a minute. The first four checks are paced by
+// Checking the identity, about 30 seconds. The first four checks are paced by
 // time (the test network has no ID provider). The last two are real: the server
 // sends test ADA for network fees, then adds the investor's key to the on-chain
 // allow-list, which investing requires.
 
-const MINUTE = 60;
+const MINUTE = 30; // seconds the checks take
 type Check = { icon: IconName; title: string; detail: string; from: number; to: number };
 const CHECKS: Check[] = [
-  { icon: "briefcase", title: "Reading your ID", detail: "Name, date of birth, document number", from: 0, to: 10 },
-  { icon: "shield", title: "Checking it’s genuine", detail: "Security features and expiry date", from: 10, to: 24 },
-  { icon: "face-id", title: "Matching your face", detail: "Your face scan against the ID photo", from: 24, to: 38 },
-  { icon: "user", title: "Checking sanctions lists", detail: "Required by anti-money-laundering rules", from: 38, to: 50 },
+  { icon: "briefcase", title: "Reading your ID", detail: "Name, date of birth, document number", from: 0, to: 6 },
+  { icon: "shield", title: "Checking it’s genuine", detail: "Security features and expiry date", from: 6, to: 13 },
+  { icon: "face-id", title: "Matching your face", detail: "Your face scan against the ID photo", from: 13, to: 20 },
+  { icon: "user", title: "Checking sanctions lists", detail: "Required by anti-money-laundering rules", from: 20, to: 25 },
 ];
 
 export default function Verify() {
@@ -30,7 +30,7 @@ export default function Verify() {
   const started = kyc.startedAt || now - MINUTE * 1000;
   const elapsed = (now - started) / 1000;
 
-  const checked = elapsed >= 50;
+  const checked = elapsed >= 25;
   const funded = !!user?.funded && checked;
   const verified = user?.kyc === "verified" && elapsed >= MINUTE;
 
@@ -62,7 +62,7 @@ export default function Verify() {
     >
       <View style={{ gap: space.sm }}>
         <T v="title">Checking your identity</T>
-        <T v="bodyL" c={color.textMuted}>It takes about a minute. You can look around meanwhile.</T>
+        <T v="bodyL" c={color.textMuted}>It takes about 30 seconds.</T>
       </View>
       <Progress value={progress} label={`Identity check ${Math.round(progress * 100)}% done`} />
       <View style={{ gap: space.md }}>

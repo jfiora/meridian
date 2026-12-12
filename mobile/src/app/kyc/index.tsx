@@ -13,7 +13,7 @@ export default function KycIntro() {
   const steps: [IconName, string, string][] = [
     ["briefcase", "A photo of your ID", "Front and back of your ID card, passport or driver’s license"],
     ["face-id", "A quick face scan", "Move your head slowly so we can see it’s you"],
-    ["clock", "We check it", "About a minute"],
+    ["clock", "We check it", "About 30 seconds"],
   ];
   return (
     <Screen
@@ -23,7 +23,7 @@ export default function KycIntro() {
     >
       <View style={{ gap: space.sm }}>
         <T v="title">Verify your identity</T>
-        <T v="bodyL" c={color.textMuted}>The law asks us to know who invests. It takes about 2 minutes.</T>
+        <T v="bodyL" c={color.textMuted}>The law asks us to know who invests. It takes about a minute.</T>
       </View>
       <View style={{ gap: space.md }}>
         {steps.map(([icon, title, detail], i) => (

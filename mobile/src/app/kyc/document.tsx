@@ -48,7 +48,7 @@ function Capture() {
     const t = setTimeout(() => {
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setPhase("review");
-    }, 1400);
+    }, 900);
     return () => clearTimeout(t);
   }, [phase]);
 

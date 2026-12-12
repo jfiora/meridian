@@ -14,6 +14,19 @@ export default function Wallet() {
   const invested = positions.reduce((t, p) => t + p.invested, 0);
   return (
     <Screen back={false} largeTitle="Wallet">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="You’re on the test network. Get free test dollars."
+        onPress={() => router.push("/add-money")}
+        style={{ flexDirection: "row", alignItems: "center", gap: space.sm, borderWidth: 1, borderColor: color.highlight, borderRadius: 16, padding: space.md }}
+      >
+        <Icon name="info" size={20} tint={color.highlight} />
+        <View style={{ flex: 1 }}>
+          <T v="bodyStrong" c={color.highlight}>Test network</T>
+          <T v="bodyS" c={color.textMuted}>Money here isn’t real. Get free test dollars to try Meridian.</T>
+        </View>
+        <Icon name="chevron-right" size={20} tint={color.highlight} />
+      </Pressable>
       <Card style={{ gap: space.md, padding: 24 }}>
         <View style={{ gap: 4 }}>
           <T v="bodyS" c={color.textMuted}>Available to invest</T>
@@ -25,7 +38,7 @@ export default function Wallet() {
           )}
         </View>
         <View style={{ flexDirection: "row", gap: space.sm }}>
-          <View style={{ flex: 1 }}><Button label="Add money" onPress={() => router.push("/add-money")} /></View>
+          <View style={{ flex: 1 }}><Button label="Get test dollars" onPress={() => router.push("/add-money")} /></View>
           <View style={{ flex: 1 }}><Button kind="secondary" label="Withdraw" disabled={balance <= 0} onPress={() => router.push("/withdraw")} /></View>
         </View>
       </Card>
