@@ -34,6 +34,7 @@ export type Profile = {
   customers: string;
   website: string;
   tint: string;
+  image?: string; // a photo of the company
   useOfFunds: { label: string; pct: number }[];
   milestones: string[];
   risk: { grade: "A" | "B" | "C" | "D"; reasons: string[] };

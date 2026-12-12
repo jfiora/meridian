@@ -1,12 +1,11 @@
 // Composite components: the investor's position, a company raising money, and
 // one line of activity. Plain language per mobile/DESIGN.md.
-import { Link } from "expo-router";
+import { router } from "expo-router";
 import { View } from "react-native";
 
-import { Logo } from "@/components/charts";
 import { Icon, type IconName } from "@/components/Icon";
-import { PressScale } from "@/components/motion";
-import { Badge, Card, Progress, T, s, statusOf, type Status } from "@/components/ui";
+import { CompanyImage, PaperCard, paper, serif } from "@/components/paper";
+import { T, s, statusOf, type Status } from "@/components/ui";
 import { money, useStore, type Activity, type Note, type Position } from "@/data/store";
 import { color, space } from "@/theme";
 
@@ -21,6 +20,64 @@ export function positionStatus(position: Position, note: Note): Status {
   return position.received >= position.invested * note.cap ? "Paid back" : "Paying back";
 }
 
+/** A slanted ink stamp: the note's status, printed on the paper. */
+function Stamp({ status }: { status: Status }) {
+  const ink = status === "Raising" ? paper.gold : status === "Late" ? "#B4493A" : status === "Paid back" ? paper.muted : paper.green;
+  return (
+    <View style={{ transform: [{ rotate: "-6deg" }], borderWidth: 1.5, borderColor: ink, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 }}
+      accessibilityLabel={`Status: ${status}`}>
+      <T v="caption" c={ink} style={{ letterSpacing: 1.4, fontSize: 11 }}>{status.toUpperCase()}</T>
+    </View>
+  );
+}
+
+const Eyebrow = ({ children }: { children: string }) => (
+  <T v="caption" c={paper.muted} style={{ letterSpacing: 1.6, fontSize: 10 }}>{children}</T>
+);
+
+function Bar({ value, tint }: { value: number; tint: string }) {
+  return (
+    <View style={{ height: 6, borderRadius: 3, backgroundColor: paper.track, overflow: "hidden" }}>
+      <View style={{ width: `${Math.min(100, Math.max(1, value * 100))}%`, height: 6, borderRadius: 3, backgroundColor: tint }} />
+    </View>
+  );
+}
+
+const GRADE = { A: "Lower risk", B: "Moderate risk", C: "Higher risk", D: "High risk" } as const;
+
+/** The back of every paper card: the company behind the note. */
+function CompanyBack({ note }: { note: Note }) {
+  const p = note.profile;
+  return (
+    <View style={{ gap: space.sm, flex: 1 }}>
+      <Eyebrow>THE COMPANY</Eyebrow>
+      <T v="heading" c={paper.ink} style={{ fontFamily: serif, fontSize: 20 }}>{note.company}</T>
+      <T v="bodyS" c={paper.ink} lines={3}>{note.blurb}</T>
+      {p && (
+        <>
+          <T v="bodyS" c={paper.muted}>{`Since ${p.founded} · ${p.employees} people · ${p.customers}`}</T>
+          <View style={{ gap: 6 }}>
+            <T v="caption" c={paper.muted}>WHERE THE MONEY GOES</T>
+            <View style={{ flexDirection: "row", height: 8, borderRadius: 4, overflow: "hidden", gap: 2 }}>
+              {p.useOfFunds.map((f, i) => (
+                <View key={f.label} style={{ flex: f.pct, backgroundColor: [paper.ink, paper.gold, paper.green, paper.muted][i % 4] }} />
+              ))}
+            </View>
+            <T v="bodyS" c={paper.ink} lines={1}>{`${p.useOfFunds[0].pct}% ${p.useOfFunds[0].label.toLowerCase()}`}</T>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, paddingRight: 44 }}>
+            <View style={{ width: 26, height: 26, borderRadius: 7, borderWidth: 1.5, borderColor: paper.ink, alignItems: "center", justifyContent: "center" }}>
+              <T v="bodyStrong" c={paper.ink}>{p.risk.grade}</T>
+            </View>
+            <T v="bodyS" c={paper.ink} style={{ flex: 1 }} lines={1}>{GRADE[p.risk.grade]}</T>
+          </View>
+          <T v="bodyS" c={paper.muted} style={{ paddingRight: 44 }} lines={2}>{`Run by ${p.team[0].name}, ${p.team[0].role}. ${p.team[0].bio}`}</T>
+        </>
+      )}
+    </View>
+  );
+}
+
 export function PositionCard({ position }: { position: Position }) {
   const note = useStore().note(position.noteId);
   if (!note) return null;
@@ -30,35 +87,41 @@ export function PositionCard({ position }: { position: Position }) {
   const progress = raising ? note.raised / note.goal : position.received / back;
   const pct = Math.round(progress * 100);
   return (
-    <Link href={raising ? `/note/${note.id}` : `/position/${note.id}`} asChild>
-      <PressScale accessibilityRole="button" accessibilityLabel={`${note.company}, ${status}. Open`}>
-        <Card style={{ padding: space.md, gap: space.sm }}>
-          <View style={s.between}>
-            {note.profile && <Logo name={note.company} tint={note.profile.tint} size={36} />}
-            <T v="heading" style={{ flex: 1 }} lines={1}>{note.company}</T>
-            <Badge status={status} />
+    <PaperCard
+      label={`${note.company}, ${status}. Open`}
+      onOpen={() => router.push(raising ? `/note/${note.id}` : `/position/${note.id}`)}
+      back={<CompanyBack note={note} />}
+      front={
+        <View style={{ gap: space.sm }}>
+          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+            <View style={{ width: 56 }}><CompanyImage note={note} height={56} round={12} /></View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Eyebrow>{`YOUR NOTE · ${note.code}`}</Eyebrow>
+              <T v="heading" c={paper.ink} lines={1} style={{ fontFamily: serif, fontSize: 20 }}>{note.company}</T>
+            </View>
+            <Stamp status={status} />
           </View>
           {raising ? (
             <>
-              <T c={color.textMuted}>You invested <T v="bodyStrong">{money(position.invested)}</T></T>
-              <Progress value={progress} tint={color.highlight} label="Raised so far" />
-              <T v="bodyS" c={color.textMuted}>{pct}% raised · closes in {note.closesInDays} days</T>
+              <T c={paper.muted}>You invested <T v="bodyStrong" c={paper.ink}>{money(position.invested)}</T></T>
+              <Bar value={progress} tint={paper.gold} />
+              <T v="bodyS" c={paper.muted} style={{ paddingRight: 44 }}>{`${pct}% raised · closes in ${note.closesInDays} days`}</T>
             </>
           ) : (
             <>
               <View style={s.baseline}>
-                <T v="heading" c={status === "Paid back" ? color.text : color.highlight}>{money(Math.min(position.received, back), false)}</T>
-                <T c={color.textMuted}>of {money(back, false)} back</T>
+                <T v="heading" c={paper.green}>{money(Math.min(position.received, back), false)}</T>
+                <T c={paper.muted}>of {money(back, false)} back</T>
               </View>
-              <Progress value={progress} label="Paid back so far" />
-              <T v="bodyS" c={color.textMuted}>
+              <Bar value={progress} tint={paper.green} />
+              <T v="bodyS" c={paper.muted} style={{ paddingRight: 44 }}>
                 {status === "Paid back" ? "Paid back in full" : `${pct}% paid back · you invested ${money(position.invested)}`}
               </T>
             </>
           )}
-        </Card>
-      </PressScale>
-    </Link>
+        </View>
+      }
+    />
   );
 }
 
@@ -66,43 +129,44 @@ export function NoteCard({ note }: { note: Note }) {
   const status = statusOf(note.stage);
   const raising = status === "Raising";
   return (
-    <Link href={`/note/${note.id}`} asChild>
-      <PressScale accessibilityRole="button" accessibilityLabel={`${note.company}, ${industry(note)} in ${place(note)}. ${status}. Open`}>
-        <Card style={{ padding: 20, gap: space.md }}>
+    <PaperCard
+      label={`${note.company}, ${industry(note)} in ${place(note)}. ${status}. Open`}
+      onOpen={() => router.push(`/note/${note.id}`)}
+      back={<CompanyBack note={note} />}
+      front={
+        <View style={{ gap: space.sm }}>
+          <CompanyImage note={note} height={124} />
           <View style={[s.between, { alignItems: "flex-start" }]}>
-            {note.profile && <Logo name={note.company} tint={note.profile.tint} size={44} />}
             <View style={{ gap: 2, flex: 1 }}>
-              <T v="heading">{note.company}</T>
-              <T v="bodyS" c={color.textMuted}>{industry(note)} · {place(note)}</T>
+              <Eyebrow>{`REVENUE NOTE · ${note.code}`}</Eyebrow>
+              <T v="title" c={paper.ink} style={{ fontFamily: serif, fontSize: 24, lineHeight: 30 }}>{note.company}</T>
+              <T v="bodyS" c={paper.muted}>{`${industry(note)} · ${note.profile?.city ?? place(note)}`}</T>
             </View>
-            <Badge status={status} />
+            <Stamp status={status} />
           </View>
-          <View style={{ flexDirection: "row", gap: space.lg }}>
-            <View style={{ gap: 2 }}>
-              <T v="bodyS" c={color.textMuted}>You get back</T>
-              <T v="heading" c={color.highlight}>{multiple(note)}</T>
-            </View>
-            <View style={{ gap: 2 }}>
-              <T v="bodyS" c={color.textMuted}>In about</T>
-              <T v="heading">{months(note.months)}</T>
-            </View>
-            <View style={{ gap: 2 }}>
-              <T v="bodyS" c={color.textMuted}>Est. per year</T>
-              <T v="heading">≈ {note.estYearly}%</T>
-            </View>
-          </View>
-          {raising && (
-            <View style={{ gap: space.xs }}>
-              <Progress value={note.raised / note.goal} tint={color.highlight} label="Raised so far" />
-              <View style={s.between}>
-                <T v="bodyS" c={color.textMuted}>{k(note.raised)} of {k(note.goal)} raised</T>
-                <T v="bodyS" c={note.closesInDays <= 5 ? color.highlight : color.textMuted}>{note.closesInDays} days left</T>
+          <View style={{ flexDirection: "row", gap: space.lg, borderTopWidth: 1, borderBottomWidth: 1, borderColor: paper.line, paddingVertical: space.sm }}>
+            {[
+              ["You get back", multiple(note), paper.gold],
+              ["In about", months(note.months), paper.ink],
+              ["Per year", `≈ ${note.estYearly}%`, paper.ink],
+            ].map(([l, v, c]) => (
+              <View key={l} style={{ gap: 2 }}>
+                <T v="bodyS" c={paper.muted}>{l}</T>
+                <T v="heading" c={c}>{v}</T>
               </View>
+            ))}
+          </View>
+          {raising ? (
+            <View style={{ gap: space.xs, paddingRight: 44 }}>
+              <Bar value={note.raised / note.goal} tint={paper.gold} />
+              <T v="bodyS" c={paper.muted}>{`${k(note.raised)} of ${k(note.goal)} raised · ${note.closesInDays} days left`}</T>
             </View>
+          ) : (
+            <T v="bodyS" c={paper.muted} style={{ paddingRight: 44 }}>{status === "Paid back" ? "Paid back in full" : "Paying investors every month"}</T>
           )}
-        </Card>
-      </PressScale>
-    </Link>
+        </View>
+      }
+    />
   );
 }
 

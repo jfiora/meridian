@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 
 import { industry, months, multiple, place } from "@/components/cards";
-import { Facts, LiveRaise, Logo, PaymentHistory, PayoutSim, RiskGrade, SalesChart, Team, UseOfFunds } from "@/components/charts";
+import { Facts, LiveRaise, PaymentHistory, PayoutSim, RiskGrade, SalesChart, Team, UseOfFunds } from "@/components/charts";
 import { FadeIn, useCountUp } from "@/components/motion";
+import { CompanyImage, serif } from "@/components/paper";
 import { Badge, Button, Card, Details, Row, Screen, SectionTitle, T, statusOf } from "@/components/ui";
 import { money, PAYMENT_EVERY, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
@@ -41,10 +42,10 @@ export default function NoteDetail() {
   return (
     <Screen cta={cta} onRefresh={refresh}>
       <FadeIn style={{ gap: space.md }}>
+        <CompanyImage note={note} height={190} round={radius.xl} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-          {p && <Logo name={note.company} tint={p.tint} />}
           <View style={{ flex: 1, gap: 4 }}>
-            <T v="title">{note.company}</T>
+            <T v="display" style={{ fontFamily: serif }}>{note.company}</T>
             <T v="bodyS" c={color.textMuted}>{`${industry(note)} · ${p?.city ?? place(note)}`}</T>
           </View>
           <Badge status={statusOf(note.stage)} />

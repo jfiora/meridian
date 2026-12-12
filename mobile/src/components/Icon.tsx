@@ -90,6 +90,7 @@ const shapes = {
   ),
   "trend-up": <Path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
   filter: <Path d="M4 6h16M7 12h10M10 18h4" />,
+  rotate: <Path d="M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5" />,
 } as const;
 
 export type IconName = keyof typeof shapes;
