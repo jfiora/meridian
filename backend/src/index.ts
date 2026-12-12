@@ -9,7 +9,7 @@ import { cors } from "hono/cors";
 
 import * as chain from "./chain.js";
 import { HttpError } from "./chain.js";
-import { activity, companies, type CompanyRow, users } from "./db.js";
+import { activity, companies, type CompanyRow, fillProfiles, users } from "./db.js";
 
 const app = new Hono();
 app.use("*", cors());
@@ -103,6 +103,7 @@ async function syncNotes() {
       sector: p?.sector || "Small business",
       blurb: p?.description || "",
     });
+    fillProfiles();
   }
 }
 
@@ -123,6 +124,12 @@ async function noteOf(row: CompanyRow) {
     revenue: JSON.parse(row.revenue) as { month: string; value: number }[],
     investors: row.investors,
     noteId: row.note_id,
+    profile: row.profile ? JSON.parse(row.profile) : null,
+    // Shown by first name and initial only.
+    recent: activity.recent(row.id).map((r) => {
+      const [first, last] = r.name.split(" ");
+      return { name: last ? `${first} ${last[0]}.` : first, amount: Math.abs(r.amount), at: r.at };
+    }),
   };
   const sample = {
     ...base, open: false, cap: 1.1, unitPrice: 100, raised: row.raised, goal: row.goal,
@@ -132,7 +139,7 @@ async function noteOf(row: CompanyRow) {
   const v = (await chain.vaults()).find((x) => x.datum.noteId === row.note_id);
   if (!v) return sample;
   const f = chain.noteFigures(v.datum);
-  return { ...base, ...f, open: f.status === "funding" };
+  return { ...base, ...f, investors: activity.investors(row.id), open: f.status === "funding" };
 }
 
 app.get("/notes", async (c) => {
@@ -182,7 +189,15 @@ const linked = (companyId: string) => {
 
 type TxReq = { address?: string; noteId?: string; amount?: number; to?: string };
 
-app.get("/tx/:hash", async (c) => c.json({ confirmed: await chain.isConfirmed(c.req.param("hash")) }));
+// confirmed: the tx is on-chain. settled: the wallet's balance already shows it
+// (the address index can trail the tx by a few seconds).
+app.get("/tx/:hash", async (c) => {
+  const hash = c.req.param("hash");
+  const address = c.req.query("address");
+  const confirmed = await chain.isConfirmed(hash);
+  const settled = confirmed && !!address && (await chain.inWallet(hash, address));
+  return c.json({ confirmed, settled });
+});
 
 app.post("/tx/:kind", async (c) => {
   const kind = c.req.param("kind");

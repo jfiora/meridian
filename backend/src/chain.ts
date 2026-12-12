@@ -236,6 +236,15 @@ export async function isConfirmed(txHash: string) {
   }
 }
 
+/** Whether an output of the tx is among the address's UTxOs (its change, usually). */
+export async function inWallet(txHash: string, address: string) {
+  try {
+    return (await chain().provider.fetchAddressUTxOs(address)).some((u) => u.input.txHash === txHash);
+  } catch {
+    return false;
+  }
+}
+
 /** Attach the phone's signature of the tx hash, then send the tx. */
 export async function submit(tx: string, vkey: string, signature: string): Promise<string> {
   const { provider } = chain();

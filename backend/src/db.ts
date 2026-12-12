@@ -4,6 +4,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 
+import { profileFor } from "./profiles.js";
 import { COMPANIES } from "./seed.js";
 
 export const db = new DatabaseSync(process.env.DB_PATH ?? "meridian.db");
@@ -64,6 +65,19 @@ if ((db.prepare("select count(*) as n from companies").get() as { n: number }).n
       c.minPayment, c.maturity, JSON.stringify(c.revenue), c.raised, c.goal, c.investors, c.closesInDays, c.stage);
 }
 
+// Rich profiles (team, use of funds, risk, 12 months of sales), added to rows
+// that don't have one yet, including companies imported from the chain.
+const cols = db.prepare("pragma table_info(companies)").all() as { name: string }[];
+if (!cols.some((c) => c.name === "profile")) db.exec("alter table companies add column profile text");
+export function fillProfiles() {
+  const rows = db.prepare("select id, company from companies where profile is null").all() as { id: string; company: string }[];
+  for (const r of rows) {
+    const p = profileFor(r.company);
+    if (p) db.prepare("update companies set profile = ?, revenue = ? where id = ?").run(JSON.stringify(p.profile), JSON.stringify(p.revenue), r.id);
+  }
+}
+fillProfiles();
+
 // ------------------------------------------------------------------ rows
 
 export type User = { address: string; pkh: string; name: string; created_at: number; funded: number; kyc: string };
@@ -72,6 +86,7 @@ export type CompanyRow = {
   id: string; note_id: string | null; code: string; company: string; sector: string; blurb: string;
   share: number; months: number; est_yearly: number; expected_loss: number; min_payment: string; maturity: string;
   revenue: string; raised: number; goal: number; investors: number; closes_in_days: number; stage: string;
+  profile: string | null;
 };
 
 export type ActivityRow = {
@@ -110,4 +125,10 @@ export const activity = {
   received: (address: string, companyId: string) =>
     (db.prepare("select coalesce(sum(amount), 0) as s from activity where address = ? and note_id = ? and kind = 'claim'")
       .get(address, companyId) as { s: number }).s,
+  /** The latest investments in one company made in the app, with the investor's first name. */
+  recent: (companyId: string, limit = 5) =>
+    db.prepare(`select a.amount, a.at, u.name from activity a join users u on u.address = a.address
+      where a.note_id = ? and a.kind = 'invest' order by a.at desc limit ?`).all(companyId, limit) as { amount: number; at: number; name: string }[],
+  investors: (companyId: string) =>
+    (db.prepare("select count(distinct address) as n from activity where note_id = ? and kind = 'invest'").get(companyId) as { n: number }).n,
 };
