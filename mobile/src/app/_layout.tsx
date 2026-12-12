@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Platform, View } from "react-native";
 
+import { ExpandProvider } from "@/components/expand";
 import { StoreProvider } from "@/data/store";
 import { color } from "@/theme";
 
@@ -12,7 +13,16 @@ export default function RootLayout() {
   const app = (
     <StoreProvider>
       <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: "slide_from_right" }} />
+      <ExpandProvider>
+        <Stack
+          screenOptions={({ route }) => ({
+            headerShown: false,
+            contentStyle: { backgroundColor: color.bg },
+            // A company opened from its card has already grown into place: just fade.
+            animation: (route.params as { expand?: string } | undefined)?.expand ? "fade" : "slide_from_right",
+          })}
+        />
+      </ExpandProvider>
     </StoreProvider>
   );
   // On a desktop browser, show the app at iPhone width so the design reads as

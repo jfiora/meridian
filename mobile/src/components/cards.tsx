@@ -1,10 +1,13 @@
 // Composite components: the investor's position, a company raising money, and
 // one line of activity. Plain language per mobile/DESIGN.md.
 import { router } from "expo-router";
+import { useRef, type ComponentRef } from "react";
 import { View } from "react-native";
 
 import { Icon, type IconName } from "@/components/Icon";
+import { useExpand } from "@/components/expand";
 import { CompanyImage, PaperCard, paper, serif } from "@/components/paper";
+import { PHOTOS } from "@/data/photos";
 import { T, s, statusOf, type Status } from "@/components/ui";
 import { money, useStore, type Activity, type Note, type Position } from "@/data/store";
 import { color, space } from "@/theme";
@@ -128,14 +131,19 @@ export function PositionCard({ position }: { position: Position }) {
 export function NoteCard({ note }: { note: Note }) {
   const status = statusOf(note.stage);
   const raising = status === "Raising";
+  const expand = useExpand();
+  const photo = useRef<ComponentRef<typeof View>>(null);
   return (
     <PaperCard
       label={`${note.company}, ${industry(note)} in ${place(note)}. ${status}. Open`}
-      onOpen={() => router.push(`/note/${note.id}`)}
+      onOpen={() => expand(
+        { id: note.id, src: PHOTOS[note.company]?.src ?? null, tint: note.profile?.tint ?? "#6F687E", letter: note.company[0] },
+        photo.current,
+      )}
       back={<CompanyBack note={note} />}
       front={
         <View style={{ gap: space.sm }}>
-          <CompanyImage note={note} height={124} />
+          <View ref={photo} collapsable={false}><CompanyImage note={note} height={124} /></View>
           <View style={[s.between, { alignItems: "flex-start" }]}>
             <View style={{ gap: 2, flex: 1 }}>
               <Eyebrow>{`REVENUE NOTE · ${note.code}`}</Eyebrow>

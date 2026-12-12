@@ -59,11 +59,12 @@ export default function NoteDetail() {
             a11y={`Invest in ${note.company}`} onPress={() => router.push(`/invest/${note.id}`)} />
         : undefined}
     >
+      {/* Not faded in: when opened from a card, the photo has just grown into this spot. */}
+      <View style={{ gap: 4 }}>
+        <CompanyImage note={note} height={190} round={radius.xl} />
+        {PHOTOS[note.company] && <T v="caption" c={color.textMuted} style={{ fontSize: 10, textAlign: "right" }}>{`Photo: ${PHOTOS[note.company].credit}`}</T>}
+      </View>
       <FadeIn style={{ gap: space.md }}>
-        <View style={{ gap: 4 }}>
-          <CompanyImage note={note} height={190} round={radius.xl} />
-          {PHOTOS[note.company] && <T v="caption" c={color.textMuted} style={{ fontSize: 10, textAlign: "right" }}>{`Photo: ${PHOTOS[note.company].credit}`}</T>}
-        </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
           <View style={{ flex: 1, gap: 4 }}>
             <T v="display" style={{ fontFamily: serif }}>{note.company}</T>
