@@ -10,6 +10,7 @@ import {
   buyParts113,
   claimParts113,
   type Ctx,
+  createNoteParts,
   ctx113,
   type Ctx113,
   decodeAllowlist,
@@ -27,6 +28,7 @@ import {
   type PartEntry,
   pendingPayout,
   refundParts113,
+  seedOf,
   setAllowlist,
   signWitnesses,
   slotStart,
@@ -297,4 +299,56 @@ export async function verifyInvestor(pkh: string) {
   // Public providers' nodes trail the wall clock: time the txs by the chain tip.
   const chainNow = async () => ((await provider.get("blocks/latest")) as { time: number }).time * 1000;
   await setAllowlist(ctx, dep, (list) => (list.includes(pkh) ? list : [...list, pkh]), { chainNow, ttlMs: 120_000 });
+}
+
+// ------------------------------------------------------------------ notes
+
+/** The admin wallet's test ADA, to check it can pay for what comes next. */
+export async function adminAda() {
+  const { provider } = chain();
+  const utxos = await provider.fetchAddressUTxOs(await (await adminWallet()).getChangeAddress());
+  const lovelace = utxos.flatMap((u) => u.output.amount).filter((a) => a.unit === "lovelace").reduce((n, a) => n + BigInt(a.quantity), 0n);
+  return Number(lovelace) / 1e6;
+}
+
+/**
+ * Opens a company's note on-chain, with the admin wallet as issuer: units of
+ * $100 in test dollars, a 1.10x cap and a 5% reserve. `link` runs with the
+ * note id before the tx is sent, so the server never imports it twice.
+ */
+export async function openNote(
+  c: { company: string; sector: string; blurb: string; goal: number; closes_in_days: number; months: number },
+  link: (noteId: string) => void,
+) {
+  const { provider, builder } = chain();
+  const wallet = await adminWallet();
+  const ctx: Ctx = { builder, provider, wallet, networkId: 0, confirm: confirmed };
+  const day = 86_400_000;
+  const now = Date.now();
+  const deadline = now + Math.max(c.closes_in_days, 7) * day;
+  const maturity = deadline + Math.ceil(c.months) * 30 * day;
+  const created = createNoteParts({
+    dep,
+    seed: await seedOf(ctx),
+    validFrom: slotStart(builder, now - 60_000),
+    terms: {
+      issuer: deserializeAddress(await wallet.getChangeAddress()).pubKeyHash,
+      stablePolicy: testStablePolicy(),
+      stableName: TEST_STABLE_NAME,
+      unitPrice: 100n * USD,
+      maxUnits: BigInt(Math.round(c.goal / 100)),
+      capBps: 11_000n,
+      reserveBps: 500n,
+      maturity,
+      recovery: maturity + 30 * day,
+      fundingDeadline: deadline,
+    },
+    company: { name: c.company, sector: c.sector, revenue: "", description: c.blurb.slice(0, 300) },
+  });
+  link(created.noteId);
+  const built = await builder.build(created.parts, { payer: wallet as never });
+  await built.sign();
+  await built.submit();
+  await confirmed(built.txHash);
+  return { noteId: created.noteId, txHash: built.txHash };
 }

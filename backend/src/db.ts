@@ -91,6 +91,8 @@ export const companies = {
   all: () => db.prepare("select * from companies order by rowid").all() as CompanyRow[],
   get: (id: string) => db.prepare("select * from companies where id = ?").get(id) as CompanyRow | undefined,
   byNote: (noteId: string) => db.prepare("select * from companies where note_id = ?").get(noteId) as CompanyRow | undefined,
+  unlink: (id: string) => db.prepare("update companies set note_id = null where id = ?").run(id),
+  link: (id: string, noteId: string) => db.prepare("update companies set note_id = ? where id = ?").run(noteId, id),
   /** A note found on-chain that no company row points at yet. */
   addFromChain: (noteId: string, p: { company: string; sector: string; blurb: string }) =>
     db.prepare(`insert into companies (id, note_id, code, company, sector, blurb, share, months, est_yearly, expected_loss,

@@ -61,6 +61,22 @@ app.post("/users", async (c) => {
   return c.json(u);
 });
 
+// Test ADA for network fees, on request (the onboarding already sent some).
+const lastAda = new Map<string, number>();
+app.post("/faucet/ada", async (c) => {
+  const { address } = await body<{ address?: string }>(c);
+  chain.pkhOf(String(address ?? ""));
+  if (!chain.adminReady) throw new HttpError(503, "The test faucet is not set up on this server.");
+  if (!users.get(address!)) throw new HttpError(404, "Create your account first.");
+  if ((await chain.balances(address!)).ada >= 20) throw new HttpError(409, "You already have enough test ADA for fees.");
+  if (Date.now() - (lastAda.get(address!) ?? 0) < 10 * 60_000) throw new HttpError(409, "Test ADA is on its way. Try again in a few minutes.");
+  lastAda.set(address!, Date.now());
+  const run = queue.then(() => chain.fundWithAda(address!)); // the admin wallet sends one tx at a time
+  queue = run.catch(() => undefined);
+  await run;
+  return c.json({ ok: true, ada: 25 });
+});
+
 app.get("/users/:address", (c) => {
   const u = users.get(c.req.param("address"));
   if (!u) throw new HttpError(404, "No account for this wallet.");
