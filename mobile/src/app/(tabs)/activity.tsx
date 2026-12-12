@@ -14,14 +14,14 @@ const FILTERS: [string, Item["kind"][]][] = [
 ];
 
 export default function Activity() {
-  const { activity } = useStore();
+  const { activity, refresh } = useStore();
   const [filter, setFilter] = useState("All");
   const kinds = FILTERS.find(([f]) => f === filter)![1];
   const items = activity.filter((a) => kinds.includes(a.kind));
   const groups = [...new Set(items.map((a) => a.group))];
 
   return (
-    <Screen back={false} largeTitle="Activity">
+    <Screen back={false} largeTitle="Activity" onRefresh={refresh}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }} style={{ marginHorizontal: -space.lg }}>
         <View style={{ width: space.lg - space.xs }} />
         {FILTERS.map(([f]) => <Pill key={f} label={f} active={f === filter} onPress={() => setFilter(f)} />)}

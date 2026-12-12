@@ -27,6 +27,20 @@ const host =
   Platform.OS === "web" ? globalThis.location?.hostname : (Constants.expoConfig?.hostUri?.split(":")[0] ?? devServer());
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? (host ? `http://${host}:8787` : "http://localhost:8787")).replace(/\/$/, "");
 
+export type Profile = {
+  founded: number;
+  employees: number;
+  city: string;
+  customers: string;
+  website: string;
+  tint: string;
+  useOfFunds: { label: string; pct: number }[];
+  milestones: string[];
+  risk: { grade: "A" | "B" | "C" | "D"; reasons: string[] };
+  team: { name: string; role: string; bio: string }[];
+  paid?: { months: number; late: number[] };
+};
+
 export type Stage = "Funding" | "Active" | "Repaid";
 
 export type Note = {
@@ -50,6 +64,8 @@ export type Note = {
   stage: Stage;
   unitPrice: number; // dollars per unit: the minimum, and the step
   open: boolean; // linked to an on-chain note that is raising
+  profile: Profile | null;
+  recent: { name: string; amount: number; at: number }[]; // latest investments made in the app
   noteId: string | null;
 };
 
@@ -88,6 +104,7 @@ export const api = {
   activity: (address: string) => call<ActivityItem[]>(`/activity/${address}`),
   build: (kind: TxKind, body: { address: string; noteId?: string; amount?: number; to?: string }) =>
     call<Unsigned>(`/tx/${kind}`, body),
-  confirmed: async (txHash: string) => (await call<{ confirmed: boolean }>(`/tx/${txHash}`)).confirmed,
+  confirmed: (txHash: string, address?: string) =>
+    call<{ confirmed: boolean; settled: boolean }>(`/tx/${txHash}${address ? `?address=${address}` : ""}`),
   submit: (b: { tx: string; txHash: string; vkey: string; signature: string }) => call<{ txHash: string }>("/tx/submit", b),
 };

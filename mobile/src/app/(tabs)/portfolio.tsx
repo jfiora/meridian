@@ -2,7 +2,8 @@ import { Link, router } from "expo-router";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { PositionCard } from "@/components/cards";
+import { NoteCard, PositionCard } from "@/components/cards";
+import { FadeIn, useCountUp } from "@/components/motion";
 import { Icon } from "@/components/Icon";
 import { Button, Card, InfoLine, Progress, Screen, SectionTitle, T, s } from "@/components/ui";
 import { money, num, problem, useStore } from "@/data/store";
@@ -11,7 +12,13 @@ import { color, space } from "@/theme";
 // Home. The star is the money waiting to be collected, when there is any;
 // otherwise the summary of what the investor has been paid back.
 export default function Home() {
-  const { positions, claimable, claim, note, user, balance, error } = useStore();
+  const { positions, claimable, claim, note, notes, user, balance, error, refresh } = useStore();
+  const shownBalance = useCountUp(balance);
+  // Companies open now that the investor isn't in yet: all of them before the
+  // first investment, two after.
+  const open = notes.filter((n) => n.open && !positions.some((p) => p.noteId === n.id));
+  const raising = positions.length === 0 ? open : open.slice(0, 2);
+  const min = Math.min(...open.map((n) => n.unitPrice), 100);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const invested = positions.reduce((t, p) => t + p.invested, 0);
@@ -38,6 +45,7 @@ export default function Home() {
   return (
     <Screen
       back={false}
+      onRefresh={refresh}
       largeTitle={first ? `Hi, ${first}` : "Home"}
       right={
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
@@ -69,15 +77,20 @@ export default function Home() {
       {error && <InfoLine icon="clock">{error}</InfoLine>}
 
       {positions.length === 0 && (
-        <Card style={{ gap: space.md, padding: 24 }}>
-          <View style={{ gap: 4 }}>
-            <T v="heading">Make your first investment</T>
-            <T c={color.textMuted}>
-              {balance > 0 ? `You have ${money(balance, true)} ready to invest.` : "Add money, then pick a company that’s raising."}
-            </T>
-          </View>
-          <Button label={balance > 0 ? "See companies" : "Add money"} onPress={() => router.push(balance > 0 ? "/explore" : "/add-money")} />
-        </Card>
+        <FadeIn>
+          <Card border={balance > 0 ? color.highlight : undefined} style={{ gap: space.md, padding: 24 }}>
+            <View style={{ gap: 4 }}>
+              <T v="bodyStrong" c={balance > 0 ? color.highlight : color.textMuted}>
+                {balance > 0 ? "Ready to invest" : "Make your first investment"}
+              </T>
+              {balance > 0
+                ? <T v="figureXL">{money(Math.round(shownBalance), false)}</T>
+                : <T c={color.textMuted}>Add test dollars, then pick a company that’s raising.</T>}
+              {balance > 0 && <T c={color.textMuted}>Pick a company below. You can start with {money(min)}.</T>}
+            </View>
+            {balance <= 0 && <Button label="Get test dollars" onPress={() => router.push("/add-money")} />}
+          </Card>
+        </FadeIn>
       )}
 
       {positions.length > 0 && <Card style={{ gap: space.md }}>
@@ -99,7 +112,12 @@ export default function Home() {
 
       {positions.length > 0 && <View style={{ gap: space.sm }}>
         <SectionTitle title="Your investments" action="Invest more" onAction={() => router.push("/explore")} />
-        {positions.map((p) => <PositionCard key={p.noteId} position={p} />)}
+        {positions.map((p, i) => <FadeIn key={p.noteId} delay={i * 70}><PositionCard position={p} /></FadeIn>)}
+      </View>}
+
+      {raising.length > 0 && <View style={{ gap: space.sm }}>
+        <SectionTitle title="Raising now" action="See all" onAction={() => router.push("/explore")} />
+        {raising.map((n, i) => <FadeIn key={n.id} delay={120 + i * 80}><NoteCard note={n} /></FadeIn>)}
       </View>}
     </Screen>
   );

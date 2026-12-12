@@ -1,14 +1,16 @@
 // Composite components: the investor's position, a company raising money, and
 // one line of activity. Plain language per mobile/DESIGN.md.
 import { Link } from "expo-router";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
+import { Logo } from "@/components/charts";
 import { Icon, type IconName } from "@/components/Icon";
+import { PressScale } from "@/components/motion";
 import { Badge, Card, Progress, T, s, statusOf, type Status } from "@/components/ui";
 import { money, useStore, type Activity, type Note, type Position } from "@/data/store";
 import { color, space } from "@/theme";
 
-const k = (n: number) => `$${Math.round(n / 1000)}K`;
+const k = (n: number) => (n < 1000 ? `$${Math.round(n)}` : `$${Math.round(n / 1000)}K`);
 export const place = (note: Note) => note.sector.split(" · ")[1] ?? "";
 export const industry = (note: Note) => note.sector.split(" · ")[0];
 export const multiple = (note: Note) => `${note.cap.toFixed(2)}x`;
@@ -29,9 +31,10 @@ export function PositionCard({ position }: { position: Position }) {
   const pct = Math.round(progress * 100);
   return (
     <Link href={raising ? `/note/${note.id}` : `/position/${note.id}`} asChild>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${note.company}, ${status}. Open`}>
+      <PressScale accessibilityRole="button" accessibilityLabel={`${note.company}, ${status}. Open`}>
         <Card style={{ padding: space.md, gap: space.sm }}>
           <View style={s.between}>
+            {note.profile && <Logo name={note.company} tint={note.profile.tint} size={36} />}
             <T v="heading" style={{ flex: 1 }} lines={1}>{note.company}</T>
             <Badge status={status} />
           </View>
@@ -54,7 +57,7 @@ export function PositionCard({ position }: { position: Position }) {
             </>
           )}
         </Card>
-      </Pressable>
+      </PressScale>
     </Link>
   );
 }
@@ -64,9 +67,10 @@ export function NoteCard({ note }: { note: Note }) {
   const raising = status === "Raising";
   return (
     <Link href={`/note/${note.id}`} asChild>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${note.company}, ${industry(note)} in ${place(note)}. ${status}. Open`}>
+      <PressScale accessibilityRole="button" accessibilityLabel={`${note.company}, ${industry(note)} in ${place(note)}. ${status}. Open`}>
         <Card style={{ padding: 20, gap: space.md }}>
           <View style={[s.between, { alignItems: "flex-start" }]}>
+            {note.profile && <Logo name={note.company} tint={note.profile.tint} size={44} />}
             <View style={{ gap: 2, flex: 1 }}>
               <T v="heading">{note.company}</T>
               <T v="bodyS" c={color.textMuted}>{industry(note)} · {place(note)}</T>
@@ -97,7 +101,7 @@ export function NoteCard({ note }: { note: Note }) {
             </View>
           )}
         </Card>
-      </Pressable>
+      </PressScale>
     </Link>
   );
 }

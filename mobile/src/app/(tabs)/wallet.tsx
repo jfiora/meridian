@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
 import { Icon } from "@/components/Icon";
+import { useCountUp } from "@/components/motion";
 import { Button, Card, Details, InfoLine, Row, Screen, T } from "@/components/ui";
 import { money, num, useStore } from "@/data/store";
 import { color, mono, space } from "@/theme";
@@ -9,11 +10,12 @@ import { color, mono, space } from "@/theme";
 // Wallet. The star is the money available to invest. Two actions cover what
 // a new investor needs (add, withdraw); Cardano specifics sit in Details.
 export default function Wallet() {
-  const { balance, ada, address, claimable, positions } = useStore();
+  const { balance, ada, address, claimable, positions, refresh } = useStore();
+  const shown = useCountUp(balance);
   const ready = claimable();
   const invested = positions.reduce((t, p) => t + p.invested, 0);
   return (
-    <Screen back={false} largeTitle="Wallet">
+    <Screen back={false} largeTitle="Wallet" onRefresh={refresh}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="You’re on the test network. Get free test dollars."
@@ -30,7 +32,7 @@ export default function Wallet() {
       <Card style={{ gap: space.md, padding: 24 }}>
         <View style={{ gap: 4 }}>
           <T v="bodyS" c={color.textMuted}>Available to invest</T>
-          <T v="figureXL">{money(balance, true)}</T>
+          <T v="figureXL">{money(Math.round(shown * 100) / 100, true)}</T>
           {ready > 0 && (
             <Pressable accessibilityRole="button" onPress={() => router.push("/portfolio")} hitSlop={8}>
               <T v="bodyStrong" c={color.highlight}>+ {money(ready, true)} ready to collect</T>

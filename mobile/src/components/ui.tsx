@@ -2,8 +2,8 @@
 // screen, numbers first, details one tap away, risk always visible.
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import { useState, type ReactNode } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon, type IconName } from "@/components/Icon";
@@ -76,9 +76,14 @@ export function Badge({ status }: { status: Status }) {
 
 export function Progress({ value, tint = color.accent, label }: { value: number; tint?: string; label?: string }) {
   const pct = Math.min(100, Math.max(0, value * 100));
+  // Fills from where it was to where it is, so a raise visibly moves.
+  const w = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    Animated.timing(w, { toValue: pct, duration: 900, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [w, pct]);
   return (
     <View style={s.track} accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}>
-      <View style={[s.fill, { width: `${pct}%`, backgroundColor: tint }]} />
+      <Animated.View style={[s.fill, { width: w.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"] }), backgroundColor: tint }]} />
     </View>
   );
 }
@@ -176,10 +181,27 @@ export function Pill({ label, active, onPress, flex, segment }: { label: string;
 
 // Screen scaffolding. Tab screens use a large title (iOS); pushed screens get
 // a back arrow and a compact title.
-export function Screen({ title, largeTitle, right, children, cta, back = true, scroll = true, header }: {
+export function Screen({ title, largeTitle, right, children, cta, back = true, scroll = true, header, onRefresh }: {
   title?: string; largeTitle?: string; right?: ReactNode; children: ReactNode; cta?: ReactNode; back?: boolean; scroll?: boolean; header?: ReactNode;
+  /** Pull to refresh. */
+  onRefresh?: () => Promise<void>;
 }) {
   const inset = useSafeAreaInsets();
+  const [pulling, setPulling] = useState(false);
+  const pull = onRefresh && scroll
+    ? {
+        refreshControl: (
+          <RefreshControl
+            tintColor={color.accent}
+            refreshing={pulling}
+            onRefresh={() => {
+              setPulling(true);
+              onRefresh().finally(() => setPulling(false));
+            }}
+          />
+        ),
+      }
+    : {};
   const Body = scroll ? ScrollView : View;
   return (
     <View style={[s.screen, { paddingTop: inset.top }]}>
@@ -199,7 +221,7 @@ export function Screen({ title, largeTitle, right, children, cta, back = true, s
           {header ?? (title ? <T v="heading" lines={1} style={{ flex: 1 }}>{title}</T> : null)}
         </View>
       )}
-      <Body style={{ flex: 1 }} contentContainerStyle={scroll ? [s.content, !!largeTitle && { paddingTop: space.md }] : undefined}>
+      <Body style={{ flex: 1 }} {...pull} contentContainerStyle={scroll ? [s.content, !!largeTitle && { paddingTop: space.md }] : undefined}>
         {largeTitle && (
           <View style={[s.between, { minHeight: 44 }]}>
             <View accessibilityRole="header" style={{ flex: 1 }}><T v="display">{largeTitle}</T></View>

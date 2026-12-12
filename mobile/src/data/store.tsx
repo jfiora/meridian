@@ -15,7 +15,7 @@ export type { Note, Position, User } from "@/lib/api";
 export type Activity = ActivityItem & { group: string; date: string };
 
 /** How a sent, not yet confirmed transaction changes the portfolio. */
-type Pending = { txHash: string; at: number; apply: (p: Portfolio) => Portfolio };
+type Pending = { txHash: string; at: number; seen?: number; apply: (p: Portfolio) => Portfolio };
 
 type Store = {
   loaded: boolean;
@@ -77,17 +77,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         me ? api.user(me).catch(() => null) : null,
       ]);
       setNotes(n);
-      if (p) setChain(p);
       setItems(a);
       if (u) setUser(u);
       setError(null);
-      // Drop the optimistic effect of every tx the chain now shows.
-      const done = await Promise.all(pendingRef.current.map(async (x) =>
-        Date.now() - x.at > 5 * 60_000 || (await api.confirmed(x.txHash).catch(() => false))));
-      if (done.some(Boolean)) {
-        setPending((xs) => xs.filter((x, i) => !done[i]));
-        if (me) setChain(await api.portfolio(me).catch(() => p ?? EMPTY));
-      }
+      // Keep each tx's optimistic effect until the wallet's balance shows it,
+      // so the balance never jumps back while the chain's index catches up.
+      const now = Date.now();
+      const checks = await Promise.all(pendingRef.current.map(async (x) => {
+        const r = await api.confirmed(x.txHash, me ?? undefined).catch(() => null);
+        const seen = x.seen ?? (r?.confirmed ? now : undefined);
+        const done = !!r?.settled || (seen !== undefined && now - seen > 30_000) || now - x.at > 5 * 60_000;
+        return { txHash: x.txHash, seen, done };
+      }));
+      const fresh = checks.some((x) => x.done) && me ? await api.portfolio(me).catch(() => null) : null;
+      setPending((xs) => xs
+        .map((x) => ({ ...x, seen: checks.find((c) => c.txHash === x.txHash)?.seen ?? x.seen }))
+        .filter((x) => !checks.find((c) => c.txHash === x.txHash)?.done || (!fresh && !p)));
+      // A failed read keeps the last known balance: never show $0 by mistake.
+      if (fresh ?? p) setChain((fresh ?? p)!);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
