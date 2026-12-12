@@ -24,7 +24,7 @@ export default function WalletReady() {
       }
     >
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg }}>
-        <Symbol size={112} peak={color.highlight} />
+        <Symbol size={112} />
         <View style={{ gap: space.sm }}>
           <T v="display" center>You’re all set</T>
           <T v="bodyL" c={color.textMuted} center>Your account is ready. Only you can move your money, with Face ID.</T>

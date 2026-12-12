@@ -1,5 +1,6 @@
 // Line icons from the Figma file: 24px grid, 1.5px stroke, rounded ends.
-import Svg, { Circle, Ellipse, Path, Polyline, Rect } from "react-native-svg";
+import { Image } from "react-native";
+import Svg, { Circle, Ellipse, Path, Rect } from "react-native-svg";
 
 import { color } from "@/theme";
 
@@ -103,15 +104,14 @@ export function Icon({ name, size = 24, tint = color.textMuted, weight = 1.5 }: 
   );
 }
 
-// Meridian symbol: globe in Violet Steel, Λ peak in Silver Lilac (or gold).
-export function Symbol({ size = 32, peak = color.accent }: { size?: number; peak?: string }) {
-  const k = 400 / size;
+// The Meridian symbol, from the brand kit's own file (brand/logo): the brand
+// manual forbids redrawing it or recolouring the peak.
+export function Symbol({ size = 32, on = "dark" }: { size?: number; on?: "dark" | "light" }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 400 400" fill="none">
-      <Circle cx={200} cy={200} r={177.5} stroke={color.lineStrong} strokeWidth={Math.max(5, 1.2 * k)} />
-      <Ellipse cx={200} cy={200} rx={83} ry={177.5} stroke={color.lineStrong} strokeWidth={Math.max(5, 1.2 * k)} />
-      <Path d="M25 107h350M22.5 200h355M25 293h350" stroke={color.lineStrong} strokeWidth={Math.max(5, 1.2 * k)} />
-      <Polyline points="122.5,248.5 200,89.5 277.5,248.5" stroke={peak} strokeWidth={Math.max(14, 3.2 * k)} strokeLinejoin="round" />
-    </Svg>
+    <Image
+      source={on === "dark" ? require("../../assets/brand/meridian-symbol-dark.png") : require("../../assets/brand/meridian-symbol-light.png")}
+      style={{ width: size, height: size }}
+      accessibilityLabel="Meridian"
+    />
   );
 }

@@ -25,7 +25,7 @@ function InvestedBody({ note }: { note: Note }) {
       }
     >
       <View style={{ alignItems: "center", gap: space.md, paddingTop: space.xl }}>
-        <Symbol size={104} peak={color.highlight} />
+        <Symbol size={104} />
         <T v="display" center>You’re in!</T>
         <T v="bodyL" c={color.textMuted} center>You invested {money(Number(amount))} in {note.company}.</T>
       </View>
