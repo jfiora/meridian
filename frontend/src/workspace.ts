@@ -63,13 +63,15 @@ export function setupWorkspace(issueFeeBps: bigint) {
   dialog.addEventListener("close", () => opener.focus());
 
   document.getElementById("portfolio-wallet")?.addEventListener("click", () => {
-    walletMenu.open = true;
-    walletToggle.focus();
+    location.hash = "wallet-view-title";
   });
+  const walletControls = document.getElementById("wallet-controls")!;
+  const walletViewControls = document.getElementById("wallet-view-controls")!;
   const views = [
     ["notes-title", "explore-view", "nav-explore"],
     ["portfolio-title", "portfolio-view", "nav-portfolio"],
     ["activity-title", "activity-view", "nav-activity"],
+    ["wallet-view-title", "wallet-view", "nav-wallet"],
   ] as const;
   const selectView = () => {
     const hash = location.hash.slice(1);
@@ -80,14 +82,38 @@ export function setupWorkspace(issueFeeBps: bigint) {
       if (view === active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    const walletView = active[1] === "wallet-view";
+    const container = walletView ? walletViewControls : walletMenu;
+    if (walletControls.parentElement !== container) container.append(walletControls);
+    if (walletView) walletMenu.open = false;
     return document.getElementById(hash || active[0]);
   };
+  walletToggle.addEventListener("click", event => {
+    if (walletControls.parentElement !== walletViewControls) return;
+    event.preventDefault();
+    document.getElementById("wallet-view-title")?.focus();
+  });
+  document.getElementById("activity-filters")!.addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-category]");
+    if (!button) return;
+    button.parentElement!.querySelectorAll("button").forEach(option => {
+      option.setAttribute("aria-pressed", String(button === option));
+    });
+    filterActivity();
+  });
   selectView();
   window.addEventListener("hashchange", () => {
     const target = selectView();
     target?.scrollIntoView({ block: "start" });
     target?.focus({ preventScroll: true });
   });
+}
+
+function filterActivity() {
+  const category = document.querySelector<HTMLButtonElement>('#activity-filters [aria-pressed="true"]')?.dataset.category;
+  const rows = Array.from(document.querySelectorAll<HTMLElement>("#activity-timeline > li"));
+  for (const row of rows) row.hidden = category !== "all" && row.dataset.category !== category;
+  document.getElementById("activity-filter-empty")!.hidden = !rows.length || rows.some(row => !row.hidden);
 }
 
 export function appendActivity(message: string, date: Date) {
@@ -103,6 +129,9 @@ export function appendActivity(message: string, date: Date) {
   const row = document.createElement("li");
   row.className = "activity-entry";
   row.dataset.status = status;
+  row.dataset.category = label === "Claim" || label === "Deposit revenue" ? "payouts"
+    : label === "Buy" ? "invested"
+    : label === "Mint tUSDCx" || label === "Connect wallet" ? "wallet" : "other";
   const icon = document.createElement("span");
   icon.className = "activity-icon";
   icon.setAttribute("aria-hidden", "true");
@@ -119,5 +148,6 @@ export function appendActivity(message: string, date: Date) {
   row.append(icon, operation, time, badge);
   const timeline = document.getElementById("activity-timeline")!;
   timeline.prepend(row);
+  filterActivity();
   document.querySelector(".activity-empty")?.setAttribute("hidden", "");
 }

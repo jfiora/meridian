@@ -77,7 +77,12 @@ function log(msg: string) {
   const date = new Date();
   appendActivity(msg, date);
   $("latest-operation").parentElement!.hidden = false;
-  $("latest-operation").textContent = msg;
+  const transaction = /^(.*): submitted (https:\/\/preprod\.cardanoscan\.io\/transaction\/[a-f0-9]{64})\b/i.exec(msg);
+  $("latest-operation").textContent = transaction ? `${transaction[1]} submitted. Awaiting confirmation.` : msg;
+  const link = $("operation-link") as HTMLAnchorElement;
+  link.hidden = !transaction;
+  if (transaction) link.href = transaction[2];
+  else link.removeAttribute("href");
   const entry = document.createElement("span");
   entry.textContent = `${date.toLocaleTimeString()}  ${msg}\n`;
   if (msg.includes(": submitted ")) entry.className = "log-submitted";
@@ -387,6 +392,7 @@ async function refreshWalletAssets() {
   const connected = wallet;
   if (!connected) return;
   $("wallet-assets").hidden = false;
+  $("wallet-available").textContent = "Loading…";
   const stableUnit = testStablePolicy() + TEST_STABLE_NAME;
   try {
     const utxos = await connected.getUtxos();
@@ -396,8 +402,10 @@ async function refreshWalletAssets() {
       $(id).textContent = formatAsset(assets.filter(asset => asset.unit === unit)
         .reduce((sum, asset) => sum + BigInt(asset.quantity), 0n));
     }
+    $("wallet-available").textContent = $("wallet-stable").textContent + " tUSDCx";
   } catch {
     if (connected !== wallet) return;
+    $("wallet-available").textContent = "Unavailable";
     for (const id of ["wallet-ada", "wallet-stable"]) $(id).textContent = "Unavailable";
   }
 }
@@ -437,6 +445,10 @@ async function refresh() {
           ? `<p class="muted">Funding window closed without closing the raise.</p>${units > 0n ? btn("refund", `Refund ${usd(units * v.terms.unitPrice)}`) : ""}`
           : `<div class="action-fields">
               <label class="field">Units to buy<input id="u-${v.noteId}" value="1" inputmode="numeric" /></label>
+              <div class="button-group workspace-filters" role="group" aria-label="Units to buy">
+                ${[1n, 5n, 10n].filter(units => units <= v.terms.maxUnits - v.sold).map(units =>
+                  `<button type="button" class="button-secondary" data-unit-preset="${units}">${units} ${units === 1n ? "unit" : "units"}</button>`).join("")}
+              </div>
               <div class="button-group">${btn("buy", `Buy units (${usd(v.terms.unitPrice)} each)`, "u")}${isIssuer && v.sold > 0n ? btn("close", "Close funding") : ""}</div>
             </div>`
         : `<div class="action-fields">
@@ -470,7 +482,10 @@ async function refresh() {
           </div>`
         : "";
       const hasActions = Boolean(holdings || actions || collateralButtons);
-      const position = { noteId: v.noteId, title: company?.name ?? shortId, units,
+      const progress = v.stage.kind === "active"
+        ? { label: "Note repayment", current: v.stage.paid, target: capOf(v.terms, v.stage.raised) }
+        : { label: "Note funding", current: v.sold * v.terms.unitPrice, target: v.terms.maxUnits * v.terms.unitPrice };
+      const position = { progress, cap: capOf(v.terms, units * v.terms.unitPrice), noteId: v.noteId, title: company?.name ?? shortId, units,
         issueCost: units * v.terms.unitPrice, claimable: pending, status: noteBadges[status].label };
       const html = `<article class="note-card" id="note-${v.noteId}" data-note-status="${status}" data-funding-deadline="${v.terms.fundingDeadline}">
         <div class="note-faces">
@@ -529,7 +544,7 @@ async function refresh() {
           ["Maturity", new Date(terms.maturity).toLocaleString()],
           ["Recovery", new Date(terms.recovery).toLocaleString()],
           ["Note ID", noteId],
-        ]);
+        ], position.progress);
       });
     });
     renderOverview(vaults.map(({ datum }) => datum), names);
@@ -539,6 +554,15 @@ async function refresh() {
       const back = card.querySelector<HTMLElement>(".note-back");
       const faces = card.querySelector<HTMLElement>(".note-faces");
       if (!toggle || !front || !back || !faces) return;
+
+      const unitsInput = card.querySelector<HTMLInputElement>('input[id^="u-"]');
+      card.querySelectorAll<HTMLButtonElement>("[data-unit-preset]").forEach(button => {
+        button.addEventListener("click", () => {
+          if (!unitsInput) return;
+          unitsInput.value = button.dataset.unitPreset!;
+          unitsInput.setCustomValidity("");
+        });
+      });
 
       let turn = 0;
       const showBack = (flipped: boolean) => {
