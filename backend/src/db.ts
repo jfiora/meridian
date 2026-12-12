@@ -69,6 +69,33 @@ if ((db.prepare("select count(*) as n from companies").get() as { n: number }).n
 // that don't have one yet, including companies imported from the chain.
 const cols = db.prepare("pragma table_info(companies)").all() as { name: string }[];
 if (!cols.some((c) => c.name === "profile")) db.exec("alter table companies add column profile text");
+
+// Demo payouts: a month's payment written by hand (npm run demo-payout), for a
+// company that is still raising on preprod and so can't pay through its note.
+// Collected as freshly minted test dollars; claimed_tx is set once collected.
+db.exec(`
+  create table if not exists demo_payouts (
+    id         integer primary key autoincrement,
+    address    text not null,
+    company_id text not null,
+    amount     real not null,
+    at         integer not null,
+    claimed_tx text
+  );
+`);
+export const demoPayouts = {
+  add: (address: string, companyId: string, amount: number) =>
+    db.prepare("insert into demo_payouts (address, company_id, amount, at) values (?, ?, ?, ?)").run(address, companyId, amount, Date.now()),
+  pending: (address: string, companyId: string) =>
+    (db.prepare("select coalesce(sum(amount), 0) as s from demo_payouts where address = ? and company_id = ? and claimed_tx is null")
+      .get(address, companyId) as { s: number }).s,
+  claim: (address: string, companyId: string, tx: string) =>
+    db.prepare("update demo_payouts set claimed_tx = ? where address = ? and company_id = ? and claimed_tx is null").run(tx, address, companyId),
+  /** In-app investors in a company and what each put in. */
+  investors: (companyId: string) =>
+    db.prepare("select address, -sum(amount) as invested from activity where note_id = ? and kind = 'invest' group by address")
+      .all(companyId) as { address: string; invested: number }[],
+};
 export function fillProfiles() {
   const rows = db.prepare("select id, company from companies where profile is null").all() as { id: string; company: string }[];
   for (const r of rows) {

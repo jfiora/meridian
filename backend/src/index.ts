@@ -9,7 +9,7 @@ import { cors } from "hono/cors";
 
 import * as chain from "./chain.js";
 import { HttpError } from "./chain.js";
-import { activity, companies, type CompanyRow, fillProfiles, users } from "./db.js";
+import { activity, companies, type CompanyRow, demoPayouts, fillProfiles, users } from "./db.js";
 
 const app = new Hono();
 app.use("*", cors());
@@ -162,7 +162,10 @@ app.get("/portfolio/:address", async (c) => {
   const positions = held.flatMap((h) => {
     const row = companies.byNote(h.noteId);
     if (!row) return [];
-    return [{ noteId: row.id, invested: h.invested, pending: h.pending, received: activity.received(address, row.id) }];
+    return [{
+      noteId: row.id, invested: h.invested, pending: h.pending + demoPayouts.pending(address, row.id),
+      received: activity.received(address, row.id),
+    }];
   });
   return c.json({ balance: bal.usd, ada: bal.ada, positions });
 });
@@ -178,7 +181,7 @@ app.get("/activity/:address", (c) =>
 // ---------------------------------------------------------------- tx flow
 
 // What each built tx is, so the activity line can be written once it is sent.
-const built = new Map<string, Omit<Parameters<typeof activity.add>[0], "tx_hash">>();
+const built = new Map<string, Omit<Parameters<typeof activity.add>[0], "tx_hash"> & { demo?: boolean }>();
 
 const linked = (companyId: string) => {
   const row = companies.get(companyId);
@@ -207,7 +210,9 @@ app.post("/tx/:kind", async (c) => {
     const hash = await chain.submit(tx, vkey, signature);
     const meta = built.get(txHash ?? hash);
     if (meta) {
-      activity.add({ ...meta, tx_hash: hash });
+      const { demo, ...row } = meta;
+      activity.add({ ...row, tx_hash: hash });
+      if (demo && row.note_id) demoPayouts.claim(row.address, row.note_id, hash);
       built.delete(txHash ?? hash);
     }
     return c.json({ txHash: hash });
@@ -218,7 +223,7 @@ app.post("/tx/:kind", async (c) => {
   chain.pkhOf(address);
   const amount = Number(r.amount ?? 0);
   let out: chain.Unsigned & { amount: number };
-  let meta: Omit<Parameters<typeof activity.add>[0], "tx_hash">;
+  let meta: Omit<Parameters<typeof activity.add>[0], "tx_hash"> & { demo?: boolean };
   switch (kind) {
     case "buy": {
       const row = linked(String(r.noteId));
@@ -228,8 +233,9 @@ app.post("/tx/:kind", async (c) => {
     }
     case "claim": {
       const row = linked(String(r.noteId));
-      out = await chain.buildClaim(address, row.note_id);
-      meta = { address, kind: "claim", title: "You collected a payment", detail: `From ${row.company}`, amount: out.amount, note_id: row.id };
+      const demo = demoPayouts.pending(address, row.id);
+      out = demo > 0 ? await chain.buildDemoClaim(address, demo) : await chain.buildClaim(address, row.note_id);
+      meta = { address, kind: "claim", title: "You collected a payment", detail: `From ${row.company}`, amount: out.amount, note_id: row.id, demo: demo > 0 };
       break;
     }
     case "refund": {
@@ -245,6 +251,12 @@ app.post("/tx/:kind", async (c) => {
     case "withdraw":
       out = await chain.buildWithdraw(address, String(r.to ?? ""), amount);
       meta = { address, kind: "withdraw", title: "You withdrew money", detail: `To ${String(r.to).slice(0, 12)}…`, amount: -out.amount, note_id: null };
+      break;
+    // Apple Wallet stands in for a card off-ramp: on preprod the dollars go
+    // back to Meridian's test wallet.
+    case "withdraw-wallet":
+      out = await chain.buildWithdraw(address, await chain.adminAddress(), amount);
+      meta = { address, kind: "withdraw", title: "You withdrew money", detail: "To Apple Wallet", amount: -out.amount, note_id: null };
       break;
     default:
       throw new HttpError(404, "Unknown action.");

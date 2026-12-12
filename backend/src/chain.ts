@@ -218,6 +218,16 @@ export async function buildAddMoney(address: string, amountUsd: number) {
   return { ...(await build(address, mintTestStableParts(address, fromUsd(amountUsd)))), amount: amountUsd };
 }
 
+/** A demo payout, collected as test dollars minted to the investor (see demo_payouts). */
+export async function buildDemoClaim(address: string, amountUsd: number) {
+  return { ...(await build(address, mintTestStableParts(address, fromUsd(amountUsd)))), amount: amountUsd };
+}
+
+/** Where an Apple Wallet withdrawal goes on preprod: back to Meridian's test wallet. */
+export async function adminAddress() {
+  return (await adminWallet()).getChangeAddress();
+}
+
 export async function buildWithdraw(address: string, to: string, amountUsd: number) {
   pkhOf(to);
   if (!(amountUsd > 0)) throw new HttpError(400, "Enter an amount.");
