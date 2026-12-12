@@ -15,6 +15,7 @@ export const color = {
   accentInk: "#141318",
   highlight: "#E3A04A", // Horizon Gold: investors
   risk: "#E07A68", // Ember: risk only
+  scan: "#5FD39A", // identity scan only: a captured part of the face or the ID
   chart: ["#9D8AD5", "#D18E35", "#04A19B", "#C65B48"],
 } as const;
 

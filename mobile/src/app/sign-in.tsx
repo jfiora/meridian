@@ -22,7 +22,7 @@ export default function SignIn() {
     setFailed(null);
     try {
       await signUp(name.trim());
-      router.replace("/verify");
+      router.replace("/kyc");
     } catch (e) {
       setFailed(problem(e) ?? "Face ID is needed to protect your wallet.");
       setBusy(false);

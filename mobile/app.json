@@ -33,7 +33,15 @@
           "faceIDPermission": "Meridian uses Face ID to sign your investments and claims."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Meridian uses the camera to photograph your ID and check it’s you.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
     ],
     "scheme": "meridian",
     "backgroundColor": "#141318",
