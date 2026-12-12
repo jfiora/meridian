@@ -1,0 +1,1622 @@
+/* Meridian Pitch Deck — Quantum theme, Brand Manual v2.0, zero visual overlap. */
+
+:root {
+  --slide-pad-x: clamp(28px, 5vw, 72px);
+  --slide-max-w: 1160px;
+  --slide-headline: clamp(38px, 4.4vw, 68px);
+  --slide-kicker: clamp(15px, 1.3vw, 20px);
+  --mer-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--mer-bg);
+  color: var(--mer-text);
+  font-family: var(--mer-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  overflow: hidden;
+}
+
+button,
+a {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--mer-accent);
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  color: var(--mer-text);
+}
+
+.font-mono {
+  font-family: var(--mer-font-mono);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Shell ─────────────────────────────────────────────────────────────── */
+
+.deck {
+  position: relative;
+  height: 100dvh;
+  width: 100vw;
+  background: var(--mer-bg);
+  overflow: hidden;
+}
+
+.hero-world {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Subtle per-scene atmospheric glow that shifts gently between slides */
+.ambient {
+  position: fixed;
+  inset: -12%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.9;
+  transition: background 700ms ease, transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  background:
+    radial-gradient(52% 48% at 80% 24%, rgba(157, 138, 213, 0.11), transparent 68%),
+    radial-gradient(40% 40% at 18% 82%, rgba(183, 177, 203, 0.06), transparent 70%);
+}
+
+.deck[data-scene="hero"] .ambient {
+  background:
+    radial-gradient(48% 50% at 74% 50%, rgba(157, 138, 213, 0.09), transparent 70%),
+    radial-gradient(36% 36% at 14% 28%, rgba(227, 160, 74, 0.05), transparent 70%);
+}
+
+.deck[data-scene="origin"] .ambient {
+  background:
+    radial-gradient(46% 44% at 78% 72%, rgba(224, 122, 104, 0.09), transparent 68%),
+    radial-gradient(40% 42% at 18% 24%, rgba(157, 138, 213, 0.07), transparent 70%);
+}
+
+.deck[data-scene="model"] .ambient,
+.deck[data-scene="chart"] .ambient {
+  background:
+    radial-gradient(48% 48% at 78% 22%, rgba(227, 160, 74, 0.09), transparent 68%),
+    radial-gradient(44% 44% at 22% 84%, rgba(4, 161, 155, 0.07), transparent 70%);
+}
+
+.deck[data-scene="proof"] .ambient,
+.deck[data-scene="close"] .ambient {
+  background:
+    radial-gradient(48% 48% at 74% 30%, rgba(183, 177, 203, 0.11), transparent 68%),
+    radial-gradient(40% 40% at 24% 76%, rgba(227, 160, 74, 0.06), transparent 70%);
+}
+
+.topbar,
+.bottombar {
+  position: absolute;
+  z-index: 10;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(var(--slide-max-w), calc(100% - 2 * var(--slide-pad-x)));
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.topbar {
+  top: 0;
+  justify-content: space-between;
+  height: 76px;
+  border-bottom: var(--mer-hairline);
+}
+
+.logo-link {
+  display: inline-flex;
+  align-items: center;
+  pointer-events: auto;
+  text-decoration: none;
+}
+
+.logo {
+  width: 136px;
+  height: auto;
+  display: block;
+}
+
+.partner-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  pointer-events: auto;
+  opacity: 0.86;
+  transition: opacity 200ms ease;
+}
+
+.partner-lockup:hover {
+  opacity: 1;
+}
+
+.partner-logo {
+  display: block;
+  width: auto;
+}
+
+.partner-iog {
+  height: 16px;
+}
+
+.partner-at {
+  height: 20px;
+}
+
+.partner-x {
+  color: var(--mer-text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  user-select: none;
+}
+
+.topbar-meta,
+.disclaimer,
+.counter {
+  margin: 0;
+  color: var(--mer-text-muted);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.bottombar {
+  bottom: 0;
+  height: 60px;
+  gap: clamp(12px, 2vw, 24px);
+}
+
+.counter {
+  min-width: 6ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.disclaimer {
+  flex: 1;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--mer-text-muted);
+}
+
+.nav {
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.nav button {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--mer-radius-pill);
+  border: var(--mer-hairline);
+  background: rgba(20, 19, 24, 0.72);
+  color: var(--mer-text);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+}
+
+.nav button:hover:not(:disabled) {
+  background: var(--mer-surface);
+  border-color: var(--mer-globe);
+}
+
+.nav button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.nav button:focus-visible,
+.logo-link:focus-visible,
+.pill-link:focus-visible {
+  outline: 2px solid var(--mer-accent);
+  outline-offset: 3px;
+}
+
+.progress {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+  height: 2px;
+  background: var(--mer-line);
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--mer-accent);
+  transform: scaleX(0.077);
+  transform-origin: left center;
+}
+
+/* ── Slide Stage ───────────────────────────────────────────────────────── */
+
+#slides {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  width: 100%;
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 92px var(--slide-pad-x) 74px;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.slide.is-active {
+  z-index: 2;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.slide-inner {
+  width: min(var(--slide-max-w), 100%);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2vh, 22px);
+}
+
+/* ── Shared Typography ─────────────────────────────────────────────────── */
+
+.eyebrow {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--mer-accent);
+}
+
+h1 {
+  margin: 0;
+  max-width: 19ch;
+  font-weight: 600;
+  font-size: var(--slide-headline);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.kicker {
+  margin: 0;
+  max-width: 66ch;
+  font-size: var(--slide-kicker);
+  font-weight: 400;
+  line-height: 1.42;
+  color: var(--mer-text-muted);
+}
+
+.caption,
+.source {
+  margin: 0;
+  max-width: 82ch;
+  color: var(--mer-text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.risk {
+  margin: 0;
+  color: var(--mer-risk);
+  font-size: clamp(14px, 1.15vw, 17px);
+  font-weight: 500;
+}
+
+.inline-risk {
+  color: var(--mer-risk);
+}
+
+.is-gold,
+.num.is-gold,
+.kpi-val.is-gold,
+.proof-num.is-gold {
+  color: var(--mer-highlight);
+}
+
+.is-teal,
+.kpi-val.is-teal {
+  color: var(--mer-chart-3);
+}
+
+/* ── Slide 01 · Hero (Landing parity) ──────────────────────────────────── */
+
+.slide[data-layout="hero"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(
+    ellipse 58% 72% at 22% 52%,
+    rgba(20, 19, 24, 0.74) 0%,
+    rgba(20, 19, 24, 0.25) 56%,
+    rgba(20, 19, 24, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.hero-inner {
+  position: relative;
+  z-index: 2;
+  justify-content: center;
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2.2vh, 22px);
+  max-width: 940px;
+}
+
+.slide[data-layout="hero"] h1 {
+  max-width: 14em;
+  font-size: clamp(46px, 5.6vw, 76px);
+  line-height: 1.03;
+  letter-spacing: -0.032em;
+}
+
+.hero-lede {
+  margin: 0;
+  max-width: 36rem;
+  font-size: clamp(15px, 1.25vw, 18px);
+  line-height: 1.56;
+  color: var(--mer-text);
+}
+
+.hero-highlights {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 12px 0 0;
+  padding: 0;
+  max-width: 940px;
+  background: rgba(37, 35, 44, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: var(--mer-hairline);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.hero-highlight {
+  padding: 16px 20px;
+  min-width: 0;
+}
+
+.hero-highlight + .hero-highlight {
+  border-left: var(--mer-hairline);
+}
+
+.hero-highlight-value {
+  display: block;
+  font-weight: 600;
+  font-size: clamp(16px, 1.4vw, 20px);
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--mer-text);
+}
+
+.hero-highlight-value.gold {
+  color: var(--mer-highlight);
+}
+
+.hero-highlight-label {
+  display: block;
+  margin-top: 6px;
+  color: var(--mer-text-muted);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+/* ── Slide 02 · Opportunity & Market Gap ───────────────────────────────── */
+
+.gap-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.75fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 56px);
+}
+
+.gap-copy {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 1.8vh, 20px);
+  min-width: 0;
+}
+
+.icp-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(37, 35, 44, 0.72);
+  border: var(--mer-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card-kicker {
+  margin: 0;
+  color: var(--mer-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.card h3,
+.panel h3 {
+  margin: 0;
+  font-size: clamp(16px, 1.3vw, 20px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--mer-text);
+}
+
+.card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--mer-text-muted);
+}
+
+.rose {
+  position: relative;
+  justify-self: center;
+  width: min(38vh, 320px);
+}
+
+.rose svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.rose-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.rose .giant {
+  margin: 0;
+  font-weight: 600;
+  font-size: clamp(44px, 4.4vw, 68px);
+  line-height: 0.9;
+  letter-spacing: -0.045em;
+  color: var(--mer-accent);
+}
+
+.rose .giant small {
+  margin-left: 2px;
+  font-size: 0.34em;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--mer-text-muted);
+}
+
+.rose-sub {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mer-text-muted);
+}
+
+/* ── Slide 03 · Why On-Chain (Mainvest) ────────────────────────────────── */
+
+.origin {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.origin-kicker {
+  margin: 0 0 10px;
+  color: var(--mer-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.origin-kicker.is-risk {
+  color: var(--mer-risk);
+}
+
+.shock,
+.miss,
+.figures,
+.tiles,
+.path,
+.beats,
+.split-key,
+.legend,
+.clean-list,
+.gtm-phases,
+.proof-stats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.shock,
+.miss,
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.shock li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: rgba(37, 35, 44, 0.72);
+  border: var(--mer-hairline);
+  border-top: 2px solid var(--mer-globe);
+  color: var(--mer-text-muted);
+  font-size: 15px;
+}
+
+.num {
+  font-weight: 600;
+  font-size: clamp(36px, 4.2vw, 60px);
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  color: var(--mer-text);
+}
+
+.rule {
+  position: relative;
+  margin: 4px 0;
+}
+
+.rule svg {
+  width: 100%;
+  height: 28px;
+  display: block;
+}
+
+.rule-date {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 4px 14px;
+  background: var(--mer-bg);
+  color: var(--mer-risk);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.miss li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: rgba(37, 35, 44, 0.72);
+  border: var(--mer-hairline);
+  border-top: 2px solid var(--mer-risk);
+  color: var(--mer-text);
+  font-size: clamp(14px, 1.15vw, 17px);
+  font-weight: 500;
+}
+
+/* ── Slides 04 & 12 · Horizontal Path ──────────────────────────────────── */
+
+.path {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(16px, 2.2vw, 28px);
+  width: 100%;
+  margin-top: 12px;
+}
+
+.path::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  left: 27px;
+  right: calc(25% - 14px);
+  top: 27px;
+  height: 1px;
+  background: var(--mer-globe);
+}
+
+.path.is-open::before {
+  right: 0;
+  background: linear-gradient(90deg, var(--mer-globe) 0%, var(--mer-globe) 78%, transparent 100%);
+}
+
+.path li {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.path strong {
+  font-size: clamp(18px, 1.45vw, 23px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--mer-text);
+}
+
+.path small {
+  display: block;
+  color: var(--mer-text-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.node {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1.5px solid var(--mer-accent);
+  background: var(--mer-bg);
+  color: var(--mer-accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.node.node-sm {
+  width: 38px;
+  height: 38px;
+  font-size: 14px;
+}
+
+/* ── Slide 05 · Instrument Rules ───────────────────────────────────────── */
+
+.figures li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 22px 22px 20px;
+  border-radius: 16px;
+  background: rgba(37, 35, 44, 0.72);
+  border: var(--mer-hairline);
+  border-top: 2px solid var(--mer-globe);
+}
+
+.figures li.is-gold {
+  border-top-color: var(--mer-highlight);
+}
+
+.figures strong {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--mer-text);
+}
+
+.figures small {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--mer-text-muted);
+}
+
+/* ── Slide 06 · Architecture Tiles ─────────────────────────────────────── */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+}
+
+.tiles li {
+  position: relative;
+  overflow: hidden;
+  min-height: 190px;
+  padding: 20px 18px;
+  border-radius: 16px;
+  background: rgba(37, 35, 44, 0.72);
+  border: var(--mer-hairline);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.tiles li.ours {
+  box-shadow: inset 0 3px 0 var(--mer-accent);
+}
+
+.tile-kicker {
+  color: var(--mer-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.tiles strong {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: clamp(17px, 1.3vw, 21px);
+  letter-spacing: -0.02em;
+  color: var(--mer-text);
+}
+
+.tiles p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mer-text-muted);
+}
+
+.badge {
+  align-self: flex-start;
+  margin: 2px 0 0;
+  padding: 8px 14px;
+  border-radius: var(--mer-radius-pill);
+  border: var(--mer-hairline);
+  background: rgba(37, 35, 44, 0.5);
+  color: var(--mer-text-muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* ── Slide 07 · Competition Matrix (Centered) ──────────────────────────── */
+
+.matrix-inner {
+  width: min(1040px, 100%);
+  align-items: center;
+  text-align: center;
+}
+
+.matrix-inner h1 {
+  max-width: none;
+}
+
+.matrix-inner .caption {
+  text-align: center;
+  max-width: 74ch;
+}
+
+.matrix {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(200px, 1.35fr) repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  padding: 10px 14px;
+  border: var(--mer-hairline);
+  border-radius: 16px;
+  background: rgba(37, 35, 44, 0.35);
+  text-align: left;
+}
+
+.mx-corner {
+  min-height: 60px;
+}
+
+.mx-name,
+.mx-label,
+.mx-cell {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  border-bottom: var(--mer-hairline);
+  font-size: clamp(13.5px, 1vw, 15.5px);
+}
+
+.mx-name {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  min-height: 60px;
+  padding: 8px 6px 10px;
+  color: var(--mer-text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border-bottom: none;
+  text-align: center;
+}
+
+.mx-name small {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--mer-text-muted);
+}
+
+.mx-label {
+  padding-left: 8px;
+  color: var(--mer-text-muted);
+}
+
+.mx-label.foot,
+.mx-cell.foot {
+  border-bottom: none;
+}
+
+.mx-cell {
+  justify-content: center;
+}
+
+.mx-cell.us,
+.mx-name.us {
+  background: rgba(37, 35, 44, 0.92);
+}
+
+.mx-name.us.head {
+  border-radius: 12px 12px 0 0;
+  box-shadow: inset 0 3px 0 var(--mer-highlight);
+  color: var(--mer-highlight);
+}
+
+.mx-name.us small {
+  color: var(--mer-accent);
+}
+
+.mx-cell.us.foot {
+  border-radius: 0 0 12px 12px;
+}
+
+.mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-block;
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.mark.no {
+  border: 1.5px solid var(--mer-text-muted);
+}
+.mark.no::before,
+.mark.no::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 4px;
+  width: 1.5px;
+  height: 11px;
+  background: var(--mer-text-muted);
+}
+.mark.no::before {
+  transform: rotate(45deg);
+}
+.mark.no::after {
+  transform: rotate(-45deg);
+}
+
+.mark.mid {
+  border: 1.5px solid var(--mer-text-muted);
+}
+.mark.mid::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 9px;
+  height: 1.5px;
+  background: var(--mer-text-muted);
+}
+
+.mark.yes {
+  background: var(--mer-accent);
+}
+.mx-cell.us .mark.yes {
+  background: var(--mer-highlight);
+}
+.mark.yes::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 4px;
+  width: 5.5px;
+  height: 9.5px;
+  border: solid var(--mer-quantum);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* ── Slide 08 · Business Model & Unit Economics ────────────────────────── */
+
+.fee-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.fee-card {
+  padding: 20px;
+  border-radius: 16px;
+  background: rgba(37, 35, 44, 0.72);
+  border: var(--mer-hairline);
+  border-top: 2px solid var(--mer-globe);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fee-card.is-gold {
+  border-top-color: var(--mer-highlight);
+}
+
+.fee-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fee-rate {
+  font-size: clamp(34px, 3.6vw, 52px);
+  font-weight: 600;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  color: var(--mer-accent);
+}
+
+.fee-rate.is-gold {
+  color: var(--mer-highlight);
+}
+
+.fee-usd {
+  font-size: clamp(18px, 1.5vw, 22px);
+  font-weight: 600;
+  color: var(--mer-text);
+}
+
+.fee-usd.is-gold {
+  color: var(--mer-highlight);
+}
+
+.fee-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--mer-text-muted);
+}
+
+.fee-card strong {
+  color: var(--mer-text);
+}
+
+.unit-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
+  gap: 24px;
+  align-items: center;
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: rgba(37, 35, 44, 0.48);
+  border: var(--mer-hairline);
+}
+
+.unit-split {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.unit-label {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mer-text-muted);
+}
+
+.card,
+.shock li,
+.miss li,
+.figures li,
+.tiles li,
+.fee-card,
+.panel,
+.gtm-phases li {
+  transition:
+    border-color 220ms ease,
+    background-color 220ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card:hover,
+.figures li:hover,
+.tiles li:hover,
+.fee-card:hover,
+.panel:hover,
+.gtm-phases li:hover {
+  border-color: rgba(183, 177, 203, 0.34);
+  background: rgba(45, 42, 54, 0.82);
+  transform: translateY(-2px);
+}
+
+.split-bar {
+  display: flex;
+  height: 16px;
+  border-radius: var(--mer-radius-pill);
+  overflow: hidden;
+  background: var(--mer-surface);
+  transform-origin: left center;
+}
+
+.pulse-ring {
+  opacity: 0;
+  animation: milestonePulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.pulse-teal {
+  animation-delay: 0.9s;
+}
+
+@keyframes milestonePulse {
+  0% {
+    opacity: 0.65;
+    stroke-width: 2;
+  }
+  70% {
+    opacity: 0.1;
+    stroke-width: 0.6;
+  }
+  100% {
+    opacity: 0;
+    stroke-width: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-ring {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+
+.seg.issuer {
+  flex: 235.625 1 0;
+  background: var(--mer-text);
+}
+.seg.reserve {
+  flex: 12.5 1 0;
+  background: var(--mer-chart-1);
+}
+.seg.fee {
+  flex: 1.875 1 14px;
+  background: var(--mer-highlight);
+}
+
+.split-key,
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.split-key li,
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--mer-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.split-key em {
+  font-style: normal;
+  color: var(--mer-text-muted);
+}
+
+.swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+.swatch.issuer {
+  background: var(--mer-text);
+}
+.swatch.reserve {
+  background: var(--mer-chart-1);
+}
+.swatch.fee {
+  background: var(--mer-highlight);
+}
+.swatch.series {
+  background: var(--mer-chart-1);
+}
+.swatch.close-only {
+  background: transparent;
+  border: 1.5px dashed var(--mer-globe);
+}
+.swatch.risk {
+  background: var(--mer-risk);
+}
+
+.unit-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding-left: 20px;
+  border-left: var(--mer-hairline);
+}
+
+.unit-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kpi-val {
+  font-size: clamp(20px, 1.8vw, 26px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--mer-text);
+}
+
+.kpi-lbl {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--mer-text-muted);
+}
+
+/* ── Slide 09 · Break-Even Chart ───────────────────────────────────────── */
+
+.slide[data-layout="chart"] .slide-inner {
+  gap: clamp(10px, 1.4vh, 14px);
+}
+
+.slide[data-layout="chart"] h1 {
+  max-width: none;
+  font-size: clamp(32px, 3.6vw, 52px);
+}
+
+.chart-wrap {
+  padding: 16px 20px 14px;
+  border-radius: 16px;
+  background: rgba(37, 35, 44, 0.45);
+  border: var(--mer-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chart-wrap svg {
+  width: 100%;
+  height: auto;
+  max-height: 41vh;
+  display: block;
+  overflow: visible;
+}
+
+.chart-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: var(--mer-hairline);
+}
+
+.chart-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.chart-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chart-kpi .kpi-val {
+  font-size: clamp(17px, 1.5vw, 22px);
+}
+
+.legend li {
+  color: var(--mer-text-muted);
+  font-size: 12px;
+}
+
+/* ── Slides 10 & 11 · Two-Column Business Panels ───────────────────────── */
+
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.panel {
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: rgba(37, 35, 44, 0.68);
+  border: var(--mer-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel.is-highlight {
+  box-shadow: inset 0 2px 0 var(--mer-accent);
+}
+
+.clean-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.clean-list li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--mer-text-muted);
+}
+
+.clean-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mer-accent);
+}
+
+.clean-list strong {
+  color: var(--mer-text);
+  font-weight: 600;
+}
+
+.gtm-phases {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.gtm-phases li {
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: rgba(37, 35, 44, 0.42);
+  border: var(--mer-hairline);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--mer-text-muted);
+}
+
+.gtm-phases strong {
+  color: var(--mer-text);
+}
+
+.phase-tag {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mer-highlight);
+}
+
+.proof-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.proof-stats li {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: var(--mer-hairline);
+}
+
+.proof-stats li:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.proof-num {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--mer-accent);
+}
+
+.proof-stats strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--mer-text);
+  margin-bottom: 2px;
+}
+
+.proof-stats span:not(.proof-num) {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--mer-text-muted);
+}
+
+/* ── Slide 13 · Close ──────────────────────────────────────────────────── */
+
+.close-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.78fr) minmax(0, 1.22fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 72px);
+}
+
+.close-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  border-radius: 24px;
+  background: rgba(37, 35, 44, 0.36);
+  border: var(--mer-hairline);
+}
+
+.close-mark img {
+  width: min(210px, 100%);
+  height: auto;
+  display: block;
+}
+
+.close-copy {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2vh, 22px);
+}
+
+.beats {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.beats li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: clamp(16px, 1.3vw, 20px);
+  font-weight: 500;
+  color: var(--mer-text);
+}
+
+.close-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 4px 0 0;
+}
+
+.pill-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 16px;
+  border-radius: var(--mer-radius-pill);
+  border: var(--mer-hairline);
+  background: rgba(37, 35, 44, 0.6);
+  color: var(--mer-text);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.pill-link:hover {
+  background: var(--mer-surface);
+  border-color: var(--mer-accent);
+  color: var(--mer-text);
+}
+
+.pill-link.is-primary {
+  background: var(--mer-accent);
+  border-color: var(--mer-accent);
+  color: var(--mer-accent-ink);
+  font-weight: 600;
+}
+
+.pill-link.is-primary:hover {
+  background: var(--mer-quartz);
+  color: var(--mer-accent-ink);
+}
+
+/* ── Responsive ────────────────────────────────────────────────────────── */
+
+@media (max-width: 900px) {
+  .slide {
+    align-items: flex-start;
+    overflow-y: auto;
+    padding: 86px 20px 72px;
+  }
+
+  .gap-grid,
+  .icp-pair,
+  .shock,
+  .miss,
+  .figures,
+  .tiles,
+  .path,
+  .fee-grid,
+  .unit-strip,
+  .unit-kpis,
+  .two-col,
+  .gtm-phases,
+  .chart-kpis,
+  .close-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .unit-kpis {
+    padding-left: 0;
+    padding-top: 14px;
+    border-left: none;
+    border-top: var(--mer-hairline);
+  }
+
+  .hero-highlights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hero-highlight:nth-child(3) {
+    border-left: none;
+  }
+
+  .hero-highlight:nth-child(n + 3) {
+    border-top: var(--mer-hairline);
+  }
+
+  .path::before {
+    display: none;
+  }
+
+  .matrix {
+    min-width: 560px;
+  }
+
+  .disclaimer {
+    display: none;
+  }
+
+  .partner-lockup {
+    gap: 8px;
+  }
+
+  .partner-iog {
+    height: 13px;
+  }
+
+  .partner-at {
+    height: 16px;
+  }
+}
+
+/* ── Print / PDF Export ────────────────────────────────────────────────── */
+
+@media print {
+  @page {
+    size: 13.333in 7.5in;
+    margin: 0;
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background: #141318;
+  }
+
+  .deck,
+  #slides {
+    height: auto;
+    overflow: visible;
+  }
+
+  .topbar,
+  .bottombar,
+  .progress,
+  .hero-world {
+    display: none !important;
+  }
+
+  .slide,
+  .slide.is-active {
+    position: relative !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    transform: none !important;
+    width: 13.333in;
+    height: 7.5in;
+    padding: 0.7in 0.85in;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .slide * {
+    opacity: 1 !important;
+    visibility: visible !important;
+    transform: none !important;
+  }
+}
