@@ -1,5 +1,11 @@
 # Meridian — revenue-backed notes on Cardano
 
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](#license)
+[![Aiken](https://img.shields.io/badge/Aiken-v1.1.24-6E56CF.svg)](https://aiken-lang.org)
+[![Plutus V3](https://img.shields.io/badge/Plutus-V3-0033AD.svg)](https://docs.cardano.org)
+[![CIP-113](https://img.shields.io/badge/CIP--113-programmable%20tokens-0033AD.svg)](spec/cip113.md)
+[![Network: preprod](https://img.shields.io/badge/network-preprod-orange.svg)](#preprod-deployment)
+
 **A company sells a share of its future revenue as on-chain notes.** Investors fund
 it in a stablecoin; every revenue deposit is split pro-rata automatically; a reserve
 held back at the raise streams to investors until maturity; and if the company
@@ -17,6 +23,15 @@ Built for the Cardano DevX Hackathon (Dec 2026) on **cardano-init** and
 | **Protocol spec** (source of truth) | [`spec/meridian.md`](spec/meridian.md) · [`spec/cip113.md`](spec/cip113.md) |
 | **Preprod addresses and policy IDs** | [below](#preprod-deployment) |
 
+> [!WARNING]
+> Testnet only (Cardano preprod, test stablecoin). The contracts are not audited.
+
+**Contents:** [Try it](#try-it-in-two-minutes) · [How a note works](#how-a-note-works) ·
+[Architecture](#architecture) · [Security model](#security-model) ·
+[Hackathon requirements](#hackathon-requirements) · [Build and test](#build-and-test) ·
+[Run it yourself](#run-it-yourself) · [Preprod deployment](#preprod-deployment) ·
+[Repository](#repository) · [Roadmap](#roadmap)
+
 ## Try it in two minutes
 
 1. Install [Lace](https://www.lace.io) or Eternl and switch it to **preprod**. Get test ADA from the [Cardano faucet](https://docs.cardano.org/cardano-testnets/tools/faucet).
@@ -26,6 +41,8 @@ Built for the Cardano DevX Hackathon (Dec 2026) on **cardano-init** and
 
 The example story: Acme sells **12% of revenue until investors get 1.10×** what they put in
 ($250k raised → $275k repaid), with a 5% reserve and two tokenized trucks as collateral.
+
+---
 
 ## How a note works
 
@@ -60,10 +77,57 @@ stateDiagram-v2
 | `Release` | Issuer | Collateral back once the cap is repaid (or the raise failed) |
 | `Seize` | Anyone | Past `recovery` with the cap unpaid: the whole pledge goes to the trustee, which liquidates it and deposits the proceeds |
 
+### Life of a note
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Issuer
+    actor Investor
+    participant Vault as Meridian vault
+    participant Units as CIP-113 units
+    participant Vesting as Vesting (reserve)
+    participant Treasury as Treasury / trustee
+    Issuer->>Vault: CreateNote: terms, note NFT, pledge 2 trucks
+    Investor->>Vault: Buy: pay units × price (allow-listed only)
+    Vault->>Units: mint units into the investor's holding
+    Issuer->>Vault: CloseFunding
+    Vault-->>Issuer: raise − 5% reserve − ½ issue fee
+    Vault->>Vesting: lock the 5% reserve
+    Vault->>Treasury: ½ issue fee
+    Issuer->>Vault: Deposit revenue (12% of MRR)
+    Vault->>Treasury: 0.5% payout fee
+    Investor->>Vault: Claim
+    Vault-->>Investor: units × (acc − snapshot)
+    Vesting->>Vault: PullReserve: the vested part, distributed like revenue
+    Investor->>Units: transfer to another allow-listed investor
+    alt cap repaid (1.10×)
+        Vault-->>Issuer: Release: the trucks come back
+    else recovery date passes, cap unpaid
+        Vault->>Treasury: Seize: the trucks go to the M-of-N trustee
+        Note over Treasury,Vault: the trustee sells them and deposits the proceeds for investors
+    end
+```
+
+---
+
 ## Architecture
+
+| Component | Stack | What it does |
+|---|---|---|
+| [`on-chain/`](on-chain) | Aiken v1.1.24, Plutus V3, ContractsLibrary | Meridian validator and the CIP-113 issuance and transfer logic, with 64 tests |
+| [`off-chain/`](off-chain) | TypeScript, MeshJS v2, `@contracts-library/meshjs` | Transaction builders and queries shared by the app, the scripts and the tests; deploy, demo, devnet e2e |
+| [`frontend/`](frontend) | Vite, TypeScript, CIP-30, Vercel functions | The web app, a Blockfrost proxy that keeps the key server-side, and testnet self-serve KYC |
+| [`landing/`](landing) | Vite, React, Three.js | Marketing site at joinmeridian.xyz |
+| [`devnet/`](devnet) | Yaci DevKit | Ephemeral local chain for `just test` |
+| [`spec/`](spec) | Markdown | Protocol specification: state, actions, invariants, threat model |
 
 ```mermaid
 flowchart TB
+    subgraph build["Build time"]
+        aiken["on-chain/ · aiken build"] --> bp["blueprint/plutus.json"]
+    end
+    bp -- "bundled into" --> builders
     subgraph users["Users"]
         wallet["Investor / issuer<br/>Lace or Eternl (CIP-30)"]
     end
@@ -149,6 +213,8 @@ provider signs "this key is verified until date X" off-chain, Settings stores on
 provider's public key, and the contracts check the signature, with no list size limit and
 no transaction per investor.
 
+---
+
 ## Security model
 
 | Risk | Defence (details in [spec §7](spec/meridian.md)) |
@@ -164,6 +230,8 @@ no transaction per investor.
 | Fee evasion, over-repayment | Treasury delta checked against Settings on every close and deposit; `paid ≤ cap` |
 | Leaked provider key | The hosted app reaches Blockfrost through a server-side proxy that only allows reads and tx submit/evaluate |
 
+---
+
 ## Hackathon requirements
 
 | Requirement | Where |
@@ -173,6 +241,8 @@ no transaction per investor.
 | Validators on preprod, addresses and policy IDs listed | [Preprod deployment](#preprod-deployment) |
 | Frontend that starts with one command, `.env.example`, Blockfrost or Koios key | [`frontend/`](frontend) · `just -f frontend/Justfile dev` |
 | Uses cardano-init and ContractsLibrary | Vesting, Settings, Smart wallet, CIP-113 core |
+
+---
 
 ## Build and test
 
@@ -201,6 +271,8 @@ just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a
 > If your shell exports `NODE_ENV=production`, prefix commands with `NODE_ENV=` so npm
 > installs dev dependencies.
 
+---
+
 ## Run it yourself
 
 **Scripted demo on preprod** (the $250k Acme story, with explorer links):
@@ -227,6 +299,8 @@ just -f frontend/Justfile dev                  # http://localhost:5173, connect 
 `main`. The app needs two server-side env vars: `DEMETER_BLOCKFROST_KEY` (or
 `BLOCKFROST_PROJECT_ID`) for the proxy, and `MERIDIAN_ADMIN_MNEMONIC` (testnet only) for
 self-serve KYC.
+
+---
 
 ## Preprod deployment
 
@@ -266,6 +340,8 @@ Demo note on preprod: `11441738e95569040993b0379019f3078dee81bc61d48a049fa2d204`
 
 `npx tsx src/company.ts 11441738e955` reads the profile back from chain.
 
+---
+
 ## Repository
 
 ```
@@ -279,6 +355,8 @@ blueprint/   CIP-57 blueprint (built from on-chain)
 brand/       Brand kit: logos, design tokens, templates (see brand/README.md; never retype the wordmark)
 ```
 
+---
+
 ## Roadmap
 
 - Signed KYC attestations instead of the on-chain list (no size limit, instant onboarding).
@@ -288,10 +366,14 @@ brand/       Brand kit: logos, design tokens, templates (see brand/README.md; ne
 - *Meridian Pay*: a customer payment split so the revenue share lands in the vault in the
   same transaction (deposits are already permissionless).
 
+---
+
 ## Open-source code used
 
 cardano-init (scaffold), ContractsLibrary (Aiken + MeshJS, including the CIP-113 core),
 Aiken stdlib, MeshJS, Yaci DevKit, blakejs. All Apache-2.0 / MIT.
+
+---
 
 ## License
 
