@@ -36,6 +36,7 @@ type Store = {
   addMoney: (amount: number) => Promise<void>;
   /** Asks the server's test faucet for ADA to pay network fees. */
   getTestAda: () => Promise<void>;
+  /** `to` is a Cardano address, or "wallet" for Apple Wallet. */
   withdraw: (to: string, amount: number) => Promise<void>;
   removeWallet: () => Promise<void>;
 };
@@ -210,7 +211,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       async withdraw(to, amount) {
-        const [tx] = await run(`Withdraw ${money(amount)}`, [{ kind: "withdraw", to, amount }]);
+        const [tx] = await run(
+          to === "wallet" ? `Withdraw ${money(amount)} to Apple Wallet` : `Withdraw ${money(amount)}`,
+          [to === "wallet" ? { kind: "withdraw-wallet", amount } : { kind: "withdraw", to, amount }],
+        );
         optimistic(tx.txHash, (p) => ({ ...p, balance: p.balance - tx.amount }));
         after();
       },

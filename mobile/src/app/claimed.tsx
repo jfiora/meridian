@@ -8,7 +8,12 @@ import { color, space } from "@/theme";
 export default function Collected() {
   const { amount } = useLocalSearchParams<{ amount: string }>();
   return (
-    <Screen back={false} scroll={false} cta={<Button label="Done" onPress={() => router.back()} />}>
+    <Screen back={false} scroll={false} cta={
+      <>
+        <Button label="Withdraw to Apple Wallet" kind="secondary" onPress={() => router.replace("/withdraw")} />
+        <Button label="Done" onPress={() => router.back()} />
+      </>
+    }>
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: space.md }}>
         <Symbol size={104} />
         <T v="bodyL" c={color.textMuted} center>You collected</T>

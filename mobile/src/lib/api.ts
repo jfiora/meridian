@@ -78,7 +78,7 @@ export type ActivityItem = {
   title: string; detail: string; amount: number; noteId: string | null; txHash: string | null;
 };
 export type Unsigned = { tx: string; txHash: string; amount: number };
-export type TxKind = "buy" | "claim" | "refund" | "add-money" | "withdraw";
+export type TxKind = "buy" | "claim" | "refund" | "add-money" | "withdraw" | "withdraw-wallet";
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   let res: Response;
