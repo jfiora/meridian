@@ -1,67 +1,178 @@
 # Meridian — revenue-backed notes on Cardano
 
-**A company sells a share of its future revenue as on-chain notes. Investors fund
-it in a stablecoin, every revenue deposit is split pro-rata automatically, a
-reserve held back at the raise streams to investors until maturity, and the
-issuer's pledged collateral (e.g. tokenized vehicles) goes to a trustee if it
-defaults. Note units are CIP-113 programmable tokens that only KYC'd investors
-can hold.**
+**A company sells a share of its future revenue as on-chain notes.** Investors fund
+it in a stablecoin; every revenue deposit is split pro-rata automatically; a reserve
+held back at the raise streams to investors until maturity; and if the company
+defaults, its pledged collateral (for example tokenized delivery trucks) goes to an
+M-of-N trustee. Note units are **CIP-113 programmable tokens** that only verified
+(KYC'd) investors can hold or receive.
 
 Built for the Cardano DevX Hackathon (Dec 2026) on **cardano-init** and
 **ContractsLibrary**.
 
-```
-Issuer ──CreateNote──▶ Vault (note NFT, terms)
-Issuer ──Pledge──────▶ collateral UTxO bound to the note (any assets)
-Investors ──Buy──────▶ Vault + CIP-113 holdings (note units) — allow-listed (KYC'd) only,
-                        before the funding deadline
-Investors ──Refund───▶ raise never closed by the deadline → money back, units burned
-Issuer ──CloseFunding─▶ raise − fee − reserve → issuer
-                        reserve ─▶ ContractsLibrary Vesting (beneficiary = Meridian)
-                        ½ issue fee ─▶ treasury (ContractsLibrary Smart wallet)
-Anyone ──Deposit─────▶ revenue into the Vault, 0.5% fee → treasury,
-                        accumulator += net / units
-Holder ──Claim───────▶ units × (acc − snapshot), snapshot := acc
-Anyone ──PullReserve─▶ vested reserve → Vault, distributed like revenue
-Holder ──transfer────▶ units move only to allow-listed investors (CIP-113 transfer logic)
-Issuer ──Release─────▶ collateral back once the cap is repaid (or the raise failed)
-Anyone ──Seize───────▶ after `recovery` with the cap unpaid: collateral → trustee
-                        (M-of-N Smart wallet), which liquidates and deposits for investors
+| | |
+|---|---|
+| **App (preprod)** | [app.joinmeridian.xyz](https://app.joinmeridian.xyz) |
+| **Landing** | [joinmeridian.xyz](https://joinmeridian.xyz) |
+| **Protocol spec** (source of truth) | [`spec/meridian.md`](spec/meridian.md) · [`spec/cip113.md`](spec/cip113.md) |
+| **Preprod addresses and policy IDs** | [below](#preprod-deployment) |
+
+## Try it in two minutes
+
+1. Install [Lace](https://www.lace.io) or Eternl and switch it to **preprod**. Get test ADA from the [Cardano faucet](https://docs.cardano.org/cardano-testnets/tools/faucet).
+2. Open [app.joinmeridian.xyz](https://app.joinmeridian.xyz) and connect the wallet.
+3. In the wallet menu, press **Verify my test wallet**. The app plays the KYC provider and adds your key to the on-chain allow-list (about two minutes).
+4. Press **Mint 10,000 test tUSDCx**, then buy units of a note, or create your own note (you become the issuer) and close, deposit revenue and claim.
+
+The example story: Acme sells **12% of revenue until investors get 1.10×** what they put in
+($250k raised → $275k repaid), with a 5% reserve and two tokenized trucks as collateral.
+
+## How a note works
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    Funding : Funding
+    Funding : Buy (KYC'd investors)
+    Active : Active
+    Active : Deposit · Claim · PullReserve · transfer
+    [*] --> Funding : CreateNote + Pledge
+    Funding --> Active : CloseFunding
+    Funding --> Refundable : deadline, never closed
+    Active --> Repaid : cap reached
+    Active --> Defaulted : recovery, cap unpaid
+    Refundable --> [*] : Refund + Release
+    Repaid --> [*] : Release
+    Defaulted --> [*] : Seize
 ```
 
-Repayment stops at the cap (1.10× the raise by default). The full protocol is
-specified in [`spec/meridian.md`](spec/meridian.md): state, actions,
-invariants and threat model. **The spec is the source of truth.**
+| Action | Who | What the contract enforces |
+|---|---|---|
+| `CreateNote` | Issuer | One-shot note NFT bound to a spent seed; valid terms; company profile in tx metadata |
+| `Pledge` | Issuer (anyone may add) | Collateral UTxO bound to the note (any assets) |
+| `Buy` | Investor | On the allow-list, before `funding_deadline`, ≤ max units; pays `units × price`; units minted as CIP-113 tokens into a holding under the buyer's key |
+| `CloseFunding` | Issuer | Before the deadline; reserve locked in ContractsLibrary Vesting (beneficiary = Meridian); ½ issue fee to the treasury |
+| `Deposit` | Anyone | 0.5% fee to the treasury; `acc += net / units`; never past the cap |
+| `Claim` | Holder | Pays `units × (acc − snapshot)`; snapshot moves to `acc` |
+| `PullReserve` | Anyone | The vested part of the reserve enters the vault and is distributed like revenue |
+| transfer | Holder | CIP-113 transfer logic: units only reach allow-listed keys, snapshot unchanged |
+| `Refund` | Investor | Raise never closed and deadline passed: money back, units burned |
+| `Release` | Issuer | Collateral back once the cap is repaid (or the raise failed) |
+| `Seize` | Anyone | Past `recovery` with the cap unpaid: the whole pledge goes to the trustee, which liquidates it and deposits the proceeds |
 
-## ContractsLibrary composition
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph users["Users"]
+        wallet["Investor / issuer<br/>Lace or Eternl (CIP-30)"]
+    end
+
+    subgraph vercel["Vercel"]
+        landing["Landing<br/>joinmeridian.xyz"]
+        app["Web app (Vite + TS)<br/>app.joinmeridian.xyz"]
+        proxy["/api/blockfrost<br/>read proxy, key server-side"]
+        kyc["/api/kyc<br/>testnet KYC: allow-list propose → apply"]
+    end
+
+    subgraph offchain["Off-chain library (MeshJS, shared)"]
+        builders["Tx builders · queries<br/>off-chain/src"]
+        scripts["deploy · demo · e2e tests"]
+    end
+
+    provider["Demeter Blockfrost (preprod)<br/>Yaci DevKit (local devnet)"]
+
+    subgraph chain["Cardano preprod · Plutus V3"]
+        meridian["Meridian validator (Aiken)<br/>vault · NFT · accumulator · pledges"]
+        subgraph cip113["CIP-113 programmable tokens"]
+            plb["Programmable Logic Base<br/>holdings per investor key"]
+            reg["Registry + Meridian issuance / transfer logic"]
+        end
+        subgraph cl["ContractsLibrary v0.2.0"]
+            vesting["Linear Vesting<br/>5% reserve"]
+            settings["Settings ×3<br/>fees · allow-list · multisig config"]
+            smart["Smart wallet<br/>treasury and trustee (M-of-N)"]
+        end
+    end
+
+    landing -- "Launch app" --> app
+    wallet -- "signs txs" --> app
+    app --> builders
+    app --> proxy
+    app -- "Verify my test wallet" --> kyc
+    kyc --> builders
+    scripts --> builders
+    proxy --> provider
+    builders --> provider
+    provider --> chain
+    meridian -- "mints / burns units" --> reg
+    reg --> plb
+    meridian -- "reserve" --> vesting
+    meridian -- "reads fees, allow-list" --> settings
+    meridian -- "fees, seized collateral" --> smart
+```
+
+- **Meridian** is the only contract written from scratch: one Aiken multi-validator
+  (mint, spend, withdraw, publish) that holds each note's vault, its accounting and
+  its collateral.
+- **CIP-113** makes the units restrictable: a plain native token can be sent to anyone,
+  a security cannot. Holdings live at the Programmable Logic Base under each investor's
+  key, so a normal wallet signs for them. The core and units scripts are published as
+  reference scripts so every transaction stays under 16 KB.
+- **ContractsLibrary** provides the audited pieces: Vesting for the reserve, Settings for
+  parameters and the allow-list, Smart wallet for the treasury and default trustee.
+- **The web app holds no state and no keys of its users.** It builds transactions with the
+  same library the tests use and the user's wallet signs them. The provider key and the
+  testnet admin key stay in Vercel functions.
+
+### ContractsLibrary composition
 
 | Module | Used for |
 |---|---|
-| **Linear vesting** | The issuer's reserve. Beneficiary is the Meridian script (authorized by withdraw-0 only alongside a vault `PullReserve`), locker is the issuer, who can recover leftovers only after `recovery`. The reserve address is tagged with the note id as stake credential, binding each reserve to exactly one note. |
-| **Settings** | Three instances: protocol parameters (`issue_fee_bps`, `payout_fee_bps`, treasury, allow-list) read as a reference input; the **investor allow-list** (KYC'd investors, changed via propose → apply); the treasury's M-of-N config. |
-| **Smart wallet** | The treasury and default trustee: fees, and seized collateral on default, are added with the wallet's `Deposit` action in the same transaction; spending needs the M-of-N floor. |
+| **Linear vesting** | The issuer's reserve. Beneficiary is the Meridian script (authorized by withdraw-0 only alongside a vault `PullReserve`), locker is the issuer, who can recover leftovers only after `recovery`. The reserve address carries the note id as stake credential, binding each reserve to exactly one note. |
+| **Settings** | Three instances: protocol parameters (fees, treasury, allow-list, units policy) read as a reference input; the **investor allow-list** (changed via propose → apply); the treasury's M-of-N config. |
+| **Smart wallet** | The treasury and default trustee: fees, and seized collateral on default, enter with the wallet's `Deposit` action in the same transaction; spending needs the M-of-N floor. |
 
 Validators import `VestingDatum`/`VestedAsset` and `SettingsDatum` from
-`contracts-library-aiken` v0.2.0; off-chain uses `@contracts-library/meshjs`
-v0.2.0 (`vestingDatumToData`, `claimRedeemer`, `launchParts`,
-`walletMintParts`, `walletDepositParts`, `registerWithdrawalScript`, …).
+`contracts-library-aiken` v0.2.0; off-chain uses `@contracts-library/meshjs` v0.2.0
+(`vestingDatumToData`, `claimRedeemer`, `launchParts`, `proposeParts`, `applyParts`,
+`walletMintParts`, `walletDepositParts`, `registerWithdrawalScript`, the CIP-113 core
+helpers, …).
 
-## Repository
+### KYC
 
-```
-on-chain/    Aiken: validators/meridian.ak (mint + spend + withdraw + publish), lib/meridian/
-off-chain/   MeshJS: src/meridian.ts (builders), deploy.ts, demo.ts, e2e test
-devnet/      Yaci DevKit: ephemeral devnet for `just test`
-frontend/    Minimal web UI (CIP-30 wallet, preprod)
-landing/     Marketing landing site (Vite, React, TypeScript)
-spec/        Protocol specification
-blueprint/   CIP-57 blueprint (built from on-chain)
-brand/       Meridian brand kit: logos, design tokens, templates (see brand/README.md)
-```
+The allow-list is a ContractsLibrary Settings UTxO that `Buy` and the CIP-113 transfer
+logic read as a reference input. On preprod, **Verify my test wallet** calls a Vercel function that
+adds the caller's payment key with the testnet admin key, so anyone can test without
+asking us. In production the list is replaced by **signed KYC attestations**: the KYC
+provider signs "this key is verified until date X" off-chain, Settings stores only the
+provider's public key, and the contracts check the signature, with no list size limit and
+no transaction per investor.
 
-## Brand
+## Security model
 
-Logos, colors, type and templates live in [`brand/`](brand/README.md). Use those files; never retype the wordmark.
+| Risk | Defence (details in [spec §7](spec/meridian.md)) |
+|---|---|
+| Unverified investors | `Buy` requires the owner on the on-chain allow-list (Settings UTxO identified by the NFT the protocol Settings names) |
+| Units sold to a non-KYC'd wallet | CIP-113 transfer logic: every move of units must land with an allow-listed key, snapshot unchanged |
+| Funds stuck in an abandoned raise | `funding_deadline`: buy and close only before it, `Refund` after it |
+| Issuer stops paying | Reserve streams to investors until maturity; after `recovery` the pledged collateral is seized into the M-of-N trustee, permissionlessly |
+| Issuer takes the collateral back early | `Release` only with the cap repaid (or a failed raise) and the issuer's signature |
+| Collateral diverted on seizure | `Seize` checks that the trustee's NFT-identified output gains the whole pledge; one pledge per tx |
+| Claiming the same revenue twice | Snapshot only moves forward; transfers copy it verbatim |
+| Forged notes or units, double satisfaction, foreign reserves | One-shot NFT, exact mint checks, exact script-input counts, reserve bound to the note by a tagged address |
+| Fee evasion, over-repayment | Treasury delta checked against Settings on every close and deposit; `paid ≤ cap` |
+| Leaked provider key | The hosted app reaches Blockfrost through a server-side proxy that only allows reads and tx submit/evaluate |
+
+## Hackathon requirements
+
+| Requirement | Where |
+|---|---|
+| Public repo started with cardano-init | First commit of this repo |
+| `just build` and `just test` green, incl. devnet e2e and validator tests | [Build and test](#build-and-test) |
+| Validators on preprod, addresses and policy IDs listed | [Preprod deployment](#preprod-deployment) |
+| Frontend that starts with one command, `.env.example`, Blockfrost or Koios key | [`frontend/`](frontend) · `just -f frontend/Justfile dev` |
+| Uses cardano-init and ContractsLibrary | Vesting, Settings, Smart wallet, CIP-113 core |
 
 ## Build and test
 
@@ -72,58 +183,50 @@ just build   # on-chain + off-chain
 just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a fresh Yaci devnet
 ```
 
-- **On-chain:** 64 tests: 54 for the Meridian validator (happy paths for every
-  action + adversarial cases: forged notes, wrong or extra units, double
-  satisfaction, unsigned claims, cap overflow, junk tokens, foreign reserves,
-  non-allow-listed buyers, forged allow-lists, buys/closes after the deadline,
-  refund abuse, early collateral release, seizure before `recovery` or short to
-  the trustee, two pledges in one tx), a property test of the accumulator (never
-  overpays, dust < 3 base units), and 10 for the CIP-113 issuance and transfer
-  logic.
-- **E2E (devnet):** deploy the CIP-113 core and Meridian → create a note pledging
-  two tokenized trucks → two investors buy (units minted as CIP-113 tokens) →
-  close funding → deposit → both claim pro-rata → reserve streams into the vault
-  → claim again → Bob sells units to Alice, a sale to a non-KYC'd wallet is
-  rejected; then a non-allow-listed investor is rejected, added to the allow-list
-  (Settings propose → apply), buys, is refunded after the deadline (units burned)
-  and the issuer releases that note's collateral; finally, past `recovery`, the
-  first note's trucks are seized into the trustee.
+- **On-chain: 64 tests.** 54 for the Meridian validator (happy paths for every action and
+  adversarial cases: forged notes, wrong or extra units, double satisfaction, unsigned
+  claims, cap overflow, junk tokens, foreign reserves, non-allow-listed buyers, forged
+  allow-lists, buys and closes after the deadline, refund abuse, early collateral release,
+  seizure before `recovery` or short to the trustee, two pledges in one tx), including a
+  property test of the accumulator (never overpays, dust < 3 base units); 10 for the
+  CIP-113 issuance and transfer logic.
+- **E2E (devnet):** deploy the CIP-113 core and Meridian → create a note pledging two
+  tokenized trucks → two investors buy (units minted as CIP-113 tokens) → close funding →
+  deposit → both claim pro-rata → reserve streams into the vault → claim again → Bob sells
+  units to Alice, a sale to a non-KYC'd wallet is rejected → a non-allow-listed investor is
+  rejected, added to the allow-list (propose → apply), buys, and is refunded after the
+  deadline (units burned) → the issuer releases that note's collateral → past `recovery`,
+  the first note's trucks are seized into the trustee.
 
-## Security model
+> If your shell exports `NODE_ENV=production`, prefix commands with `NODE_ENV=` so npm
+> installs dev dependencies.
 
-| Risk | Defence (details in [spec §7](spec/meridian.md)) |
-|---|---|
-| Unverified investors | Buy requires the owner on the on-chain allow-list (Settings UTxO identified by the NFT the protocol Settings names) |
-| Funds stuck in an abandoned raise | `funding_deadline`: buy/close only before it, `Refund` after it |
-| Issuer stops paying | Reserve streams to investors until maturity (ContractsLibrary Vesting); after `recovery` the pledged collateral is seized into the M-of-N trustee, permissionlessly |
-| Issuer takes the collateral back early | `Release` only with the cap repaid (or a failed raise) and the issuer's signature |
-| Units sold to a non-KYC'd wallet | CIP-113 transfer logic: every move of units must land with an allow-listed key, snapshot unchanged |
-| Forged notes / units, double satisfaction, foreign reserves | One-shot NFT, exact mint checks, exact script-input counts, reserve bound to the note by a tagged address |
-| Fee evasion | Treasury (Smart wallet) delta checked against Settings on every close/deposit |
+## Run it yourself
 
-> If your shell exports `NODE_ENV=production`, prefix commands with `NODE_ENV=`
-> so npm installs dev dependencies.
-
-## Run the demo
+**Scripted demo on preprod** (the $250k Acme story, with explorer links):
 
 ```bash
 cd off-chain
-cp .env.example .env.local   # MNEMONIC + DEMETER_API_KEY (Blockfrost port) or BLOCKFROST_PROJECT_ID
-just demo-setup              # once: funds accounts #1/#2, mints test USDCx, deploys the protocol
-just demo                    # the $250k note story, with explorer links
+cp .env.example .env.local   # MNEMONIC + a Demeter Blockfrost key or BLOCKFROST_PROJECT_ID
+just demo-setup              # once: funds accounts #1/#2, mints test USDCx and trucks, deploys the protocol
+just demo                    # issue → buy → close → revenue → claim → reserve → secondary sale
 ```
 
-One mnemonic drives three accounts (#0 issuer, #1 Alice, #2 Bob); only #0
-needs tADA from the faucet. `npx tsx src/wallets.ts` shows them and their
-balances. The same commands work against a local devnet started with
-`just -f devnet/Justfile dev`.
+One mnemonic drives three accounts (#0 issuer and admin, #1 Alice, #2 Bob); only #0 needs
+tADA from the faucet. `npx tsx src/wallets.ts` shows them and their balances. The same
+commands work against a local devnet started with `just -f devnet/Justfile dev`.
 
-## Frontend
+**Web app locally:**
 
 ```bash
-cp frontend/.env.example frontend/.env.local   # set a Blockfrost project id, Demeter Blockfrost key or Koios token
-just -f frontend/Justfile dev            # http://localhost:5173 — connect Lace/Eternl on preprod
+cp frontend/.env.example frontend/.env.local   # a Blockfrost project id, Demeter Blockfrost key or Koios token
+just -f frontend/Justfile dev                  # http://localhost:5173, connect Lace/Eternl on preprod
 ```
+
+**Hosting (Vercel):** `frontend/` and `landing/` are two Vercel projects deployed from
+`main`. The app needs two server-side env vars: `DEMETER_BLOCKFROST_KEY` (or
+`BLOCKFROST_PROJECT_ID`) for the proxy, and `MERIDIAN_ADMIN_MNEMONIC` (testnet only) for
+self-serve KYC.
 
 ## Preprod deployment
 
@@ -163,31 +266,33 @@ Demo note on preprod: `11441738e95569040993b0379019f3078dee81bc61d48a049fa2d204`
 
 `npx tsx src/company.ts 11441738e955` reads the profile back from chain.
 
+## Repository
+
+```
+on-chain/    Aiken: validators/meridian.ak (Meridian), validators/meridian_units.ak (CIP-113 issuance and transfer logic), lib/meridian/
+off-chain/   MeshJS: src/meridian.ts (builders and queries), src/cip113/ (CIP-113 core and units), deploy.ts, demo.ts, e2e test
+frontend/    Web app (Vite, TypeScript, CIP-30 wallets) + Vercel functions in api/ (Blockfrost proxy, testnet KYC)
+landing/     Marketing site (Vite, React, Three.js)
+devnet/      Yaci DevKit: ephemeral devnet for `just test`
+spec/        Protocol specification (source of truth)
+blueprint/   CIP-57 blueprint (built from on-chain)
+brand/       Brand kit: logos, design tokens, templates (see brand/README.md; never retype the wordmark)
+```
+
 ## Roadmap
 
-- Collateral itself as CIP-113 tokens (a tokenized fleet whose third-party logic
-  is the trustee), so seizure needs no escrow UTxO.
-- Finer default detection (minimum revenue per 30 days) instead of a single
-  `recovery` date.
-- *Meridian Pay*: a customer payment split so the revenue share lands in the vault
-  in the same transaction (deposits are already permissionless).
+- Signed KYC attestations instead of the on-chain list (no size limit, instant onboarding).
+- Collateral itself as CIP-113 tokens (a tokenized fleet whose third-party logic is the
+  trustee), so seizure needs no escrow UTxO.
+- Finer default detection (minimum revenue per 30 days) instead of a single `recovery` date.
+- *Meridian Pay*: a customer payment split so the revenue share lands in the vault in the
+  same transaction (deposits are already permissionless).
 
 ## Open-source code used
 
-cardano-init (scaffold), ContractsLibrary (Aiken + MeshJS), Aiken stdlib,
-MeshJS, Yaci DevKit, blakejs. All Apache-2.0 / MIT.
+cardano-init (scaffold), ContractsLibrary (Aiken + MeshJS, including the CIP-113 core),
+Aiken stdlib, MeshJS, Yaci DevKit, blakejs. All Apache-2.0 / MIT.
 
 ## License
 
 Apache-2.0
-
-## CIP-113 programmable units
-
-Note units are CIP-113 programmable tokens (Cardano Foundation core:
-programmable logic base, registry, issuance). Holdings live at the
-Programmable Logic Base under each investor's key, so a normal wallet signs for
-them. Meridian registers its own issuance logic (units are minted and burned
-only alongside a vault `Buy` / `Refund`) and transfer logic (every move of units,
-not just Meridian's own actions, must land with an allow-listed investor and
-keep its revenue snapshot). The core and units scripts are published as
-reference scripts so each transaction stays under 16 KB. See `spec/cip113.md`.
