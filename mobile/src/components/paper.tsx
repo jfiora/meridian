@@ -9,6 +9,7 @@ import Svg, { Path } from "react-native-svg";
 import { Icon } from "@/components/Icon";
 import { PressScale } from "@/components/motion";
 import { T, tap } from "@/components/ui";
+import { PHOTOS } from "@/data/photos";
 import type { Note } from "@/lib/api";
 import { radius, space } from "@/theme";
 
@@ -53,7 +54,7 @@ function Sheet({ children, back, w }: { children: ReactNode; back?: boolean; w: 
 
 /** A company's picture; while there is none, its colour with its initial. */
 export function CompanyImage({ note, height, round }: { note: Note; height: number; round?: number }) {
-  const src: ImageSourcePropType | null = note.profile?.image ? { uri: note.profile.image } : null;
+  const src: ImageSourcePropType | null = PHOTOS[note.company]?.src ?? (note.profile?.image ? { uri: note.profile.image } : null);
   const tint = note.profile?.tint ?? "#6F687E";
   return (
     <View style={{ height, borderRadius: round ?? radius.lg, overflow: "hidden", backgroundColor: tint }}>

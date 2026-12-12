@@ -7,6 +7,7 @@ import { Facts, LiveRaise, PaymentHistory, PayoutSim, RiskGrade, SalesChart, Tea
 import { FadeIn, useCountUp } from "@/components/motion";
 import { CompanyImage, serif } from "@/components/paper";
 import { Badge, Button, Card, Details, Row, Screen, SectionTitle, T, statusOf } from "@/components/ui";
+import { PHOTOS } from "@/data/photos";
 import { money, PAYMENT_EVERY, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
 
@@ -42,7 +43,10 @@ export default function NoteDetail() {
   return (
     <Screen cta={cta} onRefresh={refresh}>
       <FadeIn style={{ gap: space.md }}>
-        <CompanyImage note={note} height={190} round={radius.xl} />
+        <View style={{ gap: 4 }}>
+          <CompanyImage note={note} height={190} round={radius.xl} />
+          {PHOTOS[note.company] && <T v="caption" c={color.textMuted} style={{ fontSize: 10, textAlign: "right" }}>{`Photo: ${PHOTOS[note.company].credit}`}</T>}
+        </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
           <View style={{ flex: 1, gap: 4 }}>
             <T v="display" style={{ fontFamily: serif }}>{note.company}</T>
