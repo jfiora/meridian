@@ -1,0 +1,104 @@
+:root {
+  --motion-press: 80ms;
+  --motion-button: 120ms;
+  --motion-hover: 170ms;
+  --motion-tab: 220ms;
+  --motion-layout: 280ms;
+  --motion-modal: 300ms;
+  --motion-nav: 320ms;
+  --motion-flip: 450ms;
+  --motion-figure: 480ms;
+  --motion-out: cubic-bezier(.2, .65, .3, 1);
+  --motion-return: cubic-bezier(.2, .8, .25, 1);
+}
+.has-indicator { position: relative; isolation: isolate; }
+.motion-indicator {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  z-index: -1;
+}
+.workspace-filters .motion-indicator { background: var(--accent); }
+.has-indicator a[aria-current="page"], .has-indicator button[aria-pressed="true"] {
+  background: transparent;
+}
+.has-indicator:has(.motion-indicator:not(.is-positioned)) a[aria-current="page"] { background: var(--surface); }
+.has-indicator:has(.motion-indicator:not(.is-positioned)) button[aria-pressed="true"] { background: var(--accent); }
+#open-create > span { display: inline-block; }
+#wallet-copy .copy-check { opacity: 0; scale: .6; }
+#wallet-copy .copy-paper, #wallet-copy .copy-check { transform-origin: center; }
+#wallet-copy[data-copied] .copy-paper { opacity: 0; scale: .6; }
+#wallet-copy[data-copied] .copy-check { opacity: 1; scale: 1; }
+#wallet-copy { display: inline-flex; gap: .4rem; align-items: center; }
+.note-card, .investor-positions .panel { position: relative; }
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition: background-color var(--motion-hover) ease, border-color var(--motion-hover) ease, scale var(--motion-button) var(--motion-return);
+  }
+  button:not(:disabled):active { scale: .978; transition-duration: var(--motion-press); }
+  .motion-indicator.is-positioned {
+    transition: translate var(--motion-tab) var(--motion-out), width var(--motion-tab) var(--motion-out), height var(--motion-tab) var(--motion-out);
+  }
+  #open-create > span { transition: translate var(--motion-hover) var(--motion-out); }
+  #wallet-copy :is(.copy-paper, .copy-check) { transition: opacity var(--motion-hover), scale var(--motion-hover) var(--motion-out); }
+  .note-faces { transition-duration: var(--motion-flip); }
+  dialog[open]::backdrop { animation: workspace-backdrop-enter var(--motion-modal) var(--motion-out); }
+  .operations-panel[open] > .operation-content, .wallet-menu[open] > .wallet-popover {
+    animation: contextual-enter var(--motion-layout) var(--motion-out);
+  }
+  @keyframes contextual-enter { from { opacity: .72; translate: 0 -4px; } }
+}
+
+.note-progress > progress {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.motion-progress-track {
+  flex: 1;
+  height: .25rem;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--track);
+  color: var(--accent);
+}
+.note-card:has(.badge-funding) .motion-progress-track { color: var(--highlight); }
+.motion-progress-track i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .note-flip-toggle::before { transition: transform var(--motion-hover) var(--motion-out); }
+}
+
+[data-loading]::after {
+  content: "";
+  display: inline-block;
+  box-sizing: border-box;
+  inline-size: .75rem;
+  block-size: .75rem;
+  margin-inline-start: .45rem;
+  border: 1.5px solid var(--divider);
+  border-block-start-color: var(--accent);
+  border-radius: 50%;
+  animation: loading-spin 750ms linear infinite;
+  vertical-align: .03em;
+}
+
+@keyframes loading-spin {
+  to { rotate: 1turn; }
+}
+
+.masthead[data-wallet-connected] :is(#nav-wallet, #wallet-title) > svg {
+  color: var(--highlight);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-loading]::after { animation: none; }
+}
