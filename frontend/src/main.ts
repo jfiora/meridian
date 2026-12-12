@@ -2,6 +2,7 @@
 // note, buy, close, deposit revenue, claim, pull the reserve. Every action uses
 // the same builders as the off-chain library and the e2e test.
 
+import { formatAsset, makeInvestmentReview, renderPositions, showNoteDetails } from "./investor";
 import { percent, renderOverview } from "./dashboard";
 import { appendActivity, setupWorkspace } from "./workspace";
 import deploymentJson from "../../off-chain/deployment.preprod.json?raw";
@@ -65,6 +66,7 @@ if (!configured) {
   throw new Error("No provider configured");
 }
 setupWorkspace(dep.settings.issueFeeBps);
+const reviewInvestment = makeInvestmentReview();
 const provider = configured;
 const builder = new TxBuilder({ network: "preprod", provider });
 
@@ -74,6 +76,8 @@ const usd = (n: bigint) => `$${(Number(n) / 1e6).toLocaleString("en-US")}`;
 function log(msg: string) {
   const date = new Date();
   appendActivity(msg, date);
+  $("latest-operation").parentElement!.hidden = false;
+  $("latest-operation").textContent = msg;
   const entry = document.createElement("span");
   entry.textContent = `${date.toLocaleTimeString()}  ${msg}\n`;
   if (msg.includes(": submitted ")) entry.className = "log-submitted";
@@ -87,34 +91,90 @@ let me = { address: "", pkh: "" };
 // ---------------------------------------------------------------- wallet
 
 const installed = (BrowserWallet.getInstalledWallets?.() ?? []) as { id: string; name: string }[];
-$("wallets").innerHTML = installed.length
-  ? installed.map((w) => `<button data-wallet="${w.id}">Connect ${w.name}</button>`).join("")
-  : "No CIP-30 wallet found. Install Lace or Eternl and switch it to preprod.";
-$("wallets").querySelectorAll("button").forEach((b) =>
-  b.addEventListener("click", async () => {
-    wallet = await BrowserWallet.enable((b as HTMLButtonElement).dataset.wallet!);
-    const address = await wallet.getChangeAddress();
-    me = { address, pkh: deserializeAddress(address).pubKeyHash };
-    $("me").innerHTML = `Connected: <code>${address}</code>`;
-    ($("mint") as HTMLButtonElement).disabled = false;
-    ($("create") as HTMLButtonElement).disabled = false;
-    ($("kyc-add") as HTMLButtonElement).disabled = false;
-    await refresh();
-    await refreshKyc();
-  }),
-);
+const walletOptions = $("wallets");
+let connectedWalletId: string | undefined;
+let connectingWallet = false;
+let operationPending = false;
+let operationSubmitted = false;
+let refreshing = false;
+const walletButtons = installed.map(({ id, name }) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.wallet = id;
+  button.textContent = `Connect ${name}`;
+  button.addEventListener("click", async () => {
+    if (connectingWallet || operationPending || refreshing) return;
+    connectingWallet = true;
+    updateActionButtons();
+    try {
+      const connected = await BrowserWallet.enable(id);
+      const address = await connected.getChangeAddress();
+      const pkh = deserializeAddress(address).pubKeyHash;
+      wallet = connected;
+      connectedWalletId = id;
+      me = { address, pkh };
+      const code = document.createElement("code");
+      code.textContent = address;
+      $("me").replaceChildren("Connected: ", code);
+      await refresh();
+      await refreshKyc();
+      operationSubmitted = false;
+    } catch (error) {
+      log(`Connect wallet: ✗ ${error instanceof Error ? error.message : String(error)}`);
+      if (!wallet) $("me").textContent = "Could not connect to the selected wallet.";
+    } finally {
+      for (const option of walletButtons) {
+        const active = option.id === connectedWalletId;
+        option.button.textContent = active ? `${option.name} connected` : `Connect ${option.name}`;
+      }
+      connectingWallet = false;
+      updateActionButtons();
+    }
+  });
+  return { id, name, button };
+});
+if (walletButtons.length) walletOptions.replaceChildren(...walletButtons.map(({ button }) => button));
+else walletOptions.textContent = "No CIP-30 wallet found. Install Lace or Eternl and switch it to preprod.";
+
+// Keep the lock across note-list replacement and wallet confirmation prompts.
+function updateActionButtons() {
+  const busy = connectingWallet || operationPending || refreshing;
+  const blocked = !wallet || busy || operationSubmitted;
+  document.querySelectorAll<HTMLButtonElement>("#mint, #create, #kyc-add, #kyc-self, #notes button[data-action], #invest-review button[type=submit]")
+    .forEach(button => { button.disabled = blocked; });
+  ($("refresh") as HTMLButtonElement).disabled = busy;
+  for (const option of walletButtons) {
+    option.button.disabled = busy || option.id === connectedWalletId;
+  }
+}
+
+function beginOperation() {
+  if (!wallet || connectingWallet || operationPending || operationSubmitted || refreshing) return false;
+  operationPending = true;
+  updateActionButtons();
+  return true;
+}
+
+function endOperation() {
+  operationPending = false;
+  updateActionButtons();
+}
 
 /** Build with the connected wallet as payer, sign in the wallet, submit. */
 async function send(label: string, parts: () => Promise<PartEntry> | PartEntry) {
   if (!wallet) return log("Connect a wallet first.");
+  if (!beginOperation()) return;
   try {
     log(`${label}: building…`);
     const built = await builder.build(await parts(), { payer: wallet as never });
     await built.sign();
     await built.submit();
+    operationSubmitted = true;
     log(`${label}: submitted https://preprod.cardanoscan.io/transaction/${built.txHash} (refresh in ~30 s)`);
   } catch (e) {
     log(`${label}: ✗ ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    endOperation();
   }
 }
 
@@ -306,7 +366,7 @@ function escapeText(value: string) {
   return element.innerHTML;
 }
 
-function collateralText(pledges: { output: { amount: { unit: string; quantity: string }[] } }[]) {
+function collateralText(pledges: { output: { amount: { unit: string; quantity: string }[] } }[], html = true) {
   const stable = testStablePolicy() + TEST_STABLE_NAME;
   const total = pledges.flatMap((p) => p.output.amount).filter((a) => a.unit === stable).reduce((s, a) => s + BigInt(a.quantity), 0n);
   // Other pledged assets (e.g. tokenized vehicles) by their readable token name.
@@ -319,11 +379,45 @@ function collateralText(pledges: { output: { amount: { unit: string; quantity: s
       : "token";
     named.set(name, (named.get(name) ?? 0n) + BigInt(a.quantity));
   }
-  const parts = [total > 0n ? usd(total) : "", ...Array.from(named, ([n, q]) => `${q} × ${escapeText(n)}`)].filter(Boolean);
+  const parts = [total > 0n ? usd(total) : "", ...Array.from(named, ([n, q]) => `${q} × ${html ? escapeText(n) : n}`)].filter(Boolean);
   return pledges.length ? `Collateral: ${parts.join(" + ") || "ADA only"}` : "No collateral";
 }
 
+async function refreshWalletAssets() {
+  const connected = wallet;
+  if (!connected) return;
+  $("wallet-assets").hidden = false;
+  const stableUnit = testStablePolicy() + TEST_STABLE_NAME;
+  try {
+    const utxos = await connected.getUtxos();
+    if (connected !== wallet) return;
+    const assets = utxos.flatMap(utxo => utxo.output.amount);
+    for (const [id, unit] of [["wallet-ada", "lovelace"], ["wallet-stable", stableUnit]]) {
+      $(id).textContent = formatAsset(assets.filter(asset => asset.unit === unit)
+        .reduce((sum, asset) => sum + BigInt(asset.quantity), 0n));
+    }
+  } catch {
+    if (connected !== wallet) return;
+    for (const id of ["wallet-ada", "wallet-stable"]) $(id).textContent = "Unavailable";
+  }
+}
+
+function filterNotes() {
+  const status = ($("note-filter") as HTMLSelectElement).value;
+  const cards = $("notes").querySelectorAll<HTMLElement>("[data-note-status]");
+  cards.forEach(card => {
+    card.hidden = status === "closing"
+      ? card.dataset.noteStatus !== "funding" || Number(card.dataset.fundingDeadline) > Date.now() + 10 * 86_400_000
+      : status !== "all" && card.dataset.noteStatus !== status;
+  });
+  $("notes-filter-empty").hidden = !cards.length || Array.from(cards).some(card => !card.hidden);
+}
+
+$("note-filter").addEventListener("change", filterNotes);
+
 async function refresh() {
+  void refreshWalletAssets();
+  $("notes-filter-empty").hidden = true;
   $("notes").setAttribute("aria-busy", "true");
   document.getElementById("financial-overview")?.setAttribute("aria-busy", "true");
   try {
@@ -376,7 +470,9 @@ async function refresh() {
           </div>`
         : "";
       const hasActions = Boolean(holdings || actions || collateralButtons);
-      return `<article class="note-card">
+      const position = { noteId: v.noteId, title: company?.name ?? shortId, units,
+        issueCost: units * v.terms.unitPrice, claimable: pending, status: noteBadges[status].label };
+      const html = `<article class="note-card" id="note-${v.noteId}" data-note-status="${status}" data-funding-deadline="${v.terms.fundingDeadline}">
         <div class="note-faces">
           <div class="note-front">
             <header class="note-company"><div>${who}${isIssuer ? '<p class="muted">You issued this note.</p>' : ""}</div>${noteBadge(status)}</header>
@@ -397,16 +493,45 @@ async function refresh() {
             </div>
           </div>` : ""}
         </div>
-        ${hasActions ? `<div class="note-details">
-          <button class="note-flip-toggle" type="button" aria-expanded="false" aria-controls="note-actions-${v.noteId}">Holdings and actions</button>
-        </div>` : ""}
+        <div class="note-details note-card-controls">
+          <button class="button-secondary" type="button" data-view-note="${v.noteId}" aria-haspopup="dialog">Note details</button>
+          ${hasActions ? `<button class="note-flip-toggle" type="button" aria-expanded="false" aria-controls="note-actions-${v.noteId}">Holdings and actions</button>` : ""}
+        </div>
       </article>`;
+      return { html, position, description: company?.description ?? "", collateral: collateralText(pledges, false) };
     }));
     if (vaults.length) {
-      $("notes").innerHTML = `<div class="notes-list">${cards.join("")}</div>`;
+      $("notes").innerHTML = `<div class="notes-list">${cards.map(({ html }) => html).join("")}</div>`;
     } else {
       $("notes").textContent = "No notes yet.";
     }
+    filterNotes();
+    renderPositions(Boolean(me.pkh), cards.map(({ position }) => position).filter(position => position.units > 0n));
+    const noteData = new Map(vaults.map(({ datum }, index) => [datum.noteId, { datum, title: cards[index].position.title }]));
+    $("notes").querySelectorAll<HTMLButtonElement>("button[data-view-note]").forEach(button => {
+      button.addEventListener("click", () => {
+        const index = vaults.findIndex(({ datum }) => datum.noteId === button.dataset.viewNote);
+        if (index < 0) return;
+        const { datum: { terms, sold, stage, noteId } } = vaults[index];
+        const { position, description, collateral } = cards[index];
+        const raised = stage.kind === "active" ? stage.raised : sold * terms.unitPrice;
+        const target = stage.kind === "active" ? stage.raised : terms.maxUnits * terms.unitPrice;
+        showNoteDetails(position.title, description, [
+          ["Status", position.status],
+          ["Units funded", `${sold} / ${terms.maxUnits}`],
+          ["Price per unit", formatAsset(terms.unitPrice) + " tUSDCx"],
+          ["Capital raised", formatAsset(raised) + " tUSDCx"],
+          ["Repayment cap", formatAsset(capOf(terms, target)) + " tUSDCx"],
+          ...(stage.kind === "active" ? [["Total note repayments", formatAsset(stage.paid) + " tUSDCx"] as const] : []),
+          ["Reserve", `${Number(terms.reserveBps) / 100}%`],
+          ["Collateral", collateral],
+          ["Funding deadline", new Date(terms.fundingDeadline).toLocaleString()],
+          ["Maturity", new Date(terms.maturity).toLocaleString()],
+          ["Recovery", new Date(terms.recovery).toLocaleString()],
+          ["Note ID", noteId],
+        ]);
+      });
+    });
     renderOverview(vaults.map(({ datum }) => datum), names);
     $("notes").querySelectorAll<HTMLElement>(".note-card").forEach(card => {
       const toggle = card.querySelector<HTMLButtonElement>(".note-flip-toggle");
@@ -451,14 +576,35 @@ async function refresh() {
         const prefix = el.dataset.input;
         const read = (id: string) => ($(`${id}-${el.dataset.note}`) as HTMLInputElement).value;
         const value = prefix === "t" ? `${read("tu")}|${read("ta")}` : prefix ? read(prefix) : undefined;
-        act(el.dataset.note!, el.dataset.action!, value);
+        const noteId = el.dataset.note!;
+        const operation = el.dataset.action!;
+        if (operation !== "buy") {
+          act(noteId, operation, value);
+          return;
+        }
+        const input = $(`u-${noteId}`) as HTMLInputElement;
+        const units = value?.trim() ?? "";
+        const { datum, title } = noteData.get(noteId)!;
+        const available = datum.terms.maxUnits - datum.sold;
+        if (!/^\d+$/.test(units) || BigInt(units) <= 0n || BigInt(units) > available) {
+          input.setCustomValidity(`Enter a whole number between 1 and ${available}.`);
+          input.reportValidity();
+          return;
+        }
+        input.setCustomValidity("");
+        const cost = BigInt(units) * datum.terms.unitPrice;
+        reviewInvestment([["Issuer", title], ["Units", units], ["Investment", formatAsset(cost) + " tUSDCx"],
+          ["Repayment cap", formatAsset(capOf(datum.terms, cost)) + " tUSDCx"]],
+          () => act(noteId, operation, units));
       });
     });
   } catch (e) {
     $("notes").textContent = `Could not load notes: ${e instanceof Error ? e.message : String(e)}`;
     renderOverview();
+    renderPositions(Boolean(me.pkh));
   } finally {
     $("notes").setAttribute("aria-busy", "false");
+    updateActionButtons();
   }
 }
 
@@ -473,12 +619,14 @@ async function refreshKyc() {
     // Testnet: the hosted app plays the KYC provider (frontend/api/kyc.ts).
     ($("kyc-self") as HTMLButtonElement).hidden = !me.pkh || investors.includes(me.pkh) || !env.PROD;
   } catch (e) {
-    $("kyc").textContent = `Could not read the allow-list: ${e instanceof Error ? e.message : String(e)}`;
+    $("kyc").textContent = "Investor verification is unavailable. Try refreshing.";
+    ($("kyc-self") as HTMLButtonElement).hidden = true;
+    console.warn("Could not read the allow-list", e);
   }
 }
 
 $("kyc-add").addEventListener("click", async () => {
-  if (!wallet) return;
+  if (!beginOperation()) return;
   const addr = ($("kyc-addr") as HTMLInputElement).value.trim();
   try {
     const pkh = deserializeAddress(addr).pubKeyHash;
@@ -498,16 +646,18 @@ $("kyc-add").addEventListener("click", async () => {
         throw new Error(`tx ${h} not confirmed`);
       },
     }, dep, [...current, pkh]);
+    operationSubmitted = true;
     log(`Allow-list: ${addr.slice(0, 20)}… added.`);
     await refreshKyc();
   } catch (e) {
     log(`Allow-list: ✗ ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    endOperation();
   }
 });
 
 $("kyc-self").addEventListener("click", async () => {
-  const button = $("kyc-self") as HTMLButtonElement;
-  button.disabled = true;
+  if (!beginOperation()) return;
   log("Testnet KYC: verifying your wallet (2 transactions, ~1-2 min)…");
   $("kyc").textContent = "Verifying… this takes a minute or two.";
   try {
@@ -518,15 +668,28 @@ $("kyc-self").addEventListener("click", async () => {
     });
     const body = (await res.json().catch(() => ({}))) as { status?: string; error?: string };
     if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+    operationSubmitted = true;
     log(`Testnet KYC: ${body.status === "already-verified" ? "already verified" : "verified"}.`);
   } catch (e) {
     log(`Testnet KYC: ✗ ${e instanceof Error ? e.message : String(e)}`);
   } finally {
-    button.disabled = false;
     await refreshKyc();
+    endOperation();
   }
 });
 
-$("refresh").addEventListener("click", () => { refresh(); refreshKyc(); });
-refreshKyc();
-refresh();
+async function refreshWorkspace() {
+  if (connectingWallet || operationPending || refreshing) return;
+  refreshing = true;
+  updateActionButtons();
+  try {
+    await Promise.all([refresh(), refreshKyc()]);
+    operationSubmitted = false;
+  } finally {
+    refreshing = false;
+    updateActionButtons();
+  }
+}
+
+$("refresh").addEventListener("click", () => { void refreshWorkspace(); });
+void refreshWorkspace();
