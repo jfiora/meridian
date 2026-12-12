@@ -91,41 +91,90 @@ let me = { address: "", pkh: "" };
 // ---------------------------------------------------------------- wallet
 
 const installed = (BrowserWallet.getInstalledWallets?.() ?? []) as { id: string; name: string }[];
-$("wallets").innerHTML = installed.length
-  ? installed.map((w) => `<button data-wallet="${w.id}">Connect ${w.name}</button>`).join("")
-  : "No CIP-30 wallet found. Install Lace or Eternl and switch it to preprod.";
-$("wallets").querySelectorAll("button").forEach((b) =>
-  b.addEventListener("click", async () => {
+const walletOptions = $("wallets");
+let connectedWalletId: string | undefined;
+let connectingWallet = false;
+let operationPending = false;
+let operationSubmitted = false;
+let refreshing = false;
+const walletButtons = installed.map(({ id, name }) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.wallet = id;
+  button.textContent = `Connect ${name}`;
+  button.addEventListener("click", async () => {
+    if (connectingWallet || operationPending || refreshing) return;
+    connectingWallet = true;
+    updateActionButtons();
     try {
-      const connected = await BrowserWallet.enable((b as HTMLButtonElement).dataset.wallet!);
+      const connected = await BrowserWallet.enable(id);
       const address = await connected.getChangeAddress();
       const pkh = deserializeAddress(address).pubKeyHash;
       wallet = connected;
+      connectedWalletId = id;
       me = { address, pkh };
-      $("me").innerHTML = `Connected: <code>${address}</code>`;
-      ($("mint") as HTMLButtonElement).disabled = false;
-      ($("create") as HTMLButtonElement).disabled = false;
-      ($("kyc-add") as HTMLButtonElement).disabled = false;
+      const code = document.createElement("code");
+      code.textContent = address;
+      $("me").replaceChildren("Connected: ", code);
       await refresh();
       await refreshKyc();
+      operationSubmitted = false;
     } catch (error) {
       log(`Connect wallet: ✗ ${error instanceof Error ? error.message : String(error)}`);
-      $("me").textContent = "Could not connect to the selected wallet.";
+      if (!wallet) $("me").textContent = "Could not connect to the selected wallet.";
+    } finally {
+      for (const option of walletButtons) {
+        const active = option.id === connectedWalletId;
+        option.button.textContent = active ? `${option.name} connected` : `Connect ${option.name}`;
+      }
+      connectingWallet = false;
+      updateActionButtons();
     }
-  }),
-);
+  });
+  return { id, name, button };
+});
+if (walletButtons.length) walletOptions.replaceChildren(...walletButtons.map(({ button }) => button));
+else walletOptions.textContent = "No CIP-30 wallet found. Install Lace or Eternl and switch it to preprod.";
+
+// Keep the lock across note-list replacement and wallet confirmation prompts.
+function updateActionButtons() {
+  const busy = connectingWallet || operationPending || refreshing;
+  const blocked = !wallet || busy || operationSubmitted;
+  document.querySelectorAll<HTMLButtonElement>("#mint, #create, #kyc-add, #kyc-self, #notes button[data-action], #invest-review button[type=submit]")
+    .forEach(button => { button.disabled = blocked; });
+  ($("refresh") as HTMLButtonElement).disabled = busy;
+  for (const option of walletButtons) {
+    option.button.disabled = busy || option.id === connectedWalletId;
+  }
+}
+
+function beginOperation() {
+  if (!wallet || connectingWallet || operationPending || operationSubmitted || refreshing) return false;
+  operationPending = true;
+  updateActionButtons();
+  return true;
+}
+
+function endOperation() {
+  operationPending = false;
+  updateActionButtons();
+}
 
 /** Build with the connected wallet as payer, sign in the wallet, submit. */
 async function send(label: string, parts: () => Promise<PartEntry> | PartEntry) {
   if (!wallet) return log("Connect a wallet first.");
+  if (!beginOperation()) return;
   try {
     log(`${label}: building…`);
     const built = await builder.build(await parts(), { payer: wallet as never });
     await built.sign();
     await built.submit();
+    operationSubmitted = true;
     log(`${label}: submitted https://preprod.cardanoscan.io/transaction/${built.txHash} (refresh in ~30 s)`);
   } catch (e) {
     log(`${label}: ✗ ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    endOperation();
   }
 }
 
@@ -555,6 +604,7 @@ async function refresh() {
     renderPositions(Boolean(me.pkh));
   } finally {
     $("notes").setAttribute("aria-busy", "false");
+    updateActionButtons();
   }
 }
 
@@ -569,12 +619,14 @@ async function refreshKyc() {
     // Testnet: the hosted app plays the KYC provider (frontend/api/kyc.ts).
     ($("kyc-self") as HTMLButtonElement).hidden = !me.pkh || investors.includes(me.pkh) || !env.PROD;
   } catch (e) {
-    $("kyc").textContent = `Could not read the allow-list: ${e instanceof Error ? e.message : String(e)}`;
+    $("kyc").textContent = "Investor verification is unavailable. Try refreshing.";
+    ($("kyc-self") as HTMLButtonElement).hidden = true;
+    console.warn("Could not read the allow-list", e);
   }
 }
 
 $("kyc-add").addEventListener("click", async () => {
-  if (!wallet) return;
+  if (!beginOperation()) return;
   const addr = ($("kyc-addr") as HTMLInputElement).value.trim();
   try {
     const pkh = deserializeAddress(addr).pubKeyHash;
@@ -594,16 +646,18 @@ $("kyc-add").addEventListener("click", async () => {
         throw new Error(`tx ${h} not confirmed`);
       },
     }, dep, [...current, pkh]);
+    operationSubmitted = true;
     log(`Allow-list: ${addr.slice(0, 20)}… added.`);
     await refreshKyc();
   } catch (e) {
     log(`Allow-list: ✗ ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    endOperation();
   }
 });
 
 $("kyc-self").addEventListener("click", async () => {
-  const button = $("kyc-self") as HTMLButtonElement;
-  button.disabled = true;
+  if (!beginOperation()) return;
   log("Testnet KYC: verifying your wallet (2 transactions, ~1-2 min)…");
   $("kyc").textContent = "Verifying… this takes a minute or two.";
   try {
@@ -614,15 +668,28 @@ $("kyc-self").addEventListener("click", async () => {
     });
     const body = (await res.json().catch(() => ({}))) as { status?: string; error?: string };
     if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+    operationSubmitted = true;
     log(`Testnet KYC: ${body.status === "already-verified" ? "already verified" : "verified"}.`);
   } catch (e) {
     log(`Testnet KYC: ✗ ${e instanceof Error ? e.message : String(e)}`);
   } finally {
-    button.disabled = false;
     await refreshKyc();
+    endOperation();
   }
 });
 
-$("refresh").addEventListener("click", () => { refresh(); refreshKyc(); });
-refreshKyc();
-refresh();
+async function refreshWorkspace() {
+  if (connectingWallet || operationPending || refreshing) return;
+  refreshing = true;
+  updateActionButtons();
+  try {
+    await Promise.all([refresh(), refreshKyc()]);
+    operationSubmitted = false;
+  } finally {
+    refreshing = false;
+    updateActionButtons();
+  }
+}
+
+$("refresh").addEventListener("click", () => { void refreshWorkspace(); });
+void refreshWorkspace();

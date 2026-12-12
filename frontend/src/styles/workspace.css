@@ -2,7 +2,20 @@
   background: var(--surface);
   color: var(--text);
 }
-.wallet-popover { max-height: min(80dvh, 34rem); overflow: auto; }
+.wallet-popover {
+  max-height: min(34rem, calc(100dvh - 5.5rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.wallet-popover > button { justify-self: start; }
+.wallet-popover #wallets { justify-content: flex-start; }
+.wallet-popover #me code { display: block; margin-top: var(--space-1); }
+.compliance-card .operations-panel > summary {
+  display: list-item;
+  min-height: auto;
+  border: 0;
+  background: transparent;
+}
 .compliance-card {
   display: grid;
   gap: var(--space-2);
@@ -12,7 +25,7 @@
   border-radius: var(--radius-card);
 }
 .compliance-card .operations-panel { background: transparent; border-top: 1px solid var(--divider); border-radius: 0; }
-.compliance-card .operations-panel summary { padding-inline: 0; }
+.compliance-card .operations-panel > summary { padding-inline: 0; }
 .compliance-card .operation-content { padding-inline: 0; }
 
 #create-dialog {
