@@ -7,7 +7,7 @@ import Svg, { Circle, G } from "react-native-svg";
 
 import { Icon } from "@/components/Icon";
 import { FadeIn, Pulse, useCountUp } from "@/components/motion";
-import { Pill, T, s, tap } from "@/components/ui";
+import { Pill, PillTabs, T, s, tap } from "@/components/ui";
 import type { Note, Profile } from "@/lib/api";
 import { money } from "@/data/store";
 import { color, radius, space } from "@/theme";
@@ -134,15 +134,7 @@ export function PayoutSim({ note }: { note: Note }) {
           </View>
         ))}
       </View>
-      <View style={{ flexDirection: "row", backgroundColor: color.surface, borderRadius: radius.full, padding: 4 }}>
-        {SCENARIOS.map((x) => (
-          <Pressable key={x.key} accessibilityRole="button" accessibilityState={{ selected: x.key === sc }}
-            onPress={() => { tap(); setSc(x.key); }}
-            style={{ flex: 1, minHeight: 36, borderRadius: radius.full, alignItems: "center", justifyContent: "center", backgroundColor: x.key === sc ? color.accent : "transparent" }}>
-            <T v="bodyStrong" c={x.key === sc ? color.accentInk : color.textMuted} style={{ fontSize: 13 }}>{x.label}</T>
-          </Pressable>
-        ))}
-      </View>
+      <PillTabs fill options={SCENARIOS} value={sc} onChange={setSc} />
       <SimBars key={`${amount}-${sc}`} bars={bars} cap={cap} />
       <View style={s.between}>
         <View style={{ gap: 2 }}>

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { LayoutAnimation, View } from "react-native";
 
 import { NoteCard } from "@/components/cards";
 import { FadeIn } from "@/components/motion";
-import { InfoLine, Pill, Screen, T } from "@/components/ui";
+import { InfoLine, PillTabs, Screen, T } from "@/components/ui";
 import { money, useStore } from "@/data/store";
 import { color, space } from "@/theme";
 
@@ -23,13 +23,17 @@ export default function Invest() {
       <T v="bodyL" c={color.textMuted} style={{ marginTop: -space.sm }}>
         Companies raising money now. They pay you back from their monthly sales.
       </T>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }} style={{ marginHorizontal: -space.lg }}>
-        <View style={{ width: space.lg - space.xs }} />
-        {FILTERS.map((f) => <Pill key={f} label={f} active={f === filter} onPress={() => setFilter(f)} />)}
-        <View style={{ width: space.lg - space.xs }} />
-      </ScrollView>
+      <PillTabs
+        options={FILTERS.map((f) => ({ key: f, label: f }))}
+        value={filter}
+        onChange={(f) => {
+          // Cards that stay move to their new place; the rest fade.
+          LayoutAnimation.configureNext(LayoutAnimation.create(280, "easeInEaseOut", "opacity"));
+          setFilter(f);
+        }}
+      />
       <View style={{ gap: space.sm }}>
-        {notes.map((n, i) => <FadeIn key={`${filter}-${n.id}`} delay={i * 60}><NoteCard note={n} /></FadeIn>)}
+        {notes.map((n, i) => <FadeIn key={n.id} delay={i * 60}><NoteCard note={n} /></FadeIn>)}
         {error && <T c={color.risk}>{error}</T>}
         {notes.length === 0 && !error && (
           <T c={color.textMuted}>No companies here right now. Check “Raising now” for open investments.</T>

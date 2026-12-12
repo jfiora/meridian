@@ -1,5 +1,6 @@
 import { Tabs } from "expo-router";
-import { Platform } from "react-native";
+import { useEffect, useState } from "react";
+import { Animated, Platform } from "react-native";
 
 import { Icon, type IconName } from "@/components/Icon";
 import { color, font } from "@/theme";
@@ -30,11 +31,26 @@ export default function TabsLayout() {
           name={name}
           options={{
             title,
-            tabBarIcon: ({ focused }) => <Icon name={icon} tint={focused ? color.accent : color.textMuted} weight={focused ? 1.9 : 1.5} />,
+            tabBarIcon: ({ focused }) => <TabIcon name={icon} focused={focused} />,
             tabBarAccessibilityLabel: title,
           }}
         />
       ))}
     </Tabs>
+  );
+}
+
+/** The tab's icon pops a little when it becomes the current one. */
+function TabIcon({ name, focused }: { name: IconName; focused: boolean }) {
+  const scale = useState(() => new Animated.Value(1))[0];
+  useEffect(() => {
+    if (!focused) return;
+    scale.setValue(0.8);
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 14 }).start();
+  }, [focused, scale]);
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <Icon name={name} tint={focused ? color.accent : color.textMuted} weight={focused ? 1.9 : 1.5} />
+    </Animated.View>
   );
 }

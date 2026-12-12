@@ -3,7 +3,7 @@
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, Animated, Easing, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { ActivityIndicator, Animated, Easing, LayoutAnimation, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon, type IconName } from "@/components/Icon";
@@ -28,12 +28,18 @@ export function Button({ label, onPress, kind = "primary", disabled, icon, a11y 
   label: string; onPress?: () => void; kind?: "primary" | "secondary" | "ghost"; disabled?: boolean; icon?: IconName; a11y?: string;
 }) {
   const ink = kind === "primary" ? color.accentInk : kind === "ghost" ? color.accent : color.text;
+  // Shrinks a little under the finger and springs back; interruptible.
+  const scale = useState(() => new Animated.Value(1))[0];
+  const spring = (v: number) => Animated.spring(scale, { toValue: v, useNativeDriver: true, speed: 50, bounciness: 8 }).start();
   return (
+    <Animated.View style={{ transform: [{ scale }] }}>
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={a11y ?? label}
       accessibilityState={{ disabled }}
       disabled={disabled}
+      onPressIn={() => spring(0.96)}
+      onPressOut={() => spring(1)}
       onPress={() => {
         tap();
         onPress?.();
@@ -49,6 +55,7 @@ export function Button({ label, onPress, kind = "primary", disabled, icon, a11y 
       {icon && <Icon name={icon} size={22} tint={ink} weight={1.8} />}
       <T v="button" c={ink}>{label}</T>
     </Pressable>
+    </Animated.View>
   );
 }
 
@@ -147,18 +154,26 @@ export function InfoLine({ icon = "info", children, tint = color.textMuted }: { 
 // Progressive disclosure: things only some people need stay one tap away.
 export function Details({ title = "Details", children, open: initial = false }: { title?: string; children: ReactNode; open?: boolean }) {
   const [open, setOpen] = useState(initial);
+  // The section grows from where it is, and the chevron turns with it.
+  const turn = useState(() => new Animated.Value(initial ? 1 : 0))[0];
+  const toggle = () => {
+    tap();
+    LayoutAnimation.configureNext(LayoutAnimation.create(260, "easeInEaseOut", "opacity"));
+    Animated.spring(turn, { toValue: open ? 0 : 1, useNativeDriver: true, speed: 30, bounciness: 4 }).start();
+    setOpen((o) => !o);
+  };
   return (
     <View>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        onPress={() => { tap(); setOpen((o) => !o); }}
+        onPress={toggle}
         style={[s.between, { minHeight: 48, borderTopWidth: 1, borderTopColor: color.line }, !open && { borderBottomWidth: 1, borderBottomColor: color.line }]}
       >
         <T v="bodyStrong" c={color.text}>{title}</T>
-        <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}>
+        <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
           <Icon name="chevron-down" size={20} />
-        </View>
+        </Animated.View>
       </Pressable>
       {open && <View style={{ paddingBottom: space.xs }}>{children}</View>}
     </View>
@@ -176,6 +191,56 @@ export function Pill({ label, active, onPress, flex, segment }: { label: string;
     >
       <T v="bodyStrong" c={active ? (segment ? color.text : color.accentInk) : color.textMuted}>{label}</T>
     </Pressable>
+  );
+}
+
+/**
+ * A row of choices where the highlight slides to the one picked, instead of
+ * jumping. Scrolls sideways when the labels don't fit.
+ */
+export function PillTabs<K extends string>({ options, value, onChange, fill }: {
+  options: readonly { key: K; label: string }[]; value: K; onChange: (k: K) => void; fill?: boolean;
+}) {
+  const [frames, setFrames] = useState<Record<string, { x: number; w: number }>>({});
+  const x = useState(() => new Animated.Value(0))[0];
+  const w = useState(() => new Animated.Value(0))[0];
+  const at = frames[value];
+  useEffect(() => {
+    if (!at) return;
+    Animated.parallel([
+      Animated.spring(x, { toValue: at.x, useNativeDriver: false, speed: 22, bounciness: 6 }),
+      Animated.spring(w, { toValue: at.w, useNativeDriver: false, speed: 22, bounciness: 6 }),
+    ]).start();
+  }, [at, x, w]);
+  const row = (
+    <View style={{ flexDirection: "row", gap: fill ? 0 : space.xs, flex: fill ? 1 : undefined }}>
+      {at && <Animated.View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: x, width: w, borderRadius: radius.full, backgroundColor: color.accent }} />}
+      {options.map((o) => {
+        const on = o.key === value;
+        return (
+          <Pressable
+            key={o.key}
+            accessibilityRole="button"
+            accessibilityState={{ selected: on }}
+            onLayout={(e) => {
+              const { x: fx, width } = e.nativeEvent.layout;
+              setFrames((f) => (f[o.key]?.x === fx && f[o.key]?.w === width ? f : { ...f, [o.key]: { x: fx, w: width } }));
+            }}
+            onPress={() => { tap(); onChange(o.key); }}
+            style={[s.pill, { borderColor: on || fill ? "transparent" : color.line }, fill && { flex: 1, alignItems: "center", minHeight: 36, paddingHorizontal: 4 }]}
+          >
+            <T v="bodyStrong" c={on ? color.accentInk : color.textMuted} style={fill ? { fontSize: 13 } : undefined}>{o.label}</T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+  if (fill) return <View style={{ flexDirection: "row", backgroundColor: color.surface, borderRadius: radius.full, padding: 4 }}>{row}</View>;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.lg, flexGrow: 0 }}
+      contentContainerStyle={{ paddingHorizontal: space.lg }}>
+      {row}
+    </ScrollView>
   );
 }
 
