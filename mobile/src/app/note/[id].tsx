@@ -1,12 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { industry, months, multiple, place } from "@/components/cards";
 import { Facts, LiveRaise, PaymentHistory, PayoutSim, RiskGrade, SalesChart, Team, UseOfFunds } from "@/components/charts";
 import { FadeIn, useCountUp } from "@/components/motion";
 import { CompanyImage, serif } from "@/components/paper";
-import { Badge, Button, Card, Details, Row, Screen, SectionTitle, T, statusOf } from "@/components/ui";
+import { Badge, Button, Card, Details, ExpandingButton, Row, Screen, SectionTitle, T, statusOf } from "@/components/ui";
 import { PHOTOS } from "@/data/photos";
 import { money, PAYMENT_EVERY, useStore } from "@/data/store";
 import { color, radius, space } from "@/theme";
@@ -19,6 +19,14 @@ export default function NoteDetail() {
   const { positions, note: noteOf, refresh } = useStore();
   const note = noteOf(id);
   const back = useCountUp(note ? 1000 * note.cap : 0, 900);
+  // The invest button tucks away while the page scrolls and opens when it stops.
+  const [still, setStill] = useState(true);
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrolled = () => {
+    setStill(false);
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => setStill(true), 450);
+  };
   if (!note) return <Screen title="Company"><T>We couldn’t find this company.</T></Screen>;
   const p = note.profile;
   const mine = positions.find((x) => x.noteId === note.id);
@@ -32,16 +40,25 @@ export default function NoteDetail() {
     </FadeIn>
   );
 
+  const invest = raising && note.open;
   const cta = raising && !note.open
     ? <Button label="Opens soon" disabled />
     : raising
-    ? <Button label={mine ? "Invest more" : `Invest from ${money(note.unitPrice)}`} a11y={`Invest in ${note.company}`} onPress={() => router.push(`/invest/${note.id}`)} />
+    ? undefined
     : mine
       ? <Button kind="secondary" label="See my investment" onPress={() => router.push(`/position/${note.id}`)} />
       : undefined;
 
   return (
-    <Screen cta={cta} onRefresh={refresh}>
+    <Screen
+      cta={cta}
+      onRefresh={refresh}
+      onScroll={invest ? scrolled : undefined}
+      floating={invest
+        ? <ExpandingButton open={still} icon="trend-up" label={mine ? "Invest more" : `Invest from ${money(note.unitPrice)}`}
+            a11y={`Invest in ${note.company}`} onPress={() => router.push(`/invest/${note.id}`)} />
+        : undefined}
+    >
       <FadeIn style={{ gap: space.md }}>
         <View style={{ gap: 4 }}>
           <CompanyImage note={note} height={190} round={radius.xl} />

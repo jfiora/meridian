@@ -246,10 +246,13 @@ export function PillTabs<K extends string>({ options, value, onChange, fill }: {
 
 // Screen scaffolding. Tab screens use a large title (iOS); pushed screens get
 // a back arrow and a compact title.
-export function Screen({ title, largeTitle, right, children, cta, back = true, scroll = true, header, onRefresh }: {
+export function Screen({ title, largeTitle, right, children, cta, back = true, scroll = true, header, onRefresh, floating, onScroll }: {
   title?: string; largeTitle?: string; right?: ReactNode; children: ReactNode; cta?: ReactNode; back?: boolean; scroll?: boolean; header?: ReactNode;
   /** Pull to refresh. */
   onRefresh?: () => Promise<void>;
+  /** An action that floats over the bottom of the content, instead of a footer. */
+  floating?: ReactNode;
+  onScroll?: () => void;
 }) {
   const inset = useSafeAreaInsets();
   const [pulling, setPulling] = useState(false);
@@ -286,7 +289,8 @@ export function Screen({ title, largeTitle, right, children, cta, back = true, s
           {header ?? (title ? <T v="heading" lines={1} style={{ flex: 1 }}>{title}</T> : null)}
         </View>
       )}
-      <Body style={{ flex: 1 }} {...pull} contentContainerStyle={scroll ? [s.content, !!largeTitle && { paddingTop: space.md }] : undefined}>
+      <Body style={{ flex: 1 }} {...pull} {...(scroll && onScroll ? { onScroll, scrollEventThrottle: 32 } : {})}
+        contentContainerStyle={scroll ? [s.content, !!largeTitle && { paddingTop: space.md }, !!floating && { paddingBottom: 120 }] : undefined}>
         {largeTitle && (
           <View style={[s.between, { minHeight: 44 }]}>
             <View accessibilityRole="header" style={{ flex: 1 }}><T v="display">{largeTitle}</T></View>
@@ -296,6 +300,11 @@ export function Screen({ title, largeTitle, right, children, cta, back = true, s
         {scroll ? children : <View style={[s.content, { flex: 1 }]}>{children}</View>}
       </Body>
       {cta && <View style={[s.cta, { paddingBottom: Math.max(inset.bottom, space.md) }]}>{cta}</View>}
+      {floating && (
+        <View pointerEvents="box-none" style={{ position: "absolute", left: space.lg, right: space.lg, bottom: Math.max(inset.bottom, space.md) + space.xs }}>
+          {floating}
+        </View>
+      )}
     </View>
   );
 }
@@ -325,5 +334,39 @@ export function Loading() {
         <ActivityIndicator color={color.accent} />
       </View>
     </Screen>
+  );
+}
+
+/**
+ * A floating action that tucks into a round button while the page scrolls,
+ * and opens with its label once it stops, so it never covers what is read.
+ */
+export function ExpandingButton({ label, icon, onPress, open, a11y }: { label: string; icon: IconName; onPress: () => void; open: boolean; a11y?: string }) {
+  const [full, setFull] = useState(0);
+  const t = useState(() => new Animated.Value(1))[0];
+  useEffect(() => {
+    Animated.spring(t, { toValue: open ? 1 : 0, useNativeDriver: false, speed: 16, bounciness: 6 }).start();
+  }, [open, t]);
+  return (
+    <View onLayout={(e) => setFull(e.nativeEvent.layout.width)} style={{ alignItems: "flex-end" }} pointerEvents="box-none">
+      {full > 0 && (
+        <Animated.View style={{
+          width: t.interpolate({ inputRange: [0, 1], outputRange: [56, full] }), height: 56, borderRadius: 28, overflow: "hidden",
+          backgroundColor: color.accent, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8,
+        }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={a11y ?? label}
+            onPress={() => { tap(); onPress(); }}
+            style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.xs }}
+          >
+            <Icon name={icon} size={22} tint={color.accentInk} weight={1.9} />
+            <Animated.View style={{ opacity: t.interpolate({ inputRange: [0.55, 1], outputRange: [0, 1], extrapolate: "clamp" }), maxWidth: t.interpolate({ inputRange: [0, 1], outputRange: [0, full] }) }}>
+              <T v="button" c={color.accentInk} lines={1}>{label}</T>
+            </Animated.View>
+          </Pressable>
+        </Animated.View>
+      )}
+    </View>
   );
 }
