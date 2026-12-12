@@ -199,3 +199,49 @@
   font-variant-numeric: tabular-nums;
 }
 .investor-progress progress { width: 100%; height: .3rem; }
+
+.wallet-connection, .wallet-assets { display: grid; gap: var(--space-2); }
+.wallet-assets[hidden], #wallet-session-actions[hidden] { display: none; }
+.wallet-assets dt { display: flex; align-items: center; gap: var(--space-2); }
+.wallet-assets dd { align-self: center; }
+.wallet-assets small { display: block; }
+.asset-symbol {
+  display: grid;
+  flex: 0 0 2rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--surface-interactive);
+  color: var(--accent);
+}
+#wallet-address {
+  display: block;
+  user-select: all;
+  overflow-wrap: anywhere;
+  margin-block: var(--space-2);
+}
+#wallet-copy-status:empty { display: none; }
+#wallet-view-controls { display: grid; gap: var(--space-3); }
+#wallet-view-controls .wallet-popover {
+  max-width: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+#wallet-view-controls .wallet-connection { grid-column: 1 / -1; }
+@media (max-width: 43rem) {
+  #wallet-view-controls .wallet-popover { grid-template-columns: minmax(0, 1fr); }
+}
+.activity-operation a { display: block; font-size: var(--text-sm); overflow-wrap: anywhere; }
+
+#wallet-view .investor-summary .panel:first-child .metric {
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  line-height: 1.15;
+}
+#wallet-view-controls .wallet-popover:has(.wallet-assets[hidden]) .compliance-card {
+  grid-column: 1 / -1;
+}
+@media (max-width: 43rem) {
+  #wallet-view .investor-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #wallet-view .investor-summary .panel:first-child { grid-column: 1 / -1; }
+  #wallet-view .investor-summary .panel { padding: var(--space-3); }
+}

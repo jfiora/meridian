@@ -1,4 +1,4 @@
-type ActivityStatus = "In progress" | "Submitted" | "Failed" | "Applied" | "Info";
+type ActivityStatus = "Pending" | "Submitted" | "Confirmed" | "Failed" | "Applied" | "Info";
 
 const cents = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6,
@@ -116,19 +116,22 @@ function filterActivity() {
   document.getElementById("activity-filter-empty")!.hidden = !rows.length || rows.some(row => !row.hidden);
 }
 
-export function appendActivity(message: string, date: Date) {
+export function appendActivity(message: string, date: Date, amount?: string) {
   const match = /^([^:]+): (.*)$/.exec(message);
   const label = match?.[1] ?? message;
   const detail = match?.[2] ?? "";
   let status: ActivityStatus = "Info";
   if (detail.startsWith("submitted ")) status = "Submitted";
-  else if (detail.startsWith("✗ ")) status = "Failed";
-  else if (detail === "building…" || detail.startsWith("proposing and applying")) status = "In progress";
-  else if (label === "Allow-list" && detail.endsWith(" added.")) status = "Applied";
+  else if (detail.startsWith("confirmed ")) status = "Confirmed";
+  else if (detail.startsWith("✗ ") || detail.startsWith("failed on-chain ")) status = "Failed";
+  else if (detail === "building…" || detail.startsWith("proposing and applying") || detail.startsWith("verifying your wallet")) status = "Pending";
+  else if ((label === "Allow-list" && detail.endsWith(" added.")) ||
+    (label === "Testnet KYC" && (detail === "verified." || detail === "already verified."))) status = "Applied";
 
   const row = document.createElement("li");
   row.className = "activity-entry";
   row.dataset.status = status;
+  row.dataset.operation = label;
   row.dataset.category = label === "Claim" || label === "Deposit revenue" ? "payouts"
     : label === "Buy" ? "invested"
     : label === "Mint tUSDCx" || label === "Connect wallet" ? "wallet" : "other";
@@ -138,15 +141,35 @@ export function appendActivity(message: string, date: Date) {
   icon.textContent = status === "Failed" ? "!" : status === "Submitted" ? "↗" : "·";
   const operation = document.createElement("span");
   operation.className = "activity-operation";
-  operation.textContent = label;
+  operation.textContent = amount ? `${label} · ${amount}` : label;
+  const transaction = /https:\/\/preprod\.cardanoscan\.io\/transaction\/([a-f0-9]{64})\b/i.exec(detail);
+  if (transaction) {
+    row.dataset.transaction = transaction[1];
+    const link = document.createElement("a");
+    link.href = transaction[0];
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = `${transaction[1].slice(0, 8)}…${transaction[1].slice(-6)}`;
+    link.setAttribute("aria-label", `View transaction ${transaction[1]} on Cardanoscan`);
+    operation.append(link);
+  }
   const time = document.createElement("time");
   time.dateTime = date.toISOString();
-  time.textContent = date.toLocaleTimeString();
+  time.textContent = date.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
   const badge = document.createElement("span");
   badge.className = "badge activity-state";
   badge.textContent = status;
   row.append(icon, operation, time, badge);
   const timeline = document.getElementById("activity-timeline")!;
+  if (status !== "Pending" && status !== "Info") {
+    const entries = Array.from(timeline.querySelectorAll<HTMLElement>("li"));
+    const pending = entries.find(entry => entry.dataset.status === "Pending" && entry.dataset.operation === label);
+    const submitted = transaction && status !== "Submitted"
+      ? entries.find(entry => entry.dataset.status === "Submitted" && entry.dataset.transaction === transaction[1])
+      : undefined;
+    pending?.remove();
+    submitted?.remove();
+  }
   timeline.prepend(row);
   filterActivity();
   document.querySelector(".activity-empty")?.setAttribute("hidden", "");

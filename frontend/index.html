@@ -30,14 +30,35 @@
             Wallet
           </summary>
           <div id="wallet-controls" class="wallet-popover">
-            <div id="wallets" class="button-group"></div>
-            <p id="me" class="muted" role="status">Not connected.</p>
-            <dl id="wallet-assets" class="investor-terms" hidden><div><dt>tUSDCx</dt><dd id="wallet-stable">—</dd></div><div><dt>ADA</dt><dd id="wallet-ada">—</dd></div></dl>
-            <button id="mint" class="button-secondary" disabled>Mint 10,000 test tUSDCx</button>
+            <div class="wallet-connection">
+              <h3 class="financial-label">Wallet connection</h3>
+              <p id="me" role="status">Not connected.</p>
+              <div id="wallets" class="button-group"></div>
+              <div class="button-group" id="wallet-session-actions" hidden>
+                <button id="wallet-refresh" class="button-secondary" type="button" disabled>Refresh balance</button>
+                <button id="wallet-disconnect" class="button-secondary" type="button" disabled>Disconnect</button>
+              </div>
+            </div>
+            <section id="wallet-assets" class="wallet-assets" aria-labelledby="wallet-assets-title" hidden>
+              <h3 id="wallet-assets-title" class="financial-label">Assets on Cardano Preprod</h3>
+              <dl class="investor-terms">
+                <div><dt><span class="asset-symbol" aria-hidden="true">$</span><span>Test USDCx <small>tUSDCx · available to invest</small></span></dt><dd id="wallet-stable">—</dd></div>
+                <div><dt><span class="asset-symbol" aria-hidden="true">₳</span><span>Test ADA <small>ADA · network fees</small></span></dt><dd id="wallet-ada">—</dd></div>
+              </dl>
+            </section>
+            <details id="wallet-receive" class="operations-panel" hidden>
+              <summary>Receive test assets</summary>
+              <div class="operation-content">
+                <p class="muted">Use this address to receive test assets from another wallet on Cardano Preprod.</p>
+                <code id="wallet-address"></code>
+                <button id="wallet-copy" class="button-secondary" type="button" disabled>Copy address</button>
+                <p id="wallet-copy-status" class="muted" role="status"></p>
+              </div>
+            </details>
             <section class="compliance-card" aria-labelledby="kyc-title">
               <h2 id="kyc-title" class="financial-label">Investor verification</h2>
               <p id="kyc" class="muted" role="status">Connect a wallet to see your status.</p>
-              <button id="kyc-self" class="button-secondary" hidden>Verify me (testnet KYC)</button>
+
               <details class="operations-panel">
                 <summary>Manage allow-list</summary>
                 <div class="operation-content">
@@ -48,15 +69,27 @@
                 </div>
               </details>
             </section>
+            <details id="preprod-tools" class="operations-panel" hidden>
+              <summary>Preprod tools</summary>
+              <div class="operation-content">
+                <p class="muted">These utilities use test assets on Cardano Preprod.</p>
+                <div class="button-group">
+                  <button id="mint" class="button-secondary" disabled>Mint 10,000 test tUSDCx</button>
+                  <button id="kyc-self" class="button-secondary" disabled hidden>Verify my test wallet</button>
+                </div>
+              </div>
+            </details>
           </div>
         </details>
       </div>
     </header>
     <main class="shell">
       <section id="wallet-view" class="investor-view" aria-labelledby="wallet-view-title" hidden>
-        <div class="section-header"><h2 id="wallet-view-title" tabindex="-1">Wallet</h2></div>
+        <div class="section-header"><h2 id="wallet-view-title" tabindex="-1">Wallet</h2><span class="badge network-badge">Test assets</span></div>
+        <div class="section-header wallet-network-status"><p id="provider-status" class="muted" role="status">Checking Cardano Preprod…</p><button id="provider-refresh" class="button-secondary" type="button" hidden>Retry connection</button></div>
         <div class="investor-summary">
           <section class="panel"><p class="financial-label">Available to invest</p><p class="metric" id="wallet-available">—</p><p class="muted">tUSDCx balance on Cardano Preprod</p></section>
+          <section class="panel"><p class="financial-label">Holdings at issue price</p><p class="metric" id="wallet-invested">—</p><p class="muted">Based on the units currently held.</p></section>
           <section class="panel"><p class="financial-label">Ready to claim</p><p class="metric claimable" id="wallet-claimable">—</p><a href="#portfolio-title">View positions</a></section>
         </div>
         <div id="wallet-view-controls"></div>

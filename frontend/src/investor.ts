@@ -40,6 +40,7 @@ export function renderPositions(connected: boolean, positions?: readonly Positio
     ["portfolio-cost", positions?.reduce((sum, position) => sum + position.issueCost, 0n)],
     ["portfolio-claimable", positions?.reduce((sum, position) => sum + position.claimable, 0n)],
     ["portfolio-cap", positions?.reduce((sum, position) => sum + position.cap, 0n)],
+    ["wallet-invested", positions?.reduce((sum, position) => sum + position.issueCost, 0n)],
     ["wallet-claimable", positions?.reduce((sum, position) => sum + position.claimable, 0n)],
   ] as const) element(id).textContent = connected && metric !== undefined ? formatAsset(metric) + " tUSDCx" : "—";
 
