@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
+import { CopyButton } from "@/components/CopyButton";
 import { Icon } from "@/components/Icon";
 import { useCountUp } from "@/components/motion";
 import { Button, Card, Details, InfoLine, Row, Screen, T } from "@/components/ui";
@@ -64,6 +65,7 @@ export default function Wallet() {
         <View style={{ paddingTop: space.sm, gap: space.sm }}>
           <T v="bodyS" c={color.textMuted}>Your Cardano address (preprod test network)</T>
           <Text selectable style={{ color: color.text, fontSize: 14, lineHeight: 21, fontFamily: mono }}>{address}</Text>
+          {address && <CopyButton text={address} label="Copy address" />}
           <InfoLine>Use your address to receive USDCx from another Cardano wallet.</InfoLine>
         </View>
       </Details>
