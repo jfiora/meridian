@@ -16,7 +16,7 @@ colors:
 
 ## Overview
 
-The [Meridian Brand Manual v2.0](brand/guidelines/meridian-brand-manual-v2.0.pdf) governs the web application. Quantum is the dark theme selected for this release. Paper is reserved for approved light materials. The operator interface favors readable financial information and clear actions.
+The [Meridian Brand Manual v2.0](brand/guidelines/meridian-brand-manual-v2.0.pdf) governs the web application. Quantum is the dark theme selected for this release. Paper is reserved for approved light materials. The screens follow the same principles and glossary as the mobile app ([mobile/DESIGN.md](mobile/DESIGN.md)): one thing that matters per screen, the number before its meaning, plain words, and risk always visible.
 
 ## Colors
 
@@ -32,6 +32,7 @@ Use Inter with Helvetica Neue and Arial fallbacks. The manual records Inter as a
 | Display L | 44 / 48 px | 600 |
 | H1 | 32 / 38 px | 600 |
 | H2 | 24 / 30 px | 600 |
+| Section title | 20 / 26 px | 600 |
 | Body L | 17 / 26 px | 400 |
 | Body | 15 / 22 px | 400 |
 | Caption | 12 / 16 px | 500 |
@@ -39,11 +40,11 @@ Use Inter with Helvetica Neue and Arial fallbacks. The manual records Inter as a
 
 ## Layout
 
-Explore and Portfolio use aligned card surfaces. Place principal values before contextual data. Show Note details in a centered desktop dialog and a full-width mobile dialog. Keep the primary investment action at the bottom of the detail.
+Every screen answers one question first: which companies can I fund (Invest), is this one worth it (company page), what can I collect (Portfolio), what do I do next (Wallet). One primary button per screen. Each company has its own page and link; the offer stays in view beside it on desktop and comes first on mobile. Issuer tools live in For companies, and team tools in `#/admin`, outside the investor's path.
 
 ## Elevation & Depth
 
-Use Quantum surfaces and hairlines for grouping. Maintain a stable card footprint when showing the reverse face.
+Use Quantum surfaces and hairlines for grouping, not shadows. Cards are for offers and for money; lists and sections are separated by hairlines and space.
 
 ## Shapes
 
@@ -51,8 +52,8 @@ Use pill-shaped controls and compact status badges. Preserve the logo's proporti
 
 ## Components
 
-The front face shows live issuer or holding information. A dedicated button opens the reverse face, with inactive faces kept out of the focus order. Wallet connection and investor eligibility have independent labels. Charts render reported values with text equivalents.
+Status badges: Raising (gold), Paying back (lilac), Paid back (neutral), Late and In default (Ember). Money and dates are always written by `frontend/src/format.ts`. Every on-chain movement links to its receipt. Note IDs, addresses and contract operations open on demand.
 
 ## Do's and Don'ts
 
-Keep the logo as artwork and use approved imagery with provenance. Keep the existing white Paper certificates out of the signed-in card collection. Keep demo forecasts, sample profiles and sample photography in the separate Mobile Parity demo. The horizontal app logo has a 140 px CSS width and the mobile header may compact it under narrow widths.
+Keep the logo as artwork and use approved imagery with provenance. Company photos must be licensed, credited and free of third-party brands. Sample company profiles are labeled as fictional on the page that shows them. Never present sample figures as on-chain data, and never invent customers, audits, partners or traction for Meridian. The horizontal app logo has a 140 px CSS width and the mobile header may compact it under narrow widths.

@@ -20,7 +20,14 @@ export default defineConfig({
       "vite-plugin-node-polyfills/shims/global": shim("global"),
     },
   },
-  server: { fs: { allow: [".."] } },
+  server: {
+    fs: { allow: [".."] },
+    // Without a provider key in .env.local, local development reads preprod
+    // through the published app's API, so nobody has to copy keys around.
+    proxy: {
+      "/api": { target: process.env.MERIDIAN_API ?? "https://app.joinmeridian.xyz", changeOrigin: true },
+    },
+  },
   build: { target: "esnext", chunkSizeWarningLimit: 8000 },
   optimizeDeps: { esbuildOptions: { target: "esnext" } },
 });

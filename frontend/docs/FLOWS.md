@@ -21,14 +21,14 @@ The wallet session and allow-list are independent. A switch clears the previous 
 
 ```mermaid
 flowchart LR
-  Note[showNoteDetails] --> Tickets[makeInvestmentReview]
+  Note[Company page] --> Tickets[makeInvestmentReview]
   Tickets --> A[act buy]
   A --> F[Fresh vault and allow-list data]
   F --> B[buyParts113]
   B --> S[send]
   S --> Ready[checkSubmittedTransaction]
   Ready --> Refresh[refresh and refreshKyc]
-  Refresh --> Positions[renderPositions]
+  Refresh --> Positions[renderPortfolio]
 ```
 
 ## Delivery and reconciliation
@@ -61,4 +61,4 @@ flowchart LR
   Verify --> Refresh[Refresh claimable amount]
 ```
 
-`act` uses the existing builders for mint, buy, claim, create, close, deposit, refund, transfer, reserve and collateral operations. Administrative allow-list changes retain the existing multi-transaction `setAllowlist` path. Explicit hosted self-verification calls `/api/kyc` and can submit separate testnet administration transactions.
+`act` uses the existing builders for mint, buy, claim, create, close, deposit, refund, transfer, reserve and collateral operations. Administrative allow-list changes retain the existing multi-transaction `setAllowlist` path. Explicit hosted self-verification calls `/api/kyc` and can submit separate testnet administration transactions. It takes two transactions, so `verifyWallet` treats the on-chain allow-list as the result: it keeps checking for five minutes if the request fails or the list is busy, and resumes after a page reload.

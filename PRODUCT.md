@@ -16,5 +16,5 @@ Investors discover notes, review terms, verify eligibility, purchase tickets and
 
 - Keep chain data authoritative and identify unavailable information.
 - Communicate funding, eligibility, wallet readiness and uncertain transaction outcomes separately.
-- Use the Quantum design system from Meridian Brand Manual v2.0. Preserve the approved two-face cards and the Note details hierarchy.
+- Use the Quantum design system from Meridian Brand Manual v2.0. Follow the screen hierarchy in DESIGN.md.
 - Preserve native keyboard interactions, usable touch controls, reduced-motion support and accessible status feedback.

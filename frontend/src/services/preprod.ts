@@ -11,7 +11,7 @@ export const configured = directProject
     ? new BlockfrostProvider(`https://${demeterKey}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`)
     : koiosToken
       ? new KoiosProvider("preprod", koiosToken)
-      : env.PROD ? hostedProvider : undefined;
+      : hostedProvider;
 
 export const provider = configured ?? hostedProvider;
 
