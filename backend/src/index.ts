@@ -132,7 +132,7 @@ async function noteOf(row: CompanyRow) {
     }),
   };
   const sample = {
-    ...base, open: false, cap: 1.1, unitPrice: 100, raised: row.raised, goal: row.goal,
+    ...base, open: false, cap: 1.1, reserve: 7.5, unitPrice: 100, raised: row.raised, goal: row.goal,
     closesInDays: row.closes_in_days, stage: row.stage,
   };
   if (!row.note_id || !chain.chainReady) return sample;

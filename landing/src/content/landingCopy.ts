@@ -2,7 +2,7 @@ export const LANDING_COPY = {
   meta: {
     title: "Meridian — Programmable Revenue-Backed Notes on Cardano",
     description:
-      "Non-dilutive growth capital for B2B software companies and real cashflow yield for stablecoin allocators, settled on Cardano.",
+      "Growth capital for everyday businesses, repaid from their sales. Verified investors join from $100, settled on Cardano.",
     notePolicyId: "91a315daae101159e34ebf4f7a1694c92e260efcb41b996de999796e",
     githubRepo: "jfiora/meridian",
     twitterHandle: "@MeridianOnADA",
@@ -11,7 +11,7 @@ export const LANDING_COPY = {
     eyebrow: "ON-CHAIN REVENUE FINANCING · BUILT ON CARDANO",
     title: "Tomorrow’s revenue. Today’s capital.",
     subtitle:
-      "Meridian connects recurring-revenue B2B software companies with private stablecoin liquidity through programmable revenue-backed notes. Non-dilutive growth capital for founders. Real cashflow yield for investors—settled on-chain without middlemen.",
+      "A coffee shop, a clothing store or a software company raises what it needs and repays with a share of its sales. Investors join from $100. No equity given up, and no middleman holding the money.",
     primaryCta: "Launch App",
     secondaryCta: "Verify Live Note",
     highlights: [
@@ -31,13 +31,13 @@ export const LANDING_COPY = {
         number: "01",
         title: "Structure the Note",
         description:
-          "The software issuer defines the raise target, unit price, repayment cap, linear reserve, and maturity date inside a dedicated on-chain vault.",
+          "The business defines the raise target, unit price, repayment cap, linear reserve, and maturity date inside a dedicated on-chain vault.",
       },
       {
         number: "02",
         title: "Fund with Stablecoins",
         description:
-          "Capital allocators fund note units directly using USDCx and Cardano stablecoins. Each contribution mints a verifiable on-chain position tied to the investor's wallet.",
+          "Verified investors fund note units from $100 using USDCx and Cardano stablecoins. Each contribution mints a verifiable on-chain position tied to the investor's wallet.",
       },
       {
         number: "03",
@@ -69,19 +69,19 @@ export const LANDING_COPY = {
     eyebrow: "ECOSYSTEM PARTICIPANTS",
     title: "One non-custodial vault. Aligned incentives.",
     subtitle:
-      "Meridian removes legacy credit intermediaries—connecting verifiable software cashflows directly with on-chain capital.",
+      "Meridian removes legacy credit intermediaries—connecting the sales of everyday businesses directly with on-chain capital.",
     roles: [
       {
         number: "01",
-        title: "B2B Software Founders",
+        title: "Everyday Businesses",
         description:
-          "Access growth capital backed by recurring revenue without giving up equity, board seats, or personal real-estate guarantees. Terms are transparent upfront, and capital disburses immediately upon closing.",
+          "Coffee shops, clothing stores, workshops or software: raise from $10,000 against your future sales without giving up equity, board seats, or personal real-estate guarantees. Terms are transparent upfront, and capital disburses immediately upon closing.",
       },
       {
         number: "02",
-        title: "Stablecoin Allocators",
+        title: "Investors, from $100",
         description:
-          "Earn yield anchored to real B2B software cashflows rather than speculative token emissions. Fund individual notes in stablecoins, monitor live vault inflows, and claim pro-rata payouts on demand.",
+          "Earn from the sales of real businesses you understand, not from token emissions. Choose each note, fund it in stablecoins, monitor live vault inflows, and claim pro-rata payouts on demand.",
       },
       {
         number: "03",
@@ -189,7 +189,7 @@ export const LANDING_COPY = {
         phase: "V2",
         title: "Meridian Pay (Direct Checkout Split)",
         description:
-          "Native payment routing that splits incoming B2B customer invoices straight into the note vault at checkout—eliminating manual treasury transfers.",
+          "Native payment routing that sends the agreed share of each customer payment straight to the note vault at checkout—eliminating manual treasury transfers.",
       },
     ],
   },

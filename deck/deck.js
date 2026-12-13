@@ -25,7 +25,6 @@
     ".miss li",
     ".path li",
     ".figures li",
-    ".tiles li",
     ".fee-card",
     ".two-col > .panel",
     ".gtm-phases li",

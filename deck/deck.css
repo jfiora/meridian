@@ -587,7 +587,6 @@ h1 {
 .shock,
 .miss,
 .figures,
-.tiles,
 .path,
 .beats,
 .split-key,
@@ -629,32 +628,6 @@ h1 {
   color: var(--mer-text);
 }
 
-.rule {
-  position: relative;
-  margin: 4px 0;
-}
-
-.rule svg {
-  width: 100%;
-  height: 28px;
-  display: block;
-}
-
-.rule-date {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  padding: 4px 14px;
-  background: var(--mer-bg);
-  color: var(--mer-risk);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
 .miss li {
   display: flex;
   align-items: center;
@@ -668,6 +641,36 @@ h1 {
   color: var(--mer-text);
   font-size: clamp(14px, 1.15vw, 17px);
   font-weight: 500;
+}
+
+.miss.chain li {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.chain strong {
+  font-size: clamp(15px, 1.2vw, 18px);
+  font-weight: 600;
+}
+
+.chain small {
+  color: var(--mer-text-muted);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.lesson {
+  margin: 0;
+  color: var(--mer-text);
+  font-size: clamp(15px, 1.25vw, 18px);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.slide[data-layout="origin"] h1 {
+  font-size: clamp(32px, 3.6vw, 52px);
 }
 
 /* ── Slides 04 & 12 · Horizontal Path ──────────────────────────────────── */
@@ -769,31 +772,73 @@ h1 {
   color: var(--mer-text-muted);
 }
 
-/* ── Slide 06 · Architecture Tiles ─────────────────────────────────────── */
+/* ── Slide 06 · Architecture diagram ───────────────────────────────────── */
 
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+.slide[data-layout="infra"] h1 {
+  font-size: clamp(32px, 3.6vw, 52px);
+}
+
+.infra {
   width: 100%;
+  overflow-x: auto;
 }
 
-.tiles li {
-  position: relative;
-  overflow: hidden;
-  min-height: 190px;
-  padding: 20px 18px;
-  border-radius: 16px;
-  background: rgba(37, 35, 44, 0.72);
-  border: var(--mer-hairline);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 18px;
+.infra svg {
+  display: block;
+  width: 100%;
+  min-width: 820px;
+  max-height: 56vh;
+  font-family: var(--mer-font);
 }
 
-.tiles li.ours {
-  box-shadow: inset 0 3px 0 var(--mer-accent);
+.infra .zone {
+  fill: rgba(37, 35, 44, 0.6);
+  stroke: var(--mer-globe);
+  stroke-opacity: 0.55;
+}
+
+.infra .ico {
+  fill: none;
+  stroke: var(--mer-accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.infra .wire {
+  fill: none;
+  stroke: var(--mer-text-muted);
+  stroke-width: 1.6;
+}
+
+.infra .tip {
+  fill: var(--mer-text-muted);
+}
+
+.infra text {
+  text-anchor: middle;
+}
+
+.infra .left text,
+.infra .z {
+  text-anchor: start;
+}
+
+.infra .z {
+  fill: var(--mer-text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.infra .t {
+  fill: var(--mer-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.infra .d {
+  fill: var(--mer-text-muted);
+  font-size: 12.5px;
 }
 
 .tile-kicker {
@@ -802,22 +847,6 @@ h1 {
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-}
-
-.tiles strong {
-  display: block;
-  margin-bottom: 6px;
-  font-weight: 600;
-  font-size: clamp(17px, 1.3vw, 21px);
-  letter-spacing: -0.02em;
-  color: var(--mer-text);
-}
-
-.tiles p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--mer-text-muted);
 }
 
 .badge {
@@ -1085,7 +1114,6 @@ h1 {
 .shock li,
 .miss li,
 .figures li,
-.tiles li,
 .fee-card,
 .panel,
 .gtm-phases li {
@@ -1097,7 +1125,6 @@ h1 {
 
 .card:hover,
 .figures li:hover,
-.tiles li:hover,
 .fee-card:hover,
 .panel:hover,
 .gtm-phases li:hover {
@@ -1147,15 +1174,15 @@ h1 {
 }
 
 .seg.issuer {
-  flex: 235.625 1 0;
+  flex: 45.875 1 0;
   background: var(--mer-text);
 }
 .seg.reserve {
-  flex: 12.5 1 0;
+  flex: 3.75 1 0;
   background: var(--mer-chart-1);
 }
 .seg.fee {
-  flex: 1.875 1 14px;
+  flex: 0.375 1 14px;
   background: var(--mer-highlight);
 }
 
@@ -1235,6 +1262,11 @@ h1 {
   color: var(--mer-text-muted);
 }
 
+.slide[data-layout="chart"] .kicker,
+.slide[data-layout="chart"] .source {
+  max-width: none;
+}
+
 /* ── Slide 09 · Break-Even Chart ───────────────────────────────────────── */
 
 .slide[data-layout="chart"] .slide-inner {
@@ -1259,7 +1291,7 @@ h1 {
 .chart-wrap svg {
   width: 100%;
   height: auto;
-  max-height: 41vh;
+  max-height: 38vh;
   display: block;
   overflow: visible;
 }
@@ -1517,7 +1549,6 @@ h1 {
   .shock,
   .miss,
   .figures,
-  .tiles,
   .path,
   .fee-grid,
   .unit-strip,

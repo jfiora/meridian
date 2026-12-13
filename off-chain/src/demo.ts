@@ -157,7 +157,7 @@ async function runStory(resumeId?: string) {
     unitPrice: usd(100),
     maxUnits: 2_500n, // a $250,000 note
     capBps: 11_000n,
-    reserveBps: 500n, // 5% held back as a reserve
+    reserveBps: 750n, // 7.5% held back as a reserve
     // Real-world terms, so the note stays "Repaying" while people look at the demo.
     // The default path (Seize) is covered by the devnet e2e test.
     maturity: now + 365 * DAY,
@@ -206,7 +206,8 @@ async function runStory(resumeId?: string) {
         return buyParts113({ ...c, vaultUtxo: v.utxo, vault: v.datum, units, owner: who.pkh, ...(await refs()) });
       });
     }
-    await step("Issuer closes the raise: $250k in, 5% reserve → Vesting, 0.75% fee → treasury", issuer.ctx, async () => {
+    const reserve = Number((await findVault(provider, dep, noteId)).datum.terms.reserveBps) / 100;
+    await step(`Issuer closes the raise: $250k in, ${reserve}% reserve → Vesting, 0.75% fee → treasury`, issuer.ctx, async () => {
       const v = await findVault(provider, dep, noteId);
       return closeFundingParts({
         dep, vaultUtxo: v.utxo, vault: v.datum, settings: dep.settings,

@@ -52,6 +52,7 @@ export type Note = {
   blurb: string;
   share: number; // % of monthly sales shared
   cap: number; // repayment multiple
+  reserve?: number; // % of the money raised kept for investors
   months: number; // expected months to be paid back
   estYearly: number; // estimated yearly return, %
   expectedLoss: number; // %

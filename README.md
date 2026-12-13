@@ -6,8 +6,9 @@
 [![CIP-113](https://img.shields.io/badge/CIP--113-programmable%20tokens-0033AD.svg)](spec/cip113.md)
 [![Network: preprod](https://img.shields.io/badge/network-preprod-orange.svg)](#preprod-deployment)
 
-**A company sells a share of its future revenue as on-chain notes.** Investors fund
-it in a stablecoin; every revenue deposit is split pro-rata automatically; a reserve
+**A business sells a share of its future revenue as on-chain notes.** It can be a coffee
+shop, a clothing store or a software company raising $10k to $250k. Investors fund it in a
+stablecoin, from $100; every revenue deposit is split pro-rata automatically; a reserve
 held back at the raise streams to investors until maturity; and if the company
 defaults, its pledged collateral (for example tokenized delivery trucks) goes to an
 M-of-N trustee. Note units are **CIP-113 programmable tokens** that only verified
@@ -41,7 +42,8 @@ Built for the Cardano DevX Hackathon (Dec 2026) on **cardano-init** and
 4. Press **Mint 10,000 test tUSDCx**, then buy units of a note, or create your own note (you become the issuer) and close, deposit revenue and claim.
 
 The example story: Acme sells **12% of revenue until investors get 1.10×** what they put in
-($250k raised → $275k repaid), with a 5% reserve and two tokenized trucks as collateral.
+($250k raised → $275k repaid), with a 7.5% reserve and two tokenized trucks as collateral.
+The Acme note already on preprod was issued earlier, with a 5% reserve.
 
 ---
 
@@ -93,8 +95,8 @@ sequenceDiagram
     Investor->>Vault: Buy: pay units × price (allow-listed only)
     Vault->>Units: mint units into the investor's holding
     Issuer->>Vault: CloseFunding
-    Vault-->>Issuer: raise − 5% reserve − ½ issue fee
-    Vault->>Vesting: lock the 5% reserve
+    Vault-->>Issuer: raise − 7.5% reserve − ½ issue fee
+    Vault->>Vesting: lock the 7.5% reserve
     Vault->>Treasury: ½ issue fee
     Issuer->>Vault: Deposit revenue (12% of MRR)
     Vault->>Treasury: 0.5% payout fee
@@ -156,7 +158,7 @@ flowchart TB
             reg["Registry + Meridian issuance / transfer logic"]
         end
         subgraph cl["ContractsLibrary v0.2.0"]
-            vesting["Linear Vesting<br/>5% reserve"]
+            vesting["Linear Vesting<br/>7.5% reserve"]
             settings["Settings ×3<br/>fees · allow-list · multisig config"]
             smart["Smart wallet<br/>treasury and trustee (M-of-N)"]
         end

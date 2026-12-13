@@ -118,6 +118,7 @@ export function noteFigures(v: VaultDatum) {
     raised: toUsd(v.sold * v.terms.unitPrice),
     goal: toUsd(v.terms.maxUnits * v.terms.unitPrice),
     cap: Number(v.terms.capBps) / 10_000,
+    reserve: Number(v.terms.reserveBps) / 100,
     closesInDays: Math.max(0, Math.ceil((v.terms.fundingDeadline - Date.now()) / 86_400_000)),
     stage: status === "funding" || status === "refundable" ? "Funding" : status === "repaid" ? "Repaid" : "Active",
     status,
@@ -333,7 +334,7 @@ export async function adminAda() {
 
 /**
  * Opens a company's note on-chain, with the admin wallet as issuer: units of
- * $100 in test dollars, a 1.10x cap and a 5% reserve. `link` runs with the
+ * $100 in test dollars, a 1.10x cap and a 7.5% reserve. `link` runs with the
  * note id before the tx is sent, so the server never imports it twice.
  */
 export async function openNote(
@@ -358,7 +359,7 @@ export async function openNote(
       unitPrice: 100n * USD,
       maxUnits: BigInt(Math.round(c.goal / 100)),
       capBps: 11_000n,
-      reserveBps: 500n,
+      reserveBps: 750n,
       maturity,
       recovery: maturity + 30 * day,
       fundingDeadline: deadline,
