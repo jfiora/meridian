@@ -197,14 +197,17 @@ export function setupMobileAppReveal(scope: HTMLElement, desktop: boolean) {
       0.35,
     );
 
-  gsap.from(scope.querySelectorAll("#mobile-app .mobile-features li"), {
-    autoAlpha: 0,
-    y: 18,
-    duration: 0.55,
-    stagger: 0.12,
-    ease: "power2.out",
-    scrollTrigger: revealTrigger(phones, "top 78%"),
-  });
+  const features = scope.querySelector("#mobile-app .mobile-features");
+  if (features) {
+    gsap.from(features.querySelectorAll("li"), {
+      autoAlpha: 0,
+      y: 18,
+      duration: 0.55,
+      stagger: 0.12,
+      ease: "power2.out",
+      scrollTrigger: revealTrigger(features, "top 88%"),
+    });
+  }
 
   gsap.utils.toArray<HTMLElement>(".phone-float", phones).forEach((phone, i) => {
     gsap.fromTo(
