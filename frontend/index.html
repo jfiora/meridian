@@ -101,7 +101,53 @@
         <div class="hero"><div><h1 id="companies-heading" tabindex="-1">Raise money against your sales.<br />Keep your equity.</h1>
           <p class="lead">Investors fund you today. You pay them back with a share of monthly sales, up to an amount you set now. No shares, no board seats.</p></div></div>
         <section id="issued-section" hidden><h2>Your notes</h2><div id="issued"></div></section>
-        <h2>Create an offer</h2>
+        <section id="application-status" class="application" hidden>
+          <div class="panel"><div><h2 id="application-title" tabindex="-1"></h2><p id="application-detail" class="muted"></p></div>
+            <ol class="steps setup" id="application-steps"></ol>
+            <div class="actions"><button id="application-reset" type="button" class="button-secondary">Withdraw application</button></div></div>
+          <p class="sample"><strong>Test version.</strong> Your application is saved only in this browser and no one will call you. To see the whole process, <a href="#/admin">act as the reviewer</a>.</p>
+        </section>
+        <section id="apply-section">
+          <h2>Apply to raise</h2>
+          <p class="muted">Every company is reviewed before investors see it. It takes about five minutes to apply.</p>
+          <form id="apply-form" class="create-layout">
+            <div class="create-fields">
+              <fieldset><legend>Your company</legend><div class="fields">
+              <label class="field" for="a-company">Registered name<input id="a-company" autocomplete="organization" required maxlength="60" /></label>
+              <label class="field" for="a-industry">What you do<input id="a-industry" required maxlength="30" placeholder="Coffee shop" /></label>
+              <label class="field" for="a-city">City and country<input id="a-city" required maxlength="27" placeholder="Rosario, AR" /></label>
+              <label class="field" for="a-founded">Selling since (year)<input id="a-founded" type="number" inputmode="numeric" required min="1900" max="2026" placeholder="2019" /></label>
+              <label class="field field-wide" for="a-website">Website or Instagram (optional)<input id="a-website" autocomplete="url" maxlength="100" /></label>
+              </div></fieldset>
+              <fieldset><legend>Your sales</legend><div class="fields">
+              <label class="field" for="a-sales">Average monthly sales ($)<input id="a-sales" type="number" inputmode="numeric" required min="1" step="1" placeholder="8000" /></label>
+              <label class="field" for="a-debt">Current debts ($)<input id="a-debt" type="number" inputmode="numeric" required min="0" step="1" placeholder="0" /></label>
+              <label class="field" for="a-payments">How customers pay you<select id="a-payments" required><option value="">Choose one</option><option>Mostly cards and apps</option><option>Mostly bank transfer</option><option>Mostly cash</option><option>A mix</option></select></label>
+              </div></fieldset>
+              <fieldset><legend>The money you need</legend><div class="fields">
+              <label class="field" for="a-goal">Amount ($5,000 to $250,000)<input id="a-goal" type="number" inputmode="numeric" required min="5000" max="250000" step="100" placeholder="5000" /></label>
+              <label class="field" for="a-collateral">Collateral you could offer (optional)<input id="a-collateral" maxlength="80" placeholder="Oven, vehicle, stock" /></label>
+              <label class="field field-wide" for="a-purpose">What you will do with it<textarea id="a-purpose" rows="3" required minlength="20" maxlength="300"></textarea></label>
+              </div></fieldset>
+              <fieldset><legend>Who we talk to</legend><div class="fields">
+              <label class="field" for="a-contact">Full name<input id="a-contact" autocomplete="name" required maxlength="60" /></label>
+              <label class="field" for="a-role">Role<input id="a-role" autocomplete="organization-title" required maxlength="40" placeholder="Owner" /></label>
+              <label class="field" for="a-email">Email<input id="a-email" type="email" autocomplete="email" required maxlength="100" /></label>
+              <label class="field" for="a-slot">Video call, your local time<select id="a-slot" required></select></label>
+              <label class="consent field-wide"><input type="checkbox" required /> <span>This information is true, and I accept that Meridian reviews it and can decline the application.</span></label>
+              </div></fieldset>
+            </div>
+            <aside class="panel raise-summary" aria-labelledby="apply-aside">
+              <p class="muted" id="apply-aside">You would pay it back in about</p><p class="figure" id="apply-months">—</p>
+              <p class="small muted" id="apply-hint" role="status"></p>
+              <div><h3>How companies are selected</h3>
+                <ol class="steps"><li><strong>Apply</strong><span class="muted">Tell us about the business.</span></li><li><strong>Review</strong><span class="muted">Sales, debts and ownership.</span></li><li><strong>Call</strong><span class="muted">30 minutes with the owner.</span></li><li><strong>Decision</strong><span class="muted">Only approved companies publish an offer.</span></li></ol></div>
+              <button type="submit">Send application</button>
+            </aside>
+          </form>
+        </section>
+        <section id="create-section" hidden>
+        <h2>Create your offer</h2>
         <form id="create-form" class="create-layout" novalidate>
           <div class="create-fields">
             <fieldset><legend>Your company</legend><div class="fields">
@@ -127,11 +173,13 @@
             <p id="create-status" class="small muted" role="status">Connect a wallet to create an offer. Network fees and fees on later payments are not included.</p>
           </aside>
         </form>
+        </section>
       </section>
 
       <section data-view="admin" class="narrow" aria-labelledby="admin-heading" hidden>
         <h1 id="admin-heading" tabindex="-1">Administration</h1>
-        <p class="muted">For the team that runs the test deployment. Changes need the administrator wallet.</p>
+        <p class="muted">For the team that runs the test deployment. Adding investors needs the administrator wallet.</p>
+        <section class="panel"><h2>Company applications</h2><p class="small muted">Test version: shows the application saved in this browser.</p><div id="review-list" class="review"></div></section>
         <section class="panel"><h2>Verified investors</h2><label class="field" for="kyc-addr">Investor address<input id="kyc-addr" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="addr_test1…" /></label><button id="kyc-add" type="button" class="button-secondary" disabled>Add investor</button></section>
         <section><h2>Technical log</h2><div id="log" role="log" aria-relevant="additions text"></div></section>
       </section>

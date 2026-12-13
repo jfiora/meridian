@@ -23,7 +23,7 @@ Without configuration, local development reads Preprod through the published app
 4. Eligibility is read from the deployment’s allow-list. **Verify my wallet** adds it automatically on this testnet deployment. Administrators can also add addresses at `#/admin`.
 5. Choose a company, select **Invest**, enter an amount and review it. Lace shows signing and the network fee. Use Activity and the Cardanoscan receipt to check the result.
 
-Portfolio shows positions and claimable amounts. Each company’s page has its payment history, your holding, transfers and refunds, and the operations its issuer can run. **For companies** creates an offer. The frontend provides eligibility feedback while the protocol enforces its own rules.
+Portfolio shows positions and claimable amounts. Each company’s page has its payment history, your holding, transfers and refunds, and the operations its issuer can run. **For companies** takes an application and, once it is approved at `#/admin`, opens the offer form. On this test version both sides live in the same browser. The frontend provides eligibility feedback while the protocol enforces its own rules.
 
 ## Build, test and deploy
 

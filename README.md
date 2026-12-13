@@ -7,7 +7,7 @@
 [![Network: preprod](https://img.shields.io/badge/network-preprod-orange.svg)](#preprod-deployment)
 
 **A business sells a share of its future revenue as on-chain notes.** It can be a coffee
-shop, a clothing store or a software company raising $10k to $250k. Investors fund it in a
+shop, a clothing store or a software company raising $5k to $250k. Investors fund it in a
 stablecoin, from $100; every revenue deposit is split pro-rata automatically; a reserve
 held back at the raise streams to investors until maturity; and if the company
 defaults, its pledged collateral (for example tokenized delivery trucks) goes to an

@@ -83,6 +83,10 @@
 
 .create-layout { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 3rem; align-items: start; margin-top: 1.25rem; }
 .create-fields { display: grid; gap: 2rem; }
+.application { display: grid; gap: 1rem; max-width: 44rem; }
+.review { display: grid; gap: 1rem; }
+.review-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+[data-view="companies"] > section + section:not([hidden]) { margin-top: 2.5rem; }
 legend { padding: 0; margin-bottom: 1rem; font-weight: 600; }
 .raise-summary { position: sticky; top: 6rem; gap: .75rem; }
 #issued-section { margin-bottom: 3rem; }
