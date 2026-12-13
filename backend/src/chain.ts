@@ -6,6 +6,7 @@
 import deploymentJson from "../../off-chain/deployment.preprod.json" with { type: "json" };
 import {
   addWitnesses,
+  admitInvestor,
   BlockfrostProvider,
   buyParts113,
   claimParts113,
@@ -317,7 +318,7 @@ export async function verifyInvestor(pkh: string) {
   const ctx: Ctx = { builder, provider, wallet: await adminWallet(), networkId: 0, confirm: confirmed };
   // Public providers' nodes trail the wall clock: time the txs by the chain tip.
   const chainNow = async () => ((await provider.get("blocks/latest")) as { time: number }).time * 1000;
-  await setAllowlist(ctx, dep, (list) => (list.includes(pkh) ? list : [...list, pkh]), { chainNow, ttlMs: 120_000 });
+  await setAllowlist(ctx, dep, (list) => admitInvestor(list, pkh), { chainNow, ttlMs: 120_000 });
 }
 
 // ------------------------------------------------------------------ notes
