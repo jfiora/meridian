@@ -91,10 +91,11 @@ export const ORBITS: readonly OrbitSpec[] = [
 ];
 
 const TRANSACTION_URLS = [
-  "https://preprod.cardanoscan.io/transaction/50c53665336f1bdad454a760baa3b36a9f17a8362ddafdf12e99a2bfe61de63b",
-  "https://preprod.cardanoscan.io/transaction/570194c23f9cfecb4e4c14247bc7054454ee07ffece00d452281a97ad8614223",
-  "https://preprod.cardanoscan.io/transaction/515c4004953e8ec843bbe36be9e980016eb6a654ca3d9610982599601113b5a3",
-  "https://preprod.cardanoscan.io/transaction/43acff70988d19b5bfbb96e7ce9b8b789e0edbba991ce071367565a3415d12d8",
+  "https://preprod.cardanoscan.io/transaction/03199b7793aabe69c52b97262f0dce600d777105c9df79654af460ffe999c99e",
+  "https://preprod.cardanoscan.io/transaction/3f4cbeaff64f4b3a891230506ed686d2da4f06d145eb7ca2ae8868fd7a0e2d97",
+  "https://preprod.cardanoscan.io/transaction/902f66a4a71982ff03c4951f17f535ae2835fe7c377cab740b958b34d1b4a948",
+  "https://preprod.cardanoscan.io/transaction/7d60ff93bf79e00452e5e294db28fed9cfcef09f49916fa6f8d4fd057ec5375a",
+  "https://preprod.cardanoscan.io/transaction/d128262c39f7aef1b4b3a2275cb4388dbf510a2b8627d070e3594c12ce5f76de",
 ] as const;
 
 export const RECORDS: readonly VerifiedRecordData[] = LANDING_COPY.liveProof.transactions.map(
@@ -123,8 +124,8 @@ export const CHART_FIXES: readonly ChartFixData[] = [
     degree: "180",
     phase: "V1",
     here: true,
-    title: "Issuance & settlement",
-    description: "Core non-custodial vault, live and auditable on Cardano Preprod.",
+    title: "Issuance, settlement & transfers",
+    description: "Non-custodial vault and allow-listed CIP-113 units, live and auditable on Cardano Preprod.",
   },
   ...LANDING_COPY.roadmap.items.map((item, index) => ({
     degree: CHART_DEGREES[index] ?? "90",

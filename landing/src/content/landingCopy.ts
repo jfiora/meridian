@@ -3,7 +3,7 @@ export const LANDING_COPY = {
     title: "Meridian — Programmable Revenue-Backed Notes on Cardano",
     description:
       "Non-dilutive growth capital for B2B software companies and real cashflow yield for stablecoin allocators, settled on Cardano.",
-    notePolicyId: "c32d6f8f854e9418e17c72c5944f5d72a698cacb66eb55821aadd493",
+    notePolicyId: "3cedb0d4fd820972681fba216e9344ba2a8f9b6bf48b516e843968b1",
     githubRepo: "jfiora/meridian",
     twitterHandle: "@MeridianOnADA",
   },
@@ -128,9 +128,9 @@ export const LANDING_COPY = {
           "The locked vesting reserve streams protection toward maturity if revenue slows, but does not guarantee full principal recovery in a severe default.",
       },
       {
-        label: "V1 Position Custody",
+        label: "Compliant Transfers",
         description:
-          "In V1, funded units remain bound to the originating wallet position to preserve compliance and custody integrity; secondary transfers are slated for V2.",
+          "Units are CIP-113 programmable tokens: holders can transfer them on-chain, but only to verified investors on the allow-list. There is no order book yet, so finding a buyer is up to the holder.",
       },
     ],
   },
@@ -138,7 +138,7 @@ export const LANDING_COPY = {
     eyebrow: "LIVE ON CARDANO PREPROD",
     title: "Don’t trust slides. Verify the ledger.",
     subtitle:
-      "A complete note lifecycle—from funding close and revenue settlement to investor claims and reserve pull—is already live and auditable on Cardano Preprod.",
+      "A complete note lifecycle—from funding close and revenue settlement to investor claims, reserve pull, and a compliant transfer—is already live and auditable on Cardano Preprod.",
     cards: [
       {
         title: "Interactive App",
@@ -164,19 +164,20 @@ export const LANDING_COPY = {
       { step: "02", label: "Revenue Deposit & Fee Split", cta: "View on Cardanoscan" },
       { step: "03", label: "Investor Pro-Rata Yield Claim", cta: "View on Cardanoscan" },
       { step: "04", label: "Vested Reserve Settlement", cta: "View on Cardanoscan" },
+      { step: "05", label: "CIP-113 Transfer Between Verified Investors", cta: "View on Cardanoscan" },
     ],
   },
   roadmap: {
     eyebrow: "PROTOCOL ROADMAP",
     title: "Built for disciplined progressive rollout.",
     subtitle:
-      "V1 validates core non-custodial issuance and settlement on Cardano. Mainnet expansion introduces programmable secondary liquidity and automated payment rails.",
+      "V1 runs non-custodial issuance, settlement, and allow-listed CIP-113 transfers on Cardano Preprod. The path to mainnet adds scalable identity, covenant checks, and automated payment rails.",
     items: [
       {
         phase: "V2",
-        title: "CIP-113 Secondary Liquidity",
+        title: "Signed KYC Attestations",
         description:
-          "Programmable allow-list transfers enabling verified institutional investors to trade note positions on secondary markets while preserving ledger-level KYC/KYB compliance.",
+          "A KYC provider signs each investor’s verification off-chain and the contracts check the signature, replacing the on-chain allow-list with instant onboarding and no size limit.",
       },
       {
         phase: "V2",
@@ -195,7 +196,7 @@ export const LANDING_COPY = {
   footer: {
     tagline: "Programmable revenue-backed notes on Cardano.",
     networkLine:
-      "Running on Cardano Preprod · Note Policy: c32d6f8f854e9418e17c72c5944f5d72a698cacb66eb55821aadd493",
+      "Running on Cardano Preprod · Note Policy: 3cedb0d4fd820972681fba216e9344ba2a8f9b6bf48b516e843968b1",
     disclaimer:
       "Illustrative protocol demonstration on Cardano Preprod. Does not constitute an offer to sell or a solicitation to buy securities or financial instruments.",
   },
