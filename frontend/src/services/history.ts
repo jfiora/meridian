@@ -1,7 +1,9 @@
 // What happened to a note, read from its transactions. Every step of a note
 // spends and recreates its vault, so comparing one vault with the next says
 // what each transaction did. Confirmed transactions never change: cache them.
-import { decodeMeridianDatum, meridianAddress, nftName, reserveAddress, type Deployment, type VaultDatum } from "../../../off-chain/src/browser.ts";
+import {
+  decodeMeridianDatum, meridianAddress, meridianScript, nftName, reserveAddress, scriptHashOf, type Deployment, type VaultDatum,
+} from "../../../off-chain/src/browser.ts";
 
 export type HistoryEvent = {
   noteId: string;
@@ -29,10 +31,8 @@ function readUtxos(api: Getter, hash: string) {
 export async function loadHistory(api: Getter, dep: Deployment, noteId: string): Promise<HistoryEvent[]> {
   const vaultAddress = meridianAddress(dep);
   const reserve = reserveAddress(dep, noteId);
-  const nft = (output: Output) => output.amount.some(asset => asset.unit.endsWith(nftName(noteId)) && asset.quantity === "1");
-  const vaultUtxos = await api.get(`addresses/${vaultAddress}/utxos`) as Output[];
-  const unit = vaultUtxos.find(nft)?.amount.find(asset => asset.unit.endsWith(nftName(noteId)))?.unit;
-  if (!unit) return [];
+  const unit = scriptHashOf(meridianScript(dep)) + nftName(noteId);
+  const nft = (output: Output) => output.amount.some(asset => asset.unit === unit && asset.quantity === "1");
   const transactions = await api.get(`assets/${unit}/transactions?order=asc&count=100`) as { tx_hash: string; block_time: number }[];
   const details = await Promise.all(transactions.map(tx => readUtxos(api, tx.tx_hash)));
 
