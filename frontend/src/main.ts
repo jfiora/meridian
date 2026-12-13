@@ -140,6 +140,7 @@ function renderWalletSession(message: string) {
   $("preprod-tools").hidden = !wallet;
   $("wallet-receive").hidden = !(walletState.connection === "connected");
   $("wallet-address").textContent = (walletState.connection === "connected") ? me.address : "";
+  $("wallet-session-address").textContent = $("wallet-address").textContent;
   $("wallet-copy-status").textContent = "";
   $("wallet-copy").removeAttribute("data-copied");
   for (const option of walletButtons) {
@@ -635,6 +636,7 @@ async function refreshWalletAssets() {
     balances = { stable: balanceOf(stableUnit), ada: balanceOf("lovelace") };
     walletState.connection = "connected";
     $("wallet-address").textContent = me.address;
+    $("wallet-session-address").textContent = me.address;
     $("wallet-receive").hidden = false;
     const name = walletButtons.find(option => option.id === connectedWalletId)?.name ?? "Wallet";
     $("me").textContent = `${name} connected. Select Cardano Preprod in your extension.`;
@@ -649,6 +651,7 @@ async function refreshWalletAssets() {
     walletState.eligibility = "not-checked";
     $("wallet-receive").hidden = true;
     $("wallet-address").textContent = "";
+    $("wallet-session-address").textContent = "";
     $("me").textContent = walletError(error, "Could not read wallet balances. Unlock your wallet and refresh.");
     console.warn("Wallet balances:", diagnostic(error));
     for (const id of ["wallet-available", "wallet-ada", "wallet-stable"]) {
