@@ -190,7 +190,8 @@ async function checkSubmittedTransaction(): Promise<boolean> {
   }
 }
 
-const walletButtons = installed.map(({ id, name }) => {
+const walletButtons = installed.map(({ id, name: raw }) => {
+  const name = raw.charAt(0).toUpperCase() + raw.slice(1);
   const button = document.createElement("button");
   button.type = "button";
   button.dataset.wallet = id;
@@ -618,7 +619,7 @@ async function refreshWalletAssets() {
     $("wallet-receive").hidden = false;
     const name = walletButtons.find(option => option.id === connectedWalletId)?.name ?? "Wallet";
     $("me").textContent = `${name} is connected.`;
-    $("wallet-ada").textContent = formatAsset(balances.ada);
+    $("wallet-ada").textContent = `${(Number(balances.ada) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })} ADA`;
     $("wallet-stable").textContent = money(balances.stable);
   } catch (error) {
     if (connected !== wallet) return;

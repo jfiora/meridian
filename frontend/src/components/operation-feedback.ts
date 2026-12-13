@@ -27,14 +27,16 @@ export function log(msg: string, friendly?: string, amount?: string) {
   const pending = /^(?:awaiting wallet signature|signed|submitting|submitted|pending)$/.test(transaction?.[2] ?? "") ||
     /: building$|^Allow-list: proposing|^Testnet KYC: verifying/.test(msg);
   setLoading("latest-operation", pending);
+  // Until it is sent there is nothing to look up on the explorer.
+  const receipt = transaction && !/^(?:awaiting wallet signature|signed|submitting|rejected)$/.test(transaction[2]) ? transaction[3] : undefined;
   const link = $("operation-link") as HTMLAnchorElement;
-  link.hidden = !transaction;
-  if (transaction) link.href = transaction[3];
+  link.hidden = !receipt;
+  if (receipt) link.href = receipt;
   else link.removeAttribute("href");
   if (msg.startsWith("Buy: ")) {
     const confirmed = transaction?.[2] === "confirmed";
     purchaseFeedback(confirmed ? "Your investment is confirmed. You’ll find it in your portfolio."
-      : $("latest-operation").textContent ?? "", transaction?.[3], confirmed, pending);
+      : $("latest-operation").textContent ?? "", receipt, confirmed, pending);
   }
   const entry = document.createElement("span");
   entry.textContent = `${date.toLocaleTimeString()}  ${msg}\n`;

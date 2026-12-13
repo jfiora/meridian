@@ -106,6 +106,7 @@ export function appendActivity(message: string, time: Date, amount?: string) {
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   link.textContent = "Receipt";
+  link.hidden = /^(rejected|awaiting|signed|submitting)/.test(match[2]);
   row.append(what, value, link);
   timeline.prepend(row);
 }

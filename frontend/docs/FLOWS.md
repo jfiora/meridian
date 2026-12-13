@@ -21,14 +21,14 @@ The wallet session and allow-list are independent. A switch clears the previous 
 
 ```mermaid
 flowchart LR
-  Note[showNoteDetails] --> Tickets[makeInvestmentReview]
+  Note[Company page] --> Tickets[makeInvestmentReview]
   Tickets --> A[act buy]
   A --> F[Fresh vault and allow-list data]
   F --> B[buyParts113]
   B --> S[send]
   S --> Ready[checkSubmittedTransaction]
   Ready --> Refresh[refresh and refreshKyc]
-  Refresh --> Positions[renderPositions]
+  Refresh --> Positions[renderPortfolio]
 ```
 
 ## Delivery and reconciliation

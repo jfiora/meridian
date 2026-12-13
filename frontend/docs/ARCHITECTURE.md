@@ -1,46 +1,30 @@
 # Architecture and components
 
-`src/main.ts` composes the workspace and binds Meridian transaction operations. `services/preprod.ts` wires the configured provider and sanitizes diagnostics. `components/operation-feedback.ts` updates Activity, the transaction status and the investment receipt. Keep protocol quantities as bigint values until presentation. `workspace.ts` coordinates navigation, activity and issuer form presentation. `dashboard.ts` renders the capital overview. `investor.ts` contains Portfolio and investment/detail dialogs. `components/card-flip.ts` owns the common flip behavior. `motion.ts` owns layout, progress and numerical transitions. CSS tokens and native controls define the shared component vocabulary. `state/wallet.ts` exposes the connection, provider and eligibility view state.
+`src/main.ts` owns the wallet session, the transaction operations and one `Note` model per vault (`views/note-model.ts`), rebuilt on every refresh. `render()` draws the current screen from that model. Keep protocol quantities as bigint until `format.ts` writes them.
 
 ```mermaid
 flowchart LR
   H[index.html] --> M[main.ts]
-  M --> W[setupWorkspace]
-  M --> D[renderOverview]
-  M --> I[renderPositions and dialogs]
-  M --> P[loadPresentationProfiles]
+  M --> W[workspace.ts: routes, offer summary, visit activity]
+  M --> V[views: invest, note, portfolio]
+  M --> I[investor.ts: investment dialog]
+  M --> Y[services/history.ts]
+  M --> S[submission.ts: submitOnce]
   M --> B[off-chain browser bindings]
-  M --> S[submitOnce]
-  M --> A[walletState]
   B --> C[Cardano Preprod]
-  S --> L[Lace CIP-30 submitTx]
+  S --> L[CIP-30 submitTx]
 ```
 
-```mermaid
-flowchart TD
-  Shell[Header and navigation] --> Explore[Explore]
-  Shell --> Portfolio[Portfolio]
-  Shell --> Wallet[Wallet]
-  Shell --> Activity[Activity]
-  Explore --> Front[Issuer front face]
-  Explore --> Back[Holdings and actions]
-  Portfolio --> Position[Position front face]
-  Portfolio --> Company[Company back face]
-  Back --> Flip[bindCardFlips]
-  Company --> Flip
-  Front --> Detail[showNoteDetails]
-  Detail --> Review[makeInvestmentReview]
-```
+| Route | Screen |
+|---|---|
+| `#/` | Invest: open offers and funded companies |
+| `#/note/<id prefix>` | A company: offer, business, payment history, risks, contract, holding and operations |
+| `#/portfolio` | The investor's money |
+| `#/activity` | This visit's transactions and the latest on-chain activity |
+| `#/wallet` | Connect, verify, invest; balances and test funds |
+| `#/companies` | Create an offer and manage issued notes |
+| `#/admin` | Allow-list and technical log. Not linked from the app |
 
-### Card interactions
+Views return HTML strings: escape chain text with `esc()`. `paint()` replaces content only when it changed and keeps typed values, open sections and focus. Buttons with `data-action` are handled by one listener in `main.ts` and disabled together by `updateActionButtons()`.
 
-```mermaid
-stateDiagram-v2
-  [*] --> Front
-  Front --> Turning: toggle
-  Turning --> Back: transition completes
-  Back --> Returning: toggle or Escape
-  Returning --> Front: transition completes
-```
-
-Inactive card faces use `inert`. Reduced motion removes the transition and enables the active face immediately. Native dialogs support Escape and focus restoration. Status text and tooltips include a text equivalent. Portfolio labels note-wide progress independently of the current holding.
+`history.ts` compares each vault output with the previous one to tell what every transaction did. Confirmed transactions are cached for the visit.

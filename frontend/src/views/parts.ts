@@ -6,12 +6,29 @@ import { statusLabel, type Note, type NoteStatus } from "./note-model";
 
 const painted = new WeakMap<Element, string>();
 
-/** Replace an element's content only when it changed, so typing is not lost. */
+/**
+ * Replace an element's content when it changed. New data can arrive while
+ * someone is using the page, so typed values, open sections and focus survive.
+ */
 export function paint(id: string, html: string) {
   const element = document.getElementById(id)!;
   if (painted.get(element) === html) return;
   painted.set(element, html);
+  const typed = new Map(Array.from(element.querySelectorAll("input"), input => [input.id, input.value] as const)
+    .filter(([inputId, value]) => value !== (document.getElementById(inputId) as HTMLInputElement).defaultValue));
+  const open = new Set(Array.from(element.querySelectorAll("details[open] > summary"), summary => summary.textContent));
+  const focused = element.contains(document.activeElement) ? document.activeElement!.id : "";
   element.innerHTML = html;
+  typed.forEach((value, inputId) => {
+    const input = document.getElementById(inputId) as HTMLInputElement | null;
+    if (!input) return;
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  element.querySelectorAll("details > summary").forEach(summary => {
+    if (open.has(summary.textContent)) (summary.parentElement as HTMLDetailsElement).open = true;
+  });
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
 }
 
 const tone: Record<NoteStatus, string> = {

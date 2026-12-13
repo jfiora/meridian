@@ -55,12 +55,11 @@ function terms(note: Note) {
 
 function holding(note: Note) {
   if (note.units <= 0n) return "";
+  const collect = (note.claimable > 0n ? button(note, "claim", `Collect ${money(note.claimable)}`, "", false) : "")
+    + (note.status === "refundable" ? button(note, "refund", `Get ${money(note.invested)} back`, "", false) : "");
   return `<section class="panel holding"><h2>Your investment</h2>
     <dl class="facts">${fact("Invested", money(note.invested))}${fact("You get back up to", money(note.back))}${fact("Ready to collect", money(note.claimable), note.claimable > 0n ? "is-gold" : "")}</dl>
-    <div class="actions">
-      ${note.claimable > 0n ? button(note, "claim", `Collect ${money(note.claimable)}`, "", false) : ""}
-      ${note.status === "refundable" ? button(note, "refund", `Get ${money(note.invested)} back`, "", false) : ""}
-    </div>
+    ${collect ? `<div class="actions">${collect}</div>` : ""}
     <details><summary>Transfer to another investor</summary>
       <div class="fields"><label class="field">Units, of ${note.units}<input id="tu-${note.id}" value="1" inputmode="numeric" autocomplete="off" /></label>
       <label class="field field-wide">Their address<input id="ta-${note.id}" placeholder="addr_test1…" autocomplete="off" spellcheck="false" /></label></div>
