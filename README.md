@@ -115,7 +115,7 @@ sequenceDiagram
 
 | Component | Stack | What it does |
 |---|---|---|
-| [`on-chain/`](on-chain) | Aiken v1.1.24, Plutus V3, ContractsLibrary | Meridian validator and the CIP-113 issuance and transfer logic, with 64 tests |
+| [`on-chain/`](on-chain) | Aiken v1.1.24, Plutus V3, ContractsLibrary | Meridian validator and the CIP-113 issuance and transfer logic, with 68 tests |
 | [`off-chain/`](off-chain) | TypeScript, MeshJS v2, `@contracts-library/meshjs` | Transaction builders and queries shared by the app, the scripts and the tests; deploy, demo, devnet e2e |
 | [`frontend/`](frontend) | Vite, TypeScript, CIP-30, Vercel functions | The web app, a Blockfrost proxy that keeps the key server-side, and testnet self-serve KYC |
 | [`landing/`](landing) | Vite, React, Three.js | Marketing site at joinmeridian.xyz |
@@ -253,12 +253,12 @@ just build   # on-chain + off-chain
 just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a fresh Yaci devnet
 ```
 
-- **On-chain: 64 tests.** 54 for the Meridian validator (happy paths for every action and
+- **On-chain: 68 tests.** 56 for the Meridian validator (happy paths for every action and
   adversarial cases: forged notes, wrong or extra units, double satisfaction, unsigned
   claims, cap overflow, junk tokens, foreign reserves, non-allow-listed buyers, forged
   allow-lists, buys and closes after the deadline, refund abuse, early collateral release,
   seizure before `recovery` or short to the trustee, two pledges in one tx), including a
-  property test of the accumulator (never overpays, dust < 3 base units); 10 for the
+  property test of the accumulator (never overpays, dust < 3 base units); 12 for the
   CIP-113 issuance and transfer logic.
 - **E2E (devnet):** deploy the CIP-113 core and Meridian → create a note pledging two
   tokenized trucks → two investors buy (units minted as CIP-113 tokens) → close funding →
