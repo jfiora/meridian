@@ -1,4 +1,4 @@
-import { appendActivity } from "../workspace";
+import { appendActivity, operationName } from "../workspace";
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -19,10 +19,11 @@ export function purchaseFeedback(message: string, link?: string, confirmed = fal
 export function log(msg: string, friendly?: string, amount?: string) {
   const date = new Date();
   appendActivity(msg, date, amount);
-  $("latest-operation").parentElement!.hidden = false;
+  document.querySelector<HTMLElement>(".operation-feedback")!.hidden = false;
   const transaction = /^(.*): (awaiting wallet signature|signed|submitting|delivery unknown|submitted|pending|confirmed|failed on-chain|expired|rejected|failed) (https:\/\/preprod\.cardanoscan\.io\/transaction\/[a-f0-9]{64})\b/i.exec(msg);
   $("latest-operation").textContent = friendly ?? (transaction
-    ? `${transaction[1]} ${transaction[2]}.${transaction[2] === "submitted" ? " Waiting for a block on Cardano Preprod." : ""}` : msg);
+    ? `${operationName(transaction[1])}: ${transaction[2] === "submitted" ? "sent. It usually confirms in under a minute." : `${transaction[2]}.`}`
+    : msg.replace(/^([^:]+): building$/, (_, label) => `${operationName(label)}: preparing the transaction.`));
   const pending = /^(?:awaiting wallet signature|signed|submitting|submitted|pending)$/.test(transaction?.[2] ?? "") ||
     /: building$|^Allow-list: proposing|^Testnet KYC: verifying/.test(msg);
   setLoading("latest-operation", pending);
@@ -32,7 +33,7 @@ export function log(msg: string, friendly?: string, amount?: string) {
   else link.removeAttribute("href");
   if (msg.startsWith("Buy: ")) {
     const confirmed = transaction?.[2] === "confirmed";
-    purchaseFeedback(confirmed ? "You’re in! Your purchase was confirmed on Cardano Preprod."
+    purchaseFeedback(confirmed ? "Your investment is confirmed. You’ll find it in your portfolio."
       : $("latest-operation").textContent ?? "", transaction?.[3], confirmed, pending);
   }
   const entry = document.createElement("span");

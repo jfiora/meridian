@@ -7,28 +7,12 @@ export const walletState: { connection: Connection; eligibility: Eligibility; pr
   providerAvailable: false,
 };
 
-const connectionLabels: Record<Connection, string> = {
-  disconnected: "Wallet disconnected",
-  connecting: "Connecting wallet",
-  connected: "Wallet connected",
-  "wrong-network": "Wrong network",
-  rejected: "Connection rejected",
-  invalidated: "Wallet session invalidated",
-};
-
-const eligibilityLabels: Record<Eligibility, string> = {
-  "not-checked": "Eligibility not checked",
-  checking: "Checking eligibility",
-  authorized: "Authorized investor",
-  unauthorized: "Authorization required",
-  unavailable: "Unable to verify authorization",
-};
-
-export function renderWalletStatus(element: HTMLElement, provider: string | undefined, address: string) {
-  const shortened = address ? `${address.slice(0, 14)}…${address.slice(-6)}` : "";
-  const connection = connectionLabels[walletState.connection];
-  const network = walletState.providerAvailable ? "Preprod" : "Provider unavailable";
-  const eligibility = walletState.connection === "connected" ? eligibilityLabels[walletState.eligibility] : "";
-  const text = [connection, provider, shortened, network, eligibility].filter(Boolean).join(" · ");
+/** The header button: the one thing the wallet needs next, or its address. */
+export function renderWalletStatus(element: HTMLElement, address: string) {
+  const text = walletState.connection === "connecting" ? "Connecting"
+    : walletState.connection === "wrong-network" ? "Wrong network"
+    : walletState.connection !== "connected" ? "Connect wallet"
+    : walletState.eligibility === "unauthorized" ? "Verify wallet"
+    : `${address.slice(0, 9)}…${address.slice(-4)}`;
   if (element.textContent !== text) element.textContent = text;
 }
