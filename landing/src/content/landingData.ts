@@ -13,6 +13,7 @@ export type OrbitSpec = readonly [
 export interface NavLinkItem {
   readonly href: string;
   readonly label: string;
+  readonly external?: boolean;
 }
 
 export interface ChannelCardData {
@@ -61,12 +62,15 @@ export const GITHUB_URL = "https://github.com/jfiora/meridian";
 export const X_URL = "https://x.com/MeridianOnADA";
 export const APP_URL = import.meta.env.VITE_APP_URL || "https://app.joinmeridian.xyz";
 
+export const PAPER_URL = "/meridian-paper.pdf";
+
 export const NAV_LINKS: readonly NavLinkItem[] = [
   { href: "#how-it-works", label: "How It Works" },
   { href: "#participants", label: "Participants" },
   { href: "#economics", label: "Economics" },
   { href: "#live-proof", label: "Live Proof" },
   { href: "#roadmap", label: "Roadmap" },
+  { href: PAPER_URL, label: "Paper", external: true },
 ];
 
 export const ORBITS: readonly OrbitSpec[] = [
@@ -162,7 +166,7 @@ export const FOOTER_COLUMNS: readonly FooterColumnData[] = [
     links: [
       { href: X_URL, label: "@MeridianOnADA", external: true },
       { href: "/deck/", label: "Pitch Deck", external: true },
-      { href: "/meridian-paper.pdf", label: "Economic Paper", external: true },
+      { href: PAPER_URL, label: "Economic Paper", external: true },
     ],
   },
 ];

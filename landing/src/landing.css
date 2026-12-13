@@ -564,7 +564,7 @@ html.is-loading:not(.is-revealed) .hero-copy > * {
 .phones::before {
   content: "";
   position: absolute;
-  inset: 8% -6%;
+  inset: 8% 0;
   background: radial-gradient(ellipse at center, rgba(183, 177, 203, 0.16), transparent 66%);
 }
 
@@ -2019,5 +2019,11 @@ html.is-loading:not(.is-revealed) .hero-copy > * {
   .mobile-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     gap: 48px;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1023px) {
+  .site-header .nav {
+    gap: 14px;
   }
 }

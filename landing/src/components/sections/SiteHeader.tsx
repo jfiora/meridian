@@ -6,7 +6,11 @@ function SiteNav() {
   return (
     <nav className="nav" aria-label="Page">
       {NAV_LINKS.map((link) => (
-        <a key={link.href} href={link.href}>
+        <a
+          key={link.href}
+          href={link.href}
+          {...(link.external ? { target: "_blank", rel: "noreferrer" } : {})}
+        >
           {link.label}
         </a>
       ))}
