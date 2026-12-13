@@ -241,6 +241,22 @@ export function decodeAllowlist(utxo: UTxO): string[] {
   return (d.fields![0].fields![0].list ?? []).map(bytes);
 }
 
+/** One Settings UTxO holds about 50 investors (spec/meridian.md §8). */
+export const MAX_INVESTORS = 45;
+/** The first entries (the protocol's own accounts) are never rotated out. */
+export const PINNED_INVESTORS = 10;
+
+/**
+ * Testnet self-serve KYC: the list with `pkh` admitted. A full list drops its
+ * oldest self-serve entry, so nobody can lock new testers out by filling it.
+ * A dropped investor keeps their units and claims, and can verify again.
+ */
+export function admitInvestor(list: string[], pkh: string): string[] {
+  if (list.includes(pkh)) return list;
+  const excess = Math.max(0, list.length + 1 - MAX_INVESTORS);
+  return [...list.slice(0, PINNED_INVESTORS), ...list.slice(PINNED_INVESTORS + excess), pkh];
+}
+
 /** The whole allow-list Settings state: current list, and a pending proposal if any. */
 export function decodeAllowlistState(utxo: UTxO): { current: string[]; next: string[] | null; nextApply: number | null } {
   const d = deserializeDatum<PD>(utxo.output.plutusData!);

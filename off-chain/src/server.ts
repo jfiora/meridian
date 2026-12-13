@@ -2,4 +2,4 @@
 // package, plus the Meridian pieces a function needs.
 export { BlockfrostProvider, deserializeAddress, MeshWallet, TxBuilder } from "@meshsdk/core";
 export { type Ctx, setAllowlist } from "./deploy.js";
-export { decodeAllowlist, findAllowlist, parseDeployment } from "./meridian.js";
+export { admitInvestor, decodeAllowlist, findAllowlist, parseDeployment } from "./meridian.js";
