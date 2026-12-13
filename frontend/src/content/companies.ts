@@ -69,6 +69,15 @@ export const COMPANIES: Record<string, CompanyProfile> = {
     sales: trend(153, [0.85, 0.83, 0.87, 0.86, 0.89, 0.9, 0.92, 0.91, 0.94, 0.96, 0.98, 1]),
     photo: { file: "taller-norte.jpg", alt: "Shelves in an auto parts store", credit: "Visitor7, CC BY-SA 3.0" },
   },
+  // Hilo Nube
+  "0f57a35bbb86f182c19ed6f6266c2a52a8c855edf82de7b596cb7460": {
+    city: "Rosario, Argentina", customers: "About 300 purchases a month", founded: 2019, people: 3,
+    share: 7, months: 10, expectedLoss: 3,
+    funds: [{ label: "Autumn stock", percent: 85 }, { label: "Window display", percent: 15 }],
+    strengths: ["Selling since 2019", "Small raise for its level of sales"],
+    risks: ["Unsold stock loses value after the season", "A single shop, run by three people"],
+    sales: trend(8, [0.75, 0.75, 0.75, 0.88, 0.88, 0.88, 0.88, 0.88, 1, 1, 1, 1]),
+  },
   // Acme Route Optimizer
   ebaf410927058d8b1a24fe086573c3429caab518b804bf83ce7c724c: {
     city: "Mexico City, Mexico", customers: "140 delivery fleets", founded: 2020, people: 28,

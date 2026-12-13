@@ -15,6 +15,7 @@ import { renderNote, updateEstimate, type Investor } from "./views/note";
 import { isOpen, notePath, type Note } from "./views/note-model";
 import { badge, historyRows, paint } from "./views/parts";
 import { renderPortfolio } from "./views/portfolio";
+import { canPublish, setupApplication } from "./application";
 import { currentRoute, setTitle, setupWorkspace } from "./workspace";
 import deploymentJson from "../../off-chain/deployment.preprod.json?raw";
 import {
@@ -382,6 +383,7 @@ $("mint").addEventListener("click", () =>
 
 $("create-form").addEventListener("submit", event => {
   event.preventDefault();
+  if (!canPublish()) return; // only approved companies publish offers
   const form = event.currentTarget as HTMLFormElement;
   const invalid = Array.from(form.querySelectorAll<HTMLInputElement>("input, textarea")).find(field =>
     !field.validity.valid || (field.inputMode === "decimal" || field.inputMode === "numeric") && !(Number(field.value) > 0) && field.id !== "collateral" && field.id !== "reserve");
@@ -962,6 +964,7 @@ async function refreshWorkspace() {
 }
 
 setupWorkspace(dep.settings.issueFeeBps, render);
+setupApplication();
 void refreshWorkspace();
 window.addEventListener("focus", () => { if (wallet) void refreshWorkspace(); });
 

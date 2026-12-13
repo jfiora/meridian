@@ -75,7 +75,7 @@ export const LANDING_COPY = {
         number: "01",
         title: "Everyday Businesses",
         description:
-          "Coffee shops, clothing stores, workshops or software: raise from $10,000 against your future sales without giving up equity, board seats, or personal real-estate guarantees. Terms are transparent upfront, and capital disburses immediately upon closing.",
+          "Coffee shops, clothing stores, workshops or software: raise from $5,000 against your future sales without giving up equity, board seats, or personal real-estate guarantees. Terms are transparent upfront, and capital disburses immediately upon closing.",
       },
       {
         number: "02",

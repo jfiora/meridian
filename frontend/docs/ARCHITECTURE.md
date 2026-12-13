@@ -22,9 +22,11 @@ flowchart LR
 | `#/portfolio` | The investor's money |
 | `#/activity` | This visit's transactions and the latest on-chain activity |
 | `#/wallet` | Connect, verify, invest; balances and test funds |
-| `#/companies` | Create an offer and manage issued notes |
-| `#/admin` | Allow-list and technical log. Not linked from the app |
+| `#/companies` | Apply, follow the review, create an offer once approved, and manage issued notes |
+| `#/admin` | Company applications, allow-list and technical log. Not linked from the app |
 
 Views return HTML strings: escape chain text with `esc()`. `paint()` replaces content only when it changed and keeps typed values, open sections and focus. Buttons with `data-action` are handled by one listener in `main.ts` and disabled together by `updateActionButtons()`.
 
 `history.ts` compares each vault output with the previous one to tell what every transaction did. Confirmed transactions are cached for the visit.
+
+`application.ts` runs the selection process: application, review, call and decision. The web app has no hosted database, so the application and the reviewer's decision stay in this browser's storage. It is a product gate only: the contracts let any wallet create a note. A production version needs a server, authenticated reviewers and an on-chain check of the approval.
