@@ -44,6 +44,11 @@
                 <button id="wallet-disconnect" class="button-secondary" type="button" disabled>Disconnect</button>
               </div>
             </div>
+            <section class="wallet-claim-summary" aria-labelledby="wallet-claim-title">
+              <h3 class="financial-label" id="wallet-claim-title">Ready to claim</h3>
+              <p class="metric claimable" id="wallet-claimable">—</p>
+              <a href="#portfolio-title" id="wallet-claim-positions">View positions</a>
+            </section>
             <section id="wallet-assets" class="wallet-assets" aria-labelledby="wallet-assets-title" hidden>
               <h3 id="wallet-assets-title" class="financial-label">Assets on Cardano Preprod</h3>
               <dl class="investor-terms">
@@ -102,7 +107,6 @@
         <div class="investor-summary">
           <section class="panel"><p class="financial-label">Available to invest</p><p class="metric" id="wallet-available">—</p><p class="muted">tUSDCx balance on Cardano Preprod</p></section>
           <section class="panel"><p class="financial-label">Holdings at issue price</p><p class="metric" id="wallet-invested">—</p><p class="muted">Based on the units currently held.</p></section>
-          <section class="panel"><p class="financial-label">Ready to claim</p><p class="metric claimable" id="wallet-claimable">—</p><a href="#portfolio-title">View positions</a></section>
         </div>
       </section>
       <div class="operation-feedback" hidden>

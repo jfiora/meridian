@@ -403,8 +403,8 @@
 }
 .investment-total .metric { font-size: clamp(1.5rem, 4vw, 2.25rem); }
 @media (min-width: 51rem) {
-  #portfolio-view .investor-summary,
-  #wallet-view .investor-summary { grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); }
+  #portfolio-view .investor-summary { grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); }
+  #wallet-view .investor-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #wallet-view-controls .wallet-connection { grid-column: 1; }
   #wallet-view-controls .compliance-card { grid-column: 2; grid-row: 1; }
   #wallet-view-controls .wallet-popover:has(.wallet-assets[hidden]) .compliance-card { grid-column: 2; }
@@ -415,3 +415,14 @@
 #portfolio-view .claim-summary .financial-label { color: var(--highlight); }
 #portfolio-view .claim-summary .muted { color: var(--text); }
 .wallet-network-status { margin-block: var(--space-3); }
+
+.wallet-claim-summary {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--highlight) 40%, transparent);
+  border-radius: var(--radius-card);
+  background: var(--funding-tint);
+}
+.wallet-claim-summary h3 { color: var(--highlight); }
+.wallet-claim-summary a { justify-self: start; }

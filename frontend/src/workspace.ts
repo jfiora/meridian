@@ -70,6 +70,9 @@ export function setupWorkspace(issueFeeBps: bigint) {
   });
   const walletControls = document.getElementById("wallet-controls")!;
   const walletViewControls = document.getElementById("wallet-view-controls")!;
+  document.getElementById("wallet-claim-positions")!.addEventListener("click", () => {
+    walletMenu.open = false;
+  });
   const views = [
     ["notes-title", "explore-view", "nav-explore"],
     ["portfolio-title", "portfolio-view", "nav-portfolio"],
