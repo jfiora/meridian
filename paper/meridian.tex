@@ -1,0 +1,240 @@
+% Meridian: the economic model. Build: `tectonic meridian.tex` or `latexmk -pdf meridian.tex`.
+% The published copy is landing/public/meridian-paper.pdf.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Revenue-Backed Notes with an On-Chain Servicer},pdfauthor={The Meridian Project}}
+
+\newtheorem{proposition}{Proposition}
+\newcommand{\usd}[1]{\$#1}
+
+\title{\textbf{Revenue-Backed Notes with an On-Chain Servicer}\\[4pt]\large The economic model of Meridian}
+\author{The Meridian Project\\\small\url{https://joinmeridian.xyz}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Small businesses often need amounts that are costly for a bank to underwrite, and they repay most safely when payments follow their sales. Revenue-sharing notes meet that need, but they have depended on an intermediary to hold and distribute the money. We describe Meridian, a protocol in which a note is serviced by a contract on Cardano: it collects payments, divides them among holders, holds back a reserve and stops at a fixed multiple of the amount raised. We derive the investor's return, the issuer's cost and the protocol's income from the rules the contract enforces. The model shows why the structure works, and also where it does not: with a cap of $1.10\times$ an investor tolerates few defaults, so the selection of companies matters as much as the code.
+\end{abstract}
+
+\section{Introduction}
+
+Half of the small employer firms in the United States that applied for credit in 2023 asked for \usd{100{,}000} or less~\cite{fed}. Part of the cost of evaluating a loan does not depend on its size, which weighs on small ones, and lenders who cannot tell good borrowers from bad ones may ration credit instead of raising its price~\cite{stiglitz}.
+
+Revenue-sharing notes are one answer. Investors fund a business and receive a share of its sales until they have been paid an agreed total. Mainvest, a US platform, placed more than \usd{30} million in over 450 local businesses this way~\cite{lcr,startland}. It closed in June 2024. Its payments passed through an outside intermediary, Synapse, whose bankruptcy left an estimated \usd{2.4} million frozen and stopped withdrawals, refunds and repayments~\cite{lcr}. The demand was real. The weak point was the party that held the money.
+
+Meridian keeps the instrument and replaces that party with a contract. This paper sets out the economics of the result. Section~\ref{sec:instrument} defines the note, Section~\ref{sec:settlement} its settlement, and Sections~\ref{sec:investor} to~\ref{sec:protocol} the position of the investor, the issuer and the protocol. Section~\ref{sec:why} explains why the parts fit together, and Section~\ref{sec:limits} what the model leaves out.
+
+\section{The instrument}\label{sec:instrument}
+
+The rules below are those of the protocol's specification~\cite{spec}. An issuer offers units at a price $p$. Verified investors buy $N$ of them before a deadline, so the amount raised is $A = pN$. The terms are fixed when the note is created and cannot change afterwards (Table~\ref{tab:terms}).
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Symbol & Meaning & Example & Enforced by \\
+\midrule
+$A$ & Amount raised & \usd{50{,}000} & Contract \\
+$\kappa$ & Cap, as a multiple of $A$ & 1.10 & Contract \\
+$\rho$ & Reserve, as a share of $A$ & 7.5\% & Contract \\
+$\phi_o$ & Origination fee, half at close and half at the cap & 1.50\% & Contract \\
+$\phi_s$ & Settlement fee on each deposit & 0.50\% & Contract \\
+$T$ & Maturity, when the reserve is fully released & 12 months & Contract \\
+$s$ & Share of monthly sales paid to the note & 12\% & Legal agreement \\
+\bottomrule
+\end{tabular}
+\caption{Terms of a note, with the example used throughout the paper.}
+\label{tab:terms}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, minimum width=2.7cm, minimum height=1.0cm, align=center, font=\small},
+  flow/.style={-{Stealth[length=2.2mm]}, thick}, lab/.style={font=\footnotesize, align=center}]
+\node[box] (inv) {Investors};
+\node[box, right=3.1cm of inv] (vault) {Note vault};
+\node[box, right=3.1cm of vault] (iss) {Issuer};
+\node[box, below=1.5cm of vault] (res) {Reserve};
+\node[box, above=1.5cm of vault] (tre) {Treasury};
+\draw[flow] ([yshift=2mm]inv.east) -- node[lab, above] {$A$} ([yshift=2mm]vault.west);
+\draw[flow] ([yshift=-2mm]vault.west) -- node[lab, below] {up to $\kappa A$} ([yshift=-2mm]inv.east);
+\draw[flow] ([yshift=2mm]vault.east) -- node[lab, above] {$A(1-\rho-\phi_o/2)$} ([yshift=2mm]iss.west);
+\draw[flow] ([yshift=-2mm]iss.west) -- node[lab, below] {share of sales} ([yshift=-2mm]vault.east);
+\draw[flow] ([xshift=-2mm]vault.south) -- node[lab, left] {$\rho A$} ([xshift=-2mm]res.north);
+\draw[flow] ([xshift=2mm]res.north) -- node[lab, right] {released until $T$} ([xshift=2mm]vault.south);
+\draw[flow] (vault.north) -- node[lab, right] {fees} (tre.south);
+\end{tikzpicture}
+\caption{Flows of a note. No company holds the money between the issuer and the investors.}
+\label{fig:flows}
+\end{figure}
+
+When the issuer closes the raise, one transaction pays it $A(1-\rho-\phi_o/2)$, locks $\rho A$ in a linear vesting contract and sends $\phi_o A/2$ to the treasury (Figure~\ref{fig:flows}). In the example the issuer receives \usd{45{,}875}, the reserve holds \usd{3{,}750} and the treasury receives \usd{375}. If the raise is never closed, every investor can withdraw the full price paid.
+
+\section{Settlement}\label{sec:settlement}
+
+Anyone may deposit into the vault. A gross deposit $x$ pays a fee $\phi_s x$ and adds $d=(1-\phi_s)x$ for the holders. The reserve adds amounts $v$ as it is released. The contract does not list the holders. It keeps one number, the cumulative amount per unit,
+\begin{equation}
+a \leftarrow a + \frac{d}{N} \qquad\text{or}\qquad a \leftarrow a + \frac{v}{N},
+\label{eq:acc}
+\end{equation}
+and each holding $i$ stores $a_i$, the value of $a$ at its last claim. A holding of $n_i$ units may claim $n_i(a-a_i)$, after which $a_i$ is set to $a$. This accounting is known from other ledgers~\cite{batog}. Its cost per deposit does not depend on the number of holders, which makes a \usd{100} investment practical.
+
+\begin{proposition}[Pro-rata and conservation]\label{prop:conservation}
+Ignoring rounding, at any time the amounts paid to a holding plus those it can still claim equal $n_i/N$ of everything the note has distributed, and the vault holds exactly the sum of the unclaimed amounts.
+\end{proposition}
+\begin{proof}
+Let $D$ be the total distributed, so that $a=D/N$ by~\eqref{eq:acc}. Every holding starts at $a_i=0$. Its past claims telescope to $n_i a_i$ and its pending claim is $n_i(a-a_i)$, which add up to $n_i a = (n_i/N)D$. Summing over holdings with $\sum_i n_i=N$ gives $D$; subtracting what was paid leaves the vault's balance. A transfer copies $a_i$ with the units, so it preserves both statements.
+\end{proof}
+
+The contract rounds every division down, so any difference stays in the vault. It also rejects a deposit or a release that would take the total distributed above
+\begin{equation}
+C=\kappa A .
+\end{equation}
+Reserve releases count towards $C$. The reserve is therefore not an extra payment on top of the cap. It is part of the same obligation, set aside on the first day.
+
+\section{The investor}\label{sec:investor}
+
+\paragraph{Time to the cap.} Let $P\le\rho A$ be the part of the reserve released before the cap is reached. The issuer must deposit a gross amount
+\begin{equation}
+X=\frac{\kappa A-P}{1-\phi_s}.
+\end{equation}
+With monthly sales $m$ and growth $g$ per month, the number of months $\tau$ solves $sm\,\frac{(1+g)^\tau-1}{g}=X$, so
+\begin{equation}
+\tau=\frac{\ln\!\left(1+gX/(sm)\right)}{\ln(1+g)},\qquad \tau\to\frac{X}{sm}\ \text{ as } g\to0 .
+\label{eq:tau}
+\end{equation}
+If sales shrink fast enough that $1+gX/(sm)\le0$, the cap is never reached. In the example, with the whole reserve released, $X=\usd{51{,}508}$ and sales of \usd{43{,}000} a month give $\tau\approx10$ months.
+
+\paragraph{Return.} Approximate the payments by $\kappa A/\tau$ a month. The monthly return $r$ solves
+\begin{equation}
+1=(1-\ell)\,\frac{\kappa}{\tau}\sum_{t=1}^{\tau}\frac{1}{(1+r)^t},
+\label{eq:irr}
+\end{equation}
+where $\ell$ is the share of payments expected to be lost. The total is fixed and the timing is not. Slower sales leave the investor with the same \usd{1.10} per dollar and a lower annual return (Figure~\ref{fig:return}).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.78\textwidth, height=6cm, xlabel={Months until the cap is reached ($\tau$)}, ylabel={Annual return (\%)},
+  xmin=5, xmax=25, ymin=0, ymax=42, grid=major, grid style={gray!20}, legend cell align=left,
+  legend style={draw=none, font=\small}, xtick={6,8,10,12,15,18,24}]
+\addplot[thick, mark=*, mark size=1.6pt] coordinates {(6,39.2)(8,29.4)(10,23.5)(12,19.5)(15,15.6)(18,13.0)(24,9.7)};
+\addlegendentry{No losses}
+\addplot[thick, dashed, mark=square*, mark size=1.5pt, mark options={solid}] coordinates {(6,25.1)(8,19.1)(10,15.3)(12,12.8)(15,10.3)(18,8.6)(24,6.5)};
+\addlegendentry{3\% of payments lost}
+\end{axis}
+\end{tikzpicture}
+\caption{Annualised return for $\kappa=1.10$, from equation~\eqref{eq:irr} with monthly compounding. It assumes the money received is reinvested at the same rate.}
+\label{fig:return}
+\end{figure}
+
+\paragraph{Default.} Suppose the issuer stops after depositing a net amount $\delta A$. The investor then receives
+\begin{equation}
+\min\{\kappa,\ \delta+\rho+c\}\,A ,
+\end{equation}
+where $cA$ is what the trustee recovers from any collateral. A risk-neutral investor who does not discount breaks even at a default probability
+\begin{equation}
+q^{*}=\frac{\kappa-1}{\kappa-(\delta+\rho+c)},\qquad \delta+\rho+c<1 .
+\label{eq:q}
+\end{equation}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Net deposits before default, $\delta$ & 0 & 0.25 & 0.50 & 0.75 \\
+\midrule
+$q^*$ without a reserve & 9.1\% & 11.8\% & 16.7\% & 28.6\% \\
+$q^*$ with a 7.5\% reserve & 9.8\% & 12.9\% & 19.0\% & 36.4\% \\
+\bottomrule
+\end{tabular}
+\caption{Highest default probability at which the investor does not lose on average, without collateral.}
+\label{tab:q}
+\end{table}
+
+Table~\ref{tab:q} gives the central result for the investor. A cap of $1.10\times$ leaves a narrow margin. The reserve widens it, most of all for late defaults, but it cannot make up for poor selection. Spreading the same money over many small notes does not change $q^*$; it makes the outcome of one investor closer to that average.
+
+\section{The issuer}\label{sec:issuer}
+
+A fixed instalment takes a larger part of sales when sales fall. A share of sales does not. Table~\ref{tab:stress} compares both after a permanent fall in sales. The burden of the note stays at 12\% and the adjustment falls on time, at the expense of the investor's annual return.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Fall in sales & 0\% & 15\% & 30\% & 45\% \\
+\midrule
+Burden of an equivalent fixed instalment & 12.0\% & 14.1\% & 17.1\% & 21.8\% \\
+Burden of the note & 12.0\% & 12.0\% & 12.0\% & 12.0\% \\
+Months to the cap & 10.0 & 11.7 & 14.3 & 18.1 \\
+Investor's annual return, no losses & 23.5\% & 19.9\% & 16.4\% & 12.9\% \\
+\bottomrule
+\end{tabular}
+\caption{A fall in sales lengthens the note instead of raising its burden.}
+\label{tab:stress}
+\end{table}
+
+This flexibility has a price. In the example the issuer receives \usd{45{,}875} and pays \usd{51{,}883}, completion fee included, over ten months: a cost of \usd{6{,}008}, or about 31\% a year. Two features explain the gap with the investor's return: the issuer pays every fee, and it pays the multiple on the whole raise although the reserve is withheld. The note suits a business whose use of the money earns more than that, or one that values keeping its equity and a payment that follows its sales. It is not cheap credit.
+
+\section{The protocol}\label{sec:protocol}
+
+A note that reaches its cap, with the whole reserve released, pays the protocol
+\begin{equation}
+u(A)=A\left(\phi_o+\phi_s\,\frac{\kappa-\rho}{1-\phi_s}\right)\approx 2.02\%\,A ,
+\label{eq:u}
+\end{equation}
+which is \usd{1{,}008} in the example: \usd{375} at close, \usd{258} as payments arrive and \usd{375} at the cap. About 63\% of that income exists only if the issuer pays. The protocol loses income on the same notes on which investors lose money, although it does not share their loss of capital.
+
+Income is proportional to $A$, while much of the work of evaluating a company is not. With fixed costs $F$ a month, a steady state needs $n^*=F/u(A)$ repaid notes a month. For $F=\usd{12{,}000}$ this is 12 notes of \usd{50{,}000}, or 119 notes of \usd{5{,}000}. Small notes widen the market but only pay for themselves at volume, or with a cheaper evaluation. In an illustrative projection with notes of \usd{50{,}000}, no defaults, and new notes growing from 1 to 19 a month in the first year and by 3 each month after that, monthly income passes \usd{12{,}000} in month 14 and the accumulated result turns positive in month 23.
+
+\section{Why it works}\label{sec:why}
+
+\begin{enumerate}
+\item \textbf{Payments follow the capacity to pay.} The instrument absorbs a bad season through time, so a temporary fall in sales need not become a default (Table~\ref{tab:stress}).
+\item \textbf{Nobody holds the money in between.} Each note has its own vault, and its rules leave only the exits described above. The failure of the company behind the website would not freeze the balance, because claims do not need its permission.
+\item \textbf{The reserve is committed in advance.} It leaves the raise before the issuer receives anything, and flows to the holders until maturity even if the issuer stops paying.
+\item \textbf{Servicing costs little.} By Proposition~\ref{prop:conservation}, one number replaces a payment to each holder. Small investments become possible.
+\item \textbf{Rules are public and fixed.} The cap, the fees and the reserve are checked by the ledger in every transaction, and anyone can audit them. Units are programmable tokens~\cite{cip113} that only verified investors can hold.
+\item \textbf{Selection comes first.} A company applies, its sales, debts and ownership are reviewed, and its owner is interviewed before an offer is published. Equation~\eqref{eq:q} shows why this step cannot be skipped.
+\end{enumerate}
+
+\section{Limitations}\label{sec:limits}
+
+\paragraph{Sales are not observed.} The contract enforces what happens to a deposit, not that the deposit is made. The share $s$ is a legal obligation, and an issuer may report less than it sells. This is the problem of costly state verification~\cite{townsend}, and it explains why debt usually has fixed payments. The fixed cap limits the damage: paying late does not reduce what is owed. Routing a part of each sale to the vault at checkout would reduce it further; that is planned and not built.
+
+\paragraph{Default is detected late.} The contract recognises a default only at a single date after maturity, when pledged collateral can be seized. A minimum payment every 30 days is future work.
+
+\paragraph{Remaining trust.} Holders depend on the issuer of the stablecoin, on the administrators of the list of verified investors and of the protocol's settings, and on the trustee who sells any collateral. Selection is currently a process of the website, not a rule of the contract.
+
+\paragraph{Status.} The protocol runs on Cardano's test network with test money and its contract has not been audited. The companies shown are fictional and the figures here are illustrative. Offering such notes to the public is regulated in most countries and requires the corresponding authorisation. Nothing in this paper is an offer or investment advice.
+
+\section{Conclusion}
+
+A revenue-backed note lets a business repay at the pace of its sales and gives investors a fixed total with an uncertain date. Earlier platforms showed that people want this instrument, and that its servicer can be its weakest part. Moving the servicing to a contract removes that point of failure and makes small investments practical. It does not remove credit risk. With a cap of $1.10\times$ the result depends on choosing companies well, on verifying their sales and on reaching enough volume, and that is where the work ahead lies.
+
+\begin{thebibliography}{9}\small
+\bibitem{fed} Board of Governors of the Federal Reserve System. Small Business Credit: How Entrepreneurs Finance the American Dream. \emph{Consumer \& Community Context}, March 2025.
+\bibitem{stiglitz} J.~E. Stiglitz and A. Weiss. Credit Rationing in Markets with Imperfect Information. \emph{American Economic Review}, 71(3):393--410, 1981.
+\bibitem{townsend} R.~M. Townsend. Optimal Contracts and Competitive Markets with Costly State Verification. \emph{Journal of Economic Theory}, 21(2):265--293, 1979.
+\bibitem{lcr} Lawyers for Civil Rights. Protecting Small Businesses Affected by Mainvest Collapse, and letter to FINRA and the FDIC, June 2024. \url{https://lawyersforcivilrights.org}
+\bibitem{startland} Startland News. Founders want answers for investors after crowdfunding platform unexpectedly shutters, May 2024. \url{https://startlandnews.com/2024/05/mainvest-closing/}
+\bibitem{batog} B. Batog, L. Boca and N. Johnson. Scalable Reward Distribution on the Ethereum Blockchain, 2018.
+\bibitem{cip113} Cardano Improvement Proposals. CIP-113: Programmable token-like assets. \url{https://cips.cardano.org}
+\bibitem{spec} The Meridian Project. Protocol specification and source code. \url{https://github.com/jfiora/meridian}
+\end{thebibliography}
+
+\end{document}
