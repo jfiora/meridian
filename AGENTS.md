@@ -38,6 +38,7 @@ cardano-tokenised-revenue-shares/
 ├── landing/                    # Marketing site
 ├── mobile/                     # iOS investor app (Expo)
 ├── backend/                    # API for the mobile app
+├── deck/                       # Pitch deck (static HTML; uses brand/)
 ├── blueprint/                  # CIP-57 Plutus blueprint (plutus.json lands here after on-chain build)
 ├── spec/                       # Protocol specification (plain Markdown, not executed)
 └── README.md

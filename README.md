@@ -387,6 +387,7 @@ backend/     API for the mobile app (Hono, SQLite)
 devnet/      Yaci DevKit: ephemeral devnet for `just test`
 spec/        Protocol specification (source of truth)
 blueprint/   CIP-57 blueprint (built from on-chain)
+deck/        Pitch deck (serve the repo root and open /deck/)
 brand/       Brand kit: logos, design tokens, templates (see brand/README.md; never retype the wordmark)
 ```
 
