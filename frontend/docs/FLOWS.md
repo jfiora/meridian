@@ -61,4 +61,4 @@ flowchart LR
   Verify --> Refresh[Refresh claimable amount]
 ```
 
-`act` uses the existing builders for mint, buy, claim, create, close, deposit, refund, transfer, reserve and collateral operations. Administrative allow-list changes retain the existing multi-transaction `setAllowlist` path. Explicit hosted self-verification calls `/api/kyc` and can submit separate testnet administration transactions.
+`act` uses the existing builders for mint, buy, claim, create, close, deposit, refund, transfer, reserve and collateral operations. Administrative allow-list changes retain the existing multi-transaction `setAllowlist` path. Explicit hosted self-verification calls `/api/kyc` and can submit separate testnet administration transactions. It takes two transactions, so `verifyWallet` treats the on-chain allow-list as the result: it keeps checking for five minutes if the request fails or the list is busy, and resumes after a page reload.

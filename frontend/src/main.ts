@@ -818,6 +818,8 @@ async function refreshKyc() {
       : "Only verified investors can hold notes. On this test version, verification is automatic and takes one or two minutes.";
     // Testnet: the hosted app plays the KYC provider (frontend/api/kyc.ts).
     $("kyc-self").hidden = verified;
+    const startedAt = verified ? undefined : verificationStarted(account);
+    if (startedAt) setTimeout(() => { void verifyWallet(startedAt); }); // resume after a reload
   } catch (e) {
     walletState.eligibility = "unavailable";
     $("kyc").textContent = "We couldn’t check your wallet. Try again in a moment.";
@@ -860,31 +862,87 @@ $("kyc-add").addEventListener("click", async () => {
   }
 });
 
-$("kyc-self").addEventListener("click", async () => {
+// Verification takes two transactions. The request can be cut short (a reload, a
+// slow connection) or find the list busy while the wallet is still being added,
+// so the on-chain list decides the result, not the response.
+const KYC_WAIT = 5 * 60_000;
+const KYC_RECORD = "meridian-verification";
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** When this wallet asked to be verified, if that could still be under way. */
+function verificationStarted(pkh: string): number | undefined {
+  try {
+    const record = JSON.parse(localStorage.getItem(KYC_RECORD) ?? "null") as { pkh?: string; at?: number } | null;
+    return record?.pkh === pkh && typeof record.at === "number" && Date.now() - record.at < KYC_WAIT ? record.at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberVerification(pkh?: string) {
+  try {
+    if (pkh) localStorage.setItem(KYC_RECORD, JSON.stringify({ pkh, at: Date.now() }));
+    else localStorage.removeItem(KYC_RECORD);
+  } catch { /* Without storage a reload just shows the button again. */ }
+}
+
+async function verifyWallet(startedAt?: number) {
   if (!beginOperation()) return;
-  log("Testnet KYC: verifying your wallet (2 transactions, ~1-2 min)…");
+  const { address, pkh } = me;
+  log("Testnet KYC: verifying your wallet", "Verifying your wallet. You can keep browsing.");
   $("kyc").textContent = "Verifying your wallet. This takes one or two minutes.";
+  $("kyc-self").hidden = true;
   setLoading("kyc", true);
   try {
     await assertCurrentWallet(wallet!);
-    const res = await fetch("/api/kyc", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ address: me.address }),
-    });
-    const body = (await res.json().catch(() => ({}))) as { status?: string; error?: string };
-    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-    operationSubmitted = true;
-    log(`Testnet KYC: ${body.status === "already-verified" ? "already verified" : "verified"}.`);
+    if (!startedAt) rememberVerification(pkh);
+    const deadline = (startedAt ?? Date.now()) + KYC_WAIT;
+    // After a reload, give the earlier request time to finish before asking again.
+    let nextRequest = startedAt ? startedAt + 3 * 60_000 : 0;
+    let asking = false;
+    let verified = false;
+    let refused: string | undefined;
+    const ask = async () => {
+      asking = true;
+      try {
+        const res = await fetch("/api/kyc", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ address }),
+        });
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.ok) verified = true;
+        else if (res.status === 400 || res.status === 503) refused = body.error ?? `HTTP ${res.status}`;
+        else console.warn("Verification:", body.error ?? `HTTP ${res.status}`);
+      } catch (error) {
+        console.warn("Verification:", diagnostic(error));
+      } finally {
+        asking = false;
+        nextRequest = Date.now() + 45_000;
+      }
+    };
+    while (!verified) {
+      if (me.pkh !== pkh) return;
+      if (refused) throw new WalletStateError(refused);
+      if (Date.now() > deadline) throw new WalletStateError("Verification is taking longer than usual. Wait a minute and try again.");
+      if (!asking && Date.now() >= nextRequest) void ask();
+      await pause(4_000);
+      try {
+        verified ||= decodeAllowlist(await findAllowlist(provider, dep)).includes(pkh);
+      } catch { /* The next check may get through. */ }
+    }
+    log("Testnet KYC: verified", "Your wallet is verified. You can invest now.");
   } catch (e) {
-    log(`Testnet KYC: ✗ ${diagnostic(e)}`, walletError(e, "Testnet verification is unavailable. Try again after refreshing."));
+    log(`Testnet KYC: ✗ ${diagnostic(e)}`, walletError(e, "We couldn’t verify your wallet. Try again in a minute."));
   } finally {
-    await refreshKyc();
+    rememberVerification();
     setLoading("kyc", false);
     endOperation();
     void refreshWorkspace(); // unlocks the actions without a manual refresh
   }
-});
+}
+
+$("kyc-self").addEventListener("click", () => { void verifyWallet(); });
 
 async function refreshWorkspace() {
   if (connectingWallet || operationPending || refreshing) return;
