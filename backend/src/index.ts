@@ -241,7 +241,7 @@ app.post("/tx/:kind", async (c) => {
     case "refund": {
       const row = linked(String(r.noteId));
       out = await chain.buildRefund(address, row.note_id);
-      meta = { address, kind: "refund", title: `${row.company} returned your money`, detail: "The raise missed its goal", amount: out.amount, note_id: row.id };
+      meta = { address, kind: "refund", title: `${row.company} returned your money`, detail: "The raise was never closed", amount: out.amount, note_id: row.id };
       break;
     }
     case "add-money":

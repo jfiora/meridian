@@ -200,7 +200,7 @@ export async function buildClaim(address: string, noteId: string) {
 export async function buildRefund(address: string, noteId: string) {
   const { provider, builder } = chain();
   const v = await vaultOf(noteId, true);
-  if (noteStatus(v.datum) !== "refundable") throw new HttpError(409, "Refunds open only if the raise misses its goal.");
+  if (noteStatus(v.datum) !== "refundable") throw new HttpError(409, "Refunds open only if the company doesn't close its raise by the deadline.");
   const c = await units();
   const [h] = await findHoldings(provider, c.core, c.mod, noteId, pkhOf(address));
   if (!h) throw new HttpError(409, "You have no money in this company.");

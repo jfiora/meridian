@@ -43,7 +43,7 @@ The user's key never leaves the phone. For every action:
 | GET | `/activity/:address` | What the user did through the app |
 | POST | `/tx/buy` `{ address, noteId, amount }` | Invest (amount in dollars) |
 | POST | `/tx/claim` `{ address, noteId }` | Collect what a company paid |
-| POST | `/tx/refund` `{ address, noteId }` | Get money back when a raise missed its goal |
+| POST | `/tx/refund` `{ address, noteId }` | Get money back when a raise was not closed by its deadline |
 | POST | `/tx/add-money` `{ address, amount }` | Mint test dollars (stands in for a card top-up) |
 | POST | `/tx/withdraw` `{ address, to, amount }` | Send dollars to another address |
 | GET | `/tx/:hash` | `{ confirmed }`: whether a sent tx is on-chain yet |
