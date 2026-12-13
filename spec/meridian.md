@@ -27,7 +27,7 @@ UTxO, read as a reference input. Fees are deposited into a ContractsLibrary
 |---|---|---|
 | Script layout | One multi-validator `meridian` (mint + spend + withdraw + publish) | One script hash → one policy, one address, one stake registration for the whole protocol. |
 | Note identity | One-shot **note NFT** `0x00 ‖ note_id`, `note_id = blake2b_224(cbor(seed))` | Unique per note by construction (spent seed UTxO). Avoids GH-001 (non-unique ids). |
-| Units | Fungible token `0x01 ‖ note_id`, minted only on `Buy`, burned only on `ClosePosition` | Exact asset name checked everywhere (avoids AST-002: "right policy, wrong token"). |
+| Units | Fungible token `0x01 ‖ note_id`, minted only on `Buy`, burned only on `Refund` | Exact asset name checked everywhere (avoids AST-002: "right policy, wrong token"). |
 | Holder state | One **position** UTxO per purchase, holding the units + `snapshot` of the accumulator | No per-holder map in the vault; double-claiming is impossible because the snapshot advances. |
 | Distribution | Reward-per-unit accumulator `acc` scaled by `10^12` | O(1) deposits regardless of the number of holders; rounding dust stays in the vault. |
 | Reserve | Linear vesting (ContractsLibrary) with `beneficiary = Script(meridian)`, `locker = issuer`, at the vesting script address **tagged with `Script(note_id)` as stake credential** | Investors receive a guaranteed floor that streams into the vault until maturity; issuer can only recover the leftover after `recovery_time`. The tag binds each reserve to exactly one note without storing an output reference (a datum cannot reference the hash of its own transaction). |
@@ -105,8 +105,8 @@ only ever released to the issuer or seized into the trustee.
 | **Claim** `{vault_out, position_out}` | vault + exactly one position | Owner signs; `payout = units × (acc − snapshot) / SCALE`; vault stable `−= payout`; position continues with `snapshot = acc`; owner's key address receives `≥ payout`. |
 | **Refund** `{vault_out, position_out = -1}` | vault + exactly one position | Stage still `Funding` and `now ≥ funding_deadline` (never closed); owner signs; burns exactly the position's `units`; vault pays `units × unit_price` to the owner's key, `sold −= units`. No funds can be stuck in an abandoned raise. |
 | **Transfer** `{units, to, new_out, keep_out}` | position only | Owner signs; `0 < units ≤ position.units`; **`to` is on the allow-list**; new position `{note_id, to, units, snapshot}` (same snapshot: unclaimed revenue travels with the units); the rest, if any, stays with the owner at `keep_out`; no mint. Compliant secondary market. |
-| **Release** | exactly one pledge | Vault of `note_id` as reference input (found by its NFT); issuer signs; vault `Active` with `paid ≥ cap`, or still `Funding` with `now ≥ funding_deadline` (failed raise). |
-| **Seize** | exactly one pledge | Vault as reference input is `Active`, `paid < cap` and `now ≥ recovery` (default); the trustee Smart wallet's continuing output gains at least the pledge's whole value (every asset). Permissionless: anyone can trigger it, nobody can divert it. |
+| **Release** | exactly one pledge | Vault of `note_id` as reference input (found by its NFT); issuer signs; vault `Active` with `paid ≥ cap`, or still `Funding` with `now ≥ funding_deadline` (failed raise). No note units minted or burned. |
+| **Seize** | exactly one pledge | Vault as reference input is `Active`, `paid < cap` and `now ≥ recovery` (default); the trustee Smart wallet's continuing output gains at least the pledge's whole value (every asset). No note units minted or burned. Permissionless: anyone can trigger it, nobody can divert it. |
 
 Every action fixes the exact number of `meridian` script inputs and the exact
 `meridian` mint, so no two validations can be satisfied by the same output.
@@ -125,7 +125,7 @@ Every action fixes the exact number of `meridian` script inputs and the exact
 | Attack | Defence |
 |---|---|
 | Forge a note / reuse an id | One-shot NFT bound to a spent seed (I1). |
-| Mint units without paying, or mint another note's units | Exact `tokens(mint, own_policy)` check on every action. |
+| Mint units without paying, or mint another note's units | The units policy mints or burns only alongside a vault `Buy` or `Refund`, which fix the exact units; every other action, pledges included, requires an empty units mint. |
 | Fake position (wrong token, wrong amount) | Position must hold exactly `units` of `0x01 ‖ note_id`. |
 | Double satisfaction (two vaults / two positions in one tx paying one output) | Exact own-input count per action. |
 | Claim someone else's position | Owner signature required. |

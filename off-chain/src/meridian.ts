@@ -499,12 +499,14 @@ export function releaseParts(p: {
   pledgeUtxo: UTxO;
   vaultUtxo: UTxO;
   vault: VaultDatum;
+  settingsUtxo: UTxO;
   issuerAddress: string;
   validFrom: number;
 }): PartEntry[] {
   return [
     spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.release() } }),
     referenceInput({ utxo: p.vaultUtxo }),
+    referenceInput({ utxo: p.settingsUtxo }),
     output({ address: p.issuerAddress, value: valueOf(p.pledgeUtxo) }),
     guard.pubKey({ keyHash: p.vault.terms.issuer }),
     validity({ from: p.validFrom }),

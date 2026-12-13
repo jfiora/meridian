@@ -423,10 +423,13 @@ fn validate_pledge(
   )
   expect InlineDatum(raw) = vault_ref.output.datum
   expect Vault { note_id: vid, terms, stage, .. }: MeridianDatum = raw
+  let settings = read_settings(tx, settings_policy, settings_name)
   and {
     vid == note_id,
     script_inputs(tx, own) == 1,
     own_mint(tx, own) == [],
+    // Collateral never moves the unit supply.
+    units_mint(tx, settings) == [],
     when redeemer is {
       Release -> and {
           signed(tx, terms.issuer),
@@ -437,7 +440,6 @@ fn validate_pledge(
         }
       Seize -> {
         expect Active { paid, raised, .. } = stage
-        let settings = read_settings(tx, settings_policy, settings_name)
         and {
           now(tx) >= terms.recovery,
           paid < cap_of(terms, raised),
@@ -1503,6 +1505,31 @@ test seize_on_default_into_the_trustee() {
       [],
       2000001,
     ),
+  )
+}
+
+test release_fails_moving_the_unit_supply() {
+  let tx = t_pledge_tx(Funding, [t_pledge_in(30)], [], [t_issuer], 700)
+  let with_mint = fn(n) {
+    Transaction { ..tx, mint: assets.from_asset(t_units, unit_name(t_nid), n) }
+  }
+  and {
+    !t_pledge(Release, with_mint(1)),
+    !t_pledge(Release, with_mint(-1)),
+  }
+}
+
+test seize_fails_moving_the_unit_supply() {
+  let tx = t_pledge_tx(
+    t_active(0, 5000),
+    [t_pledge_in(30), t_treasury_in(0)],
+    [t_trustee_gets(t_pledge_value())],
+    [],
+    2000001,
+  )
+  !t_pledge(
+    Seize,
+    Transaction { ..tx, mint: assets.from_asset(t_units, unit_name(t_nid), 1) },
   )
 }
 
