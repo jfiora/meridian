@@ -531,8 +531,8 @@ function act(noteId: string, action: string, input?: string, quote?: { unitPrice
         const [pledge] = await findPledges(provider, dep, noteId);
         if (!pledge) throw new Error("No collateral pledged.");
         return releaseParts({
-          dep, pledgeUtxo: pledge, vaultUtxo: v.utxo, vault: v.datum, issuerAddress: me.address,
-          validFrom: slotStart(builder, Date.now() - 60_000),
+          dep, pledgeUtxo: pledge, vaultUtxo: v.utxo, vault: v.datum, settingsUtxo: await findSettings(provider, dep),
+          issuerAddress: me.address, validFrom: slotStart(builder, Date.now() - 60_000),
         });
       });
     case "seize":

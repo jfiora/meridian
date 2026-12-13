@@ -327,7 +327,7 @@ async function compliance(
   const [pledge] = await findPledges(provider, dep, noteId);
   const fv = await findVault(provider, dep, noteId);
   await run(issuer.ctx, releaseParts({
-    dep, pledgeUtxo: pledge, vaultUtxo: fv.utxo, vault: fv.datum,
+    dep, pledgeUtxo: pledge, vaultUtxo: fv.utxo, vault: fv.datum, settingsUtxo: await findSettings(provider, dep),
     issuerAddress: await issuer.ctx.wallet.getChangeAddress(), validFrom: slotStart(builder, deadline + 1_000),
   }));
   expect(await findPledges(provider, dep, noteId)).toHaveLength(0);
