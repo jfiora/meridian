@@ -53,7 +53,7 @@ function InvestAmountBody({ note }: { note: Note }) {
       </Card>
 
       <InfoLine>
-        If {note.company} doesn’t raise its full {money(note.goal)} in the next {note.closesInDays} days, you get all your money back.
+        If {note.company} doesn’t close its raise in the next {note.closesInDays} days, you can get all your money back. It can close before reaching {money(note.goal)}.
       </InfoLine>
       {short && <Button kind="ghost" label="Add money" onPress={() => router.push("/add-money")} />}
     </Screen>

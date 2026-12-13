@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  admitInvestor,
   BPS,
   decodeMeridianDatum,
+  MAX_INVESTORS,
   maxDeposit,
   noteIdOf,
   pendingPayout,
+  PINNED_INVESTORS,
   positionToData,
   type ProtocolSettings,
   SCALE,
@@ -44,6 +47,17 @@ describe("meridian bindings", () => {
     const room = (10000n * 11000n) / BPS - 1990n;
     expect(splitDeposit(max, settings).net).toBeLessThanOrEqual(room);
     expect(splitDeposit(max + 1n, settings).net).toBeGreaterThan(room);
+  });
+
+  it("admits investors without ever locking the allow-list", () => {
+    const full = Array.from({ length: MAX_INVESTORS }, (_, i) => `k${i}`);
+    expect(admitInvestor(["a"], "b")).toEqual(["a", "b"]);
+    expect(admitInvestor(full, "k3")).toBe(full);
+    const next = admitInvestor(full, "new");
+    expect(next).toHaveLength(MAX_INVESTORS);
+    expect(next.at(-1)).toBe("new");
+    expect(next.slice(0, PINNED_INVESTORS)).toEqual(full.slice(0, PINNED_INVESTORS));
+    expect(next).not.toContain(`k${PINNED_INVESTORS}`);
   });
 
   it("derives a 28-byte note id from the seed", () => {

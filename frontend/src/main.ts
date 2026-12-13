@@ -1042,6 +1042,7 @@ $("kyc-self").addEventListener("click", async () => {
     await refreshKyc();
     setLoading("kyc", false);
     endOperation();
+    void refreshWorkspace(); // unlocks the actions without a manual refresh
   }
 });
 

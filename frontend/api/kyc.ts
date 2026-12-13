@@ -5,12 +5,14 @@
 // propose → apply flow an admin would use.
 //
 // Testnet only. The admin mnemonic lives in the server-side env var
-// MERIDIAN_ADMIN_MNEMONIC; the chain provider key in DEMETER_BLOCKFROST_KEY.
+// MERIDIAN_ADMIN_MNEMONIC; the chain provider key in DEMETER_BLOCKFROST_KEY or
+// BLOCKFROST_PROJECT_ID, as in blockfrost.ts.
 // In production this endpoint is replaced by a real KYC provider (or by signed
 // KYC attestations: see spec/meridian.md, roadmap).
 
 import deploymentJson from "../../off-chain/deployment.preprod.json" with { type: "json" };
 import {
+  admitInvestor,
   BlockfrostProvider,
   type Ctx,
   decodeAllowlist,
@@ -22,15 +24,14 @@ import {
   TxBuilder,
 } from "../../off-chain/src/server.js";
 
-const MAX_INVESTORS = 45; // one Settings UTxO holds about 50 (spec §8)
-
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 export async function POST(request: Request): Promise<Response> {
   const key = process.env.DEMETER_BLOCKFROST_KEY?.trim();
   const words = process.env.MERIDIAN_ADMIN_MNEMONIC?.trim().split(/\s+/);
-  if (!key || !words || words.length < 12) return json(503, { error: "Self-serve verification is not configured." });
+  const project = process.env.BLOCKFROST_PROJECT_ID?.trim();
+  if ((!key && !project) || !words || words.length < 12) return json(503, { error: "Self-serve verification is not configured." });
 
   let address = "";
   try {
@@ -48,11 +49,9 @@ export async function POST(request: Request): Promise<Response> {
   if (!pkh) return json(400, { error: "Use a wallet address with a payment key, not a script address." });
 
   const { dep } = parseDeployment(JSON.stringify(deploymentJson));
-  const base = `https://${key}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`;
-  const provider = new BlockfrostProvider(base);
+  const provider = new BlockfrostProvider(key ? `https://${key}.cardano-preprod.blockfrost-m1.demeter.run/api/v0` : project!);
   const current = decodeAllowlist(await findAllowlist(provider, dep));
   if (current.includes(pkh)) return json(200, { status: "already-verified", investors: current.length });
-  if (current.length >= MAX_INVESTORS) return json(409, { error: "The demo allow-list is full. Ask the team to verify you." });
 
   const builder = new TxBuilder({ network: "preprod", provider });
   const wallet = new MeshWallet({ networkId: 0, fetcher: provider, submitter: provider, key: { type: "mnemonic", words } });
@@ -76,9 +75,9 @@ export async function POST(request: Request): Promise<Response> {
   };
   try {
     // Public providers' nodes trail the wall clock: time the txs by the chain tip.
-    const chainNow = async () => ((await (await fetch(`${base}/blocks/latest`)).json()) as { time: number }).time * 1000;
+    const chainNow = async () => ((await provider.get("blocks/latest")) as { time: number }).time * 1000;
     // A 2-minute proposal window lets it land on a slow provider; the apply waits for it to close.
-    await setAllowlist(ctx, dep, (list) => (list.includes(pkh) ? list : [...list, pkh]), { chainNow, ttlMs: 120_000 });
+    await setAllowlist(ctx, dep, (list) => admitInvestor(list, pkh), { chainNow, ttlMs: 120_000 });
   } catch (e) {
     // Most often another tester's verification spent the allow-list UTxO first.
     const chain: string[] = [];
@@ -88,5 +87,5 @@ export async function POST(request: Request): Promise<Response> {
     }
     return json(409, { error: "The allow-list was busy. Try again in a minute.", detail: chain.join(" <- ") });
   }
-  return json(200, { status: "verified", investors: current.length + 1 });
+  return json(200, { status: "verified", investors: admitInvestor(current, pkh).length });
 }

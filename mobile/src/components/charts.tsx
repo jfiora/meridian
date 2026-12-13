@@ -376,7 +376,7 @@ export function LiveRaise({ note }: { note: Note }) {
       ) : (
         <T v="bodyS" c={color.textMuted}>Be the first to invest from the app.</T>
       )}
-      <T v="bodyS" c={color.textMuted}>If the goal isn’t reached, everyone gets their money back.</T>
+      <T v="bodyS" c={color.textMuted}>If the company doesn’t close the raise in time, everyone can get their money back.</T>
     </View>
   );
 }
