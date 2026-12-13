@@ -300,7 +300,7 @@ export function RiskGrade({ note, p }: { note: Note; p: Profile }) {
         <T v="bodyStrong" c={color.risk}>What could go wrong</T>
         <T>If sales drop, payments slow down. If the company fails, you can lose part or all of your money.</T>
         <T v="bodyS" c={color.textMuted}>
-          {`The estimate already assumes about ${note.expectedLoss}% of money invested is lost. 5% of the money raised is kept as a reserve to cover missed payments.`}
+          {`The estimate already assumes about ${note.expectedLoss}% of money invested is lost. ${note.reserve ?? 7.5}% of the money raised is kept as a reserve to cover missed payments.`}
         </T>
       </View>
     </View>
