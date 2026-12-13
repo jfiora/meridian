@@ -145,6 +145,7 @@ export function makeInvestmentReview() {
   }
   function showStep(next: "quantity" | "review") {
     stage = next;
+    element("invest-step").textContent = next === "quantity" ? "Step 1 of 2" : "Step 2 of 2";
     element("invest-title").textContent = next === "quantity" ? "Choose tickets" : "Check and confirm";
     element("invest-quantity-panel").hidden = next !== "quantity";
     element("invest-acknowledgement").hidden = next !== "review";
@@ -185,6 +186,7 @@ export function makeInvestmentReview() {
     element("invest-photo").hidden = true;
     element("invest-footer").hidden = true;
     element("invest-receipt").hidden = false;
+    element("invest-step").textContent = "Preprod transaction";
     element("invest-title").textContent = "Investment status";
     setLoading("invest-status", true);
     element("invest-status").textContent = "Preparing your Preprod transaction…";

@@ -37,12 +37,18 @@
             <div class="wallet-connection">
               <h3 class="financial-label">Wallet connection</h3>
               <p id="me" role="status">Not connected.</p>
+              <code id="wallet-session-address" aria-label="Connected wallet address"></code>
               <div id="wallets" class="button-group"></div>
               <div class="button-group" id="wallet-session-actions" hidden>
                 <button id="wallet-refresh" class="button-secondary" type="button" disabled>Refresh balance</button>
                 <button id="wallet-disconnect" class="button-secondary" type="button" disabled>Disconnect</button>
               </div>
             </div>
+            <section class="wallet-claim-summary" aria-labelledby="wallet-claim-title">
+              <h3 class="financial-label" id="wallet-claim-title">Ready to claim</h3>
+              <p class="metric claimable" id="wallet-claimable">—</p>
+              <a href="#portfolio-title" id="wallet-claim-positions">View positions</a>
+            </section>
             <section id="wallet-assets" class="wallet-assets" aria-labelledby="wallet-assets-title" hidden>
               <h3 id="wallet-assets-title" class="financial-label">Assets on Cardano Preprod</h3>
               <dl class="investor-terms">
@@ -92,14 +98,16 @@
     </header>
     <main class="shell" id="main-content" tabindex="-1">
       <section id="wallet-view" class="investor-view" aria-labelledby="wallet-view-title" hidden>
-        <div class="section-header"><h2 id="wallet-view-title" tabindex="-1">Wallet</h2><span class="badge network-badge">Test assets</span></div>
+        <header class="section-header view-heading">
+          <div><h2 id="wallet-view-title" tabindex="-1">Wallet</h2><p class="muted">Connect a wallet and check eligibility.</p></div>
+          <span class="badge network-badge">Preprod · Test assets</span>
+        </header>
         <div class="section-header wallet-network-status"><p id="provider-status" class="muted" role="status">Checking Cardano Preprod…</p><button id="provider-refresh" class="button-secondary" type="button" hidden>Retry connection</button></div>
+        <div id="wallet-view-controls"></div>
         <div class="investor-summary">
           <section class="panel"><p class="financial-label">Available to invest</p><p class="metric" id="wallet-available">—</p><p class="muted">tUSDCx balance on Cardano Preprod</p></section>
           <section class="panel"><p class="financial-label">Holdings at issue price</p><p class="metric" id="wallet-invested">—</p><p class="muted">Based on the units currently held.</p></section>
-          <section class="panel"><p class="financial-label">Ready to claim</p><p class="metric claimable" id="wallet-claimable">—</p><a href="#portfolio-title">View positions</a></section>
         </div>
-        <div id="wallet-view-controls"></div>
       </section>
       <div class="operation-feedback" hidden>
         <img class="meridian-mark" src="/brand/meridian-symbol-dark.svg" alt="" width="40" height="40" />
@@ -107,11 +115,14 @@
         <a id="operation-link" target="_blank" rel="noopener noreferrer" hidden>View transaction</a>
       </div>
       <section id="portfolio-view" class="investor-view" aria-labelledby="portfolio-title" hidden>
-        <div class="section-header"><h2 id="portfolio-title" tabindex="-1">Portfolio</h2><button id="portfolio-wallet" type="button" class="button-secondary">Wallet and eligibility</button></div>
+        <header class="section-header view-heading">
+          <div><h2 id="portfolio-title" tabindex="-1">Portfolio</h2><p class="muted">Track your positions and available distributions.</p></div>
+          <button id="portfolio-wallet" type="button" class="button-secondary">Wallet and eligibility</button>
+        </header>
         <div class="investor-summary">
-          <section class="panel"><p class="financial-label">Contractual cap on holdings</p><p class="metric" id="portfolio-cap">—</p></section>
-          <section class="panel"><p class="financial-label">Cost at issue</p><p class="metric" id="portfolio-cost">—</p><p class="muted">Current holdings valued at their original unit price.</p></section>
-          <section class="panel"><p class="financial-label">Ready to claim</p><p class="metric claimable" id="portfolio-claimable">—</p></section>
+          <section class="panel"><p class="financial-label">Holdings at issue price</p><p class="metric" id="portfolio-cost">—</p><p class="muted">Current units at their original issue price.</p></section>
+          <section class="panel"><p class="financial-label">Contractual maximum</p><p class="metric" id="portfolio-cap">—</p><p class="muted">Maximum for your current holdings if issuers repay in full.</p></section>
+          <section class="panel claim-summary"><p class="financial-label">Ready to claim</p><p class="metric claimable" id="portfolio-claimable">—</p><p class="muted">Distributions available across your positions.</p></section>
         </div>
         <h3 id="positions-title">Positions</h3>
         <div id="portfolio-positions" class="investor-positions notes-list" aria-live="polite"><p class="muted">Connect a wallet to see your positions.</p></div>
@@ -237,12 +248,12 @@
       </dialog>
       <dialog id="invest-dialog" class="invest-dialog" aria-labelledby="invest-title">
         <form id="invest-review">
-          <div class="dialog-header"><h2 id="invest-title" tabindex="-1"></h2><button id="invest-cancel" type="button" class="button-secondary">Close</button></div>
+          <div class="dialog-header"><div><p class="financial-label" id="invest-step"></p><h2 id="invest-title" tabindex="-1"></h2></div><button id="invest-cancel" type="button" class="button-secondary">Close</button></div>
           <div class="invest-review-content">
             <img id="invest-photo" class="note-photo" alt="" width="640" height="190" decoding="async" referrerpolicy="no-referrer" hidden />
             <div id="invest-quote" class="invest-quote">
               <p class="muted" id="invest-issuer"></p>
-              <p class="metric" id="invest-total"></p>
+              <div class="investment-total"><p class="financial-label">Total investment</p><p class="metric" id="invest-total"></p></div>
               <div id="invest-quantity-panel">
                 <p class="muted" id="invest-available"></p>
                 <div class="button-group invest-presets" aria-label="Ticket presets" id="invest-presets" role="group"></div>
