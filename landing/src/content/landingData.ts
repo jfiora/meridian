@@ -91,11 +91,11 @@ export const ORBITS: readonly OrbitSpec[] = [
 ];
 
 const TRANSACTION_URLS = [
-  "https://preprod.cardanoscan.io/transaction/03199b7793aabe69c52b97262f0dce600d777105c9df79654af460ffe999c99e",
-  "https://preprod.cardanoscan.io/transaction/3f4cbeaff64f4b3a891230506ed686d2da4f06d145eb7ca2ae8868fd7a0e2d97",
-  "https://preprod.cardanoscan.io/transaction/902f66a4a71982ff03c4951f17f535ae2835fe7c377cab740b958b34d1b4a948",
-  "https://preprod.cardanoscan.io/transaction/7d60ff93bf79e00452e5e294db28fed9cfcef09f49916fa6f8d4fd057ec5375a",
-  "https://preprod.cardanoscan.io/transaction/d128262c39f7aef1b4b3a2275cb4388dbf510a2b8627d070e3594c12ce5f76de",
+  "https://preprod.cardanoscan.io/transaction/e4fd3062ab7c02407230df173ee72cdf51423e7227bbb4b94cd1fefbe9036cf9",
+  "https://preprod.cardanoscan.io/transaction/5241adcb936c5459f31a10365a881d0fcedceb63f7216aeb06c594150ad659f8",
+  "https://preprod.cardanoscan.io/transaction/4ff92b322105d50106fcc214fa70eb1ff39a273c4fcbc29730ac2c49c68bba87",
+  "https://preprod.cardanoscan.io/transaction/0f0a2fe347c653043659bf25c776ed2bced4c308ad03e6f7501fb2c8f9850d9a",
+  "https://preprod.cardanoscan.io/transaction/c3ebaab8659b0b5bc47a41648fb96981647b3482e191397ff27a0772293fac13",
 ] as const;
 
 export const RECORDS: readonly VerifiedRecordData[] = LANDING_COPY.liveProof.transactions.map(

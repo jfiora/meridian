@@ -359,19 +359,19 @@ self-serve KYC.
 Full deployment record: [`off-chain/deployment.preprod.json`](off-chain/deployment.preprod.json)
 (regenerate this table with `npx tsx src/ids.ts preprod`).
 
-Demo note on preprod: `11441738e95569040993b0379019f3078dee81bc61d48a049fa2d204` ("Acme Route Optimizer"; company profile in the creation tx metadata):
+Demo note on preprod: `ebaf410927058d8b1a24fe086573c3429caab518b804bf83ce7c724c` ("Acme Route Optimizer"; company profile in the creation tx metadata):
 
-- [Issuer creates note 11441738e955… pledging 2 tokenized trucks as collateral](https://preprod.cardanoscan.io/transaction/7ba4996600e6cc91de0d3269e615c83ac1154cecdc023f1e699908cfbceba081)
-- [Alice buys 1000 units (100,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/ec2d9deac03f3845f55215c2ae8100a48953873d7086bc80884720421eb98c30)
-- [Bob buys 1500 units (150,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/f903034911b6d0b2c2714d9b407989de847f669086e719eb91d69e0b1d50995c)
-- [Issuer closes the raise: $250k in, 5% reserve → Vesting, 0.75% fee → treasury](https://preprod.cardanoscan.io/transaction/03199b7793aabe69c52b97262f0dce600d777105c9df79654af460ffe999c99e)
-- [Month 1 revenue: 12% of $250k MRR = 30,000 USDCx into the vault](https://preprod.cardanoscan.io/transaction/3f4cbeaff64f4b3a891230506ed686d2da4f06d145eb7ca2ae8868fd7a0e2d97)
-- [Alice claims](https://preprod.cardanoscan.io/transaction/902f66a4a71982ff03c4951f17f535ae2835fe7c377cab740b958b34d1b4a948)
-- [Bob claims](https://preprod.cardanoscan.io/transaction/86225dcbfed70af7a954546906ef7ca222d17e1fb54ef9cc0b1a040d6d92116c)
-- [Anyone streams the vested reserve into the vault](https://preprod.cardanoscan.io/transaction/7d60ff93bf79e00452e5e294db28fed9cfcef09f49916fa6f8d4fd057ec5375a)
-- [Bob sells 500 units to Alice (both KYC'd; the transfer logic checks the allow-list)](https://preprod.cardanoscan.io/transaction/d128262c39f7aef1b4b3a2275cb4388dbf510a2b8627d070e3594c12ce5f76de)
+- [Issuer creates note ebaf41092705… pledging 2 tokenized trucks as collateral](https://preprod.cardanoscan.io/transaction/c4e7b236fcbc37f0f09bc0a051887f3d73fc604123ed7f23ca8c0ea16c9e2589)
+- [Alice buys 1000 units (100,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/e43655abd94996db88d8dc7c0b85dfbc3c2759e81ba7601c6a90020538fd986e)
+- [Bob buys 1500 units (150,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/ba0c884040ac322d33c9852f78ef87dde9980a5629ae3830c75f4a7632eaab0e)
+- [Issuer closes the raise: $250k in, 5% reserve → Vesting, 0.75% fee → treasury](https://preprod.cardanoscan.io/transaction/e4fd3062ab7c02407230df173ee72cdf51423e7227bbb4b94cd1fefbe9036cf9)
+- [Month 1 revenue: 12% of $250k MRR = 30,000 USDCx into the vault](https://preprod.cardanoscan.io/transaction/5241adcb936c5459f31a10365a881d0fcedceb63f7216aeb06c594150ad659f8)
+- [Alice claims](https://preprod.cardanoscan.io/transaction/4ff92b322105d50106fcc214fa70eb1ff39a273c4fcbc29730ac2c49c68bba87)
+- [Bob claims](https://preprod.cardanoscan.io/transaction/26d8c47eca3d66ae487ba67027131f06c3541325964e0be0fdb5f4111a8d32ac)
+- [Anyone streams the vested reserve into the vault](https://preprod.cardanoscan.io/transaction/0f0a2fe347c653043659bf25c776ed2bced4c308ad03e6f7501fb2c8f9850d9a)
+- [Bob sells 500 units to Alice (both KYC'd; the transfer logic checks the allow-list)](https://preprod.cardanoscan.io/transaction/c3ebaab8659b0b5bc47a41648fb96981647b3482e191397ff27a0772293fac13)
 
-`npx tsx src/company.ts 11441738e955` reads the profile back from chain.
+`npx tsx src/company.ts ebaf41092705` reads the profile back from chain.
 
 ---
 
