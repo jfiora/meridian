@@ -161,6 +161,7 @@ export const FOOTER_COLUMNS: readonly FooterColumnData[] = [
     links: [
       { href: X_URL, label: "@MeridianOnADA", external: true },
       { href: "/deck/", label: "Pitch Deck", external: true },
+      { href: "/meridian-paper.pdf", label: "Economic Paper", external: true },
     ],
   },
 ];

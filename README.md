@@ -22,6 +22,7 @@ Built for the Cardano DevX Hackathon (Dec 2026) on **cardano-init** and
 | **App (preprod)** | [app.joinmeridian.xyz](https://app.joinmeridian.xyz) |
 | **Landing** | [joinmeridian.xyz](https://joinmeridian.xyz) |
 | **Pitch deck** | [joinmeridian.xyz/deck](https://joinmeridian.xyz/deck/) |
+| **Economic paper** | [PDF](https://joinmeridian.xyz/meridian-paper.pdf) · [LaTeX](paper/meridian.tex) |
 | **Protocol spec** (source of truth) | [`spec/meridian.md`](spec/meridian.md) · [`spec/cip113.md`](spec/cip113.md) |
 | **Preprod addresses and policy IDs** | [below](#preprod-deployment) |
 
