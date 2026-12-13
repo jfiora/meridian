@@ -13,6 +13,7 @@ import { createHeaderHeightReader } from "./story/scrollHelpers.ts";
 import {
   setupEconomicsReveal,
   setupLiveProofReveal,
+  setupMobileAppReveal,
   setupParticipantsReveal,
   setupRoomCuts,
 } from "./story/sectionReveals.ts";
@@ -135,6 +136,7 @@ export function useStory(root: RefObject<HTMLDivElement | null>) {
           setupRoomCuts(scope);
           setupParticipantsReveal(scope);
           setupEconomicsReveal(scope, desktop);
+          setupMobileAppReveal(scope, desktop);
           setupLiveProofReveal(scope);
           setupRoadmapChart({
             scope,

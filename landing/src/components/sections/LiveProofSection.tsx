@@ -79,7 +79,7 @@ export function LiveProofSection() {
   return (
     <RoomSection className="band room room-proof" id="live-proof" titleId="live-proof-title">
       <SectionIntro
-        chapter="04"
+        chapter="05"
         eyebrow={eyebrow}
         titleId="live-proof-title"
         title={title}

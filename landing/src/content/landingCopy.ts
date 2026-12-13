@@ -134,6 +134,31 @@ export const LANDING_COPY = {
       },
     ],
   },
+  mobileApp: {
+    eyebrow: "MOBILE APP FOR INVESTORS",
+    title: "Your investments, in your pocket.",
+    subtitle:
+      "Choose a company, invest from $100 and collect your payments from your iPhone. No seed phrases to write down and no blockchain jargon.",
+    features: [
+      {
+        title: "See what you could get back",
+        description: "Pick an amount and compare what happens if sales drop, hold or grow.",
+      },
+      {
+        title: "Collect whenever you want",
+        description: "Each payment waits for you in the note. One tap sends it to your wallet.",
+      },
+      {
+        title: "Approve with Face ID",
+        description: "Your key is created on your phone and stays there. Not even Meridian can move your money.",
+      },
+    ],
+    cta: "Invest on the web",
+    ctaHref: "https://app.joinmeridian.xyz",
+    code: "See the app’s code",
+    codeHref: "https://github.com/jfiora/meridian/tree/main/mobile",
+    note: "Real screens with sample balances. The iOS app runs on Cardano’s test network and is not on the App Store yet.",
+  },
   liveProof: {
     eyebrow: "LIVE ON CARDANO PREPROD",
     title: "Don’t trust slides. Verify the ledger.",

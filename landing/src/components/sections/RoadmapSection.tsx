@@ -91,7 +91,7 @@ export function RoadmapSection() {
   return (
     <RoomSection className="band room room-later" id="roadmap" titleId="roadmap-title">
       <SectionIntro
-        chapter="05"
+        chapter="06"
         eyebrow={eyebrow}
         titleId="roadmap-title"
         title={title}
