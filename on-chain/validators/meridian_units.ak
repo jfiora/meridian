@@ -14,10 +14,10 @@ use cardano/certificate.{Certificate, RegisterCredential}
 use cardano/transaction.{InlineDatum, Spend, Transaction, find_input}
 use contracts_library/settings/types as settings_types
 use meridian/checks.{
-  allowlisted, holding_ok, read_settings, script_inputs, signed, unit_inputs,
+  allowlisted, holding_ok, read_settings, signed, unit_inputs,
 }
 use meridian/types.{
-  Admin, Claim, IssuanceAction, MeridianDatum, MintBurn, Position, Refund,
+  Admin, Buy, Claim, IssuanceAction, MeridianDatum, MintBurn, Position, Refund,
   SpendAction,
 }
 
@@ -26,8 +26,8 @@ use meridian/types.{
 /// CIP-113 calls this credential on every mint and burn, on registration, on
 /// registry-node updates and (registered as third_party_logic_script) on
 /// third-party actions. It must tell those contexts apart: a mint/burn is only
-/// allowed alongside a Meridian vault action (which fixes the exact units) and
-/// never in a transaction that touches the registry; everything else needs the
+/// allowed alongside a Meridian `Buy` or `Refund` (the vault fixes the exact
+/// units; no other Meridian action, nor a pledge, may move the supply) and never in a transaction that touches the registry; everything else needs the
 /// protocol admin's signature.
 validator units_issuance(
   admin: VerificationKeyHash,
@@ -38,7 +38,7 @@ validator units_issuance(
     when redeemer is {
       Admin -> signed(tx, admin)
       MintBurn -> and {
-          script_inputs(tx, meridian_hash) >= 1,
+          meridian_spend(tx, meridian_hash, changes_supply),
           dict.is_empty(assets.tokens(tx.mint, registry_cs)),
           !list.any(
             tx.inputs,
@@ -74,7 +74,7 @@ validator units_transfer(
 ) {
   withdraw(_redeemer: Data, _credential: Credential, tx: Transaction) {
     let settings = read_settings(tx, settings_policy, settings_name)
-    if vault_settles(tx, meridian_hash) {
+    if meridian_spend(tx, meridian_hash, settles_holding) {
       True
     } else {
       expect [input] = unit_inputs(tx, settings)
@@ -114,8 +114,29 @@ validator units_transfer(
   }
 }
 
-/// A Meridian vault is spent with Claim or Refund in this transaction.
-fn vault_settles(tx: Transaction, meridian_hash: ScriptHash) -> Bool {
+/// The vault actions that mint (Buy) or burn (Refund) note units.
+fn changes_supply(action: SpendAction) -> Bool {
+  when action is {
+    Buy { .. } | Refund { .. } -> True
+    _ -> False
+  }
+}
+
+/// The vault actions that settle a holding: Claim or Refund.
+fn settles_holding(action: SpendAction) -> Bool {
+  when action is {
+    Claim { .. } | Refund { .. } -> True
+    _ -> False
+  }
+}
+
+/// A Meridian UTxO is spent in this transaction with an action that `allowed`
+/// accepts. Meridian itself rejects vault actions on a pledge.
+fn meridian_spend(
+  tx: Transaction,
+  meridian_hash: ScriptHash,
+  allowed: fn(SpendAction) -> Bool,
+) -> Bool {
   list.any(
     tx.redeemers,
     fn(Pair(purpose, raw)) {
@@ -127,10 +148,7 @@ fn vault_settles(tx: Transaction, meridian_hash: ScriptHash) -> Bool {
                 meridian_hash,
               ) {
                 expect action: SpendAction = raw
-                when action is {
-                  Claim { .. } | Refund { .. } -> True
-                  _ -> False
-                }
+                allowed(action)
               } else {
                 False
               }
@@ -285,7 +303,8 @@ test issuance_admin_actions_need_the_admin() {
   }
 }
 
-test issuance_mint_burn_only_alongside_a_vault() {
+/// A transaction spending one Meridian UTxO with `action`.
+fn u_vault_tx(action: SpendAction) -> Transaction {
   let vault = u_in(
     0,
     u_out(
@@ -294,23 +313,42 @@ test issuance_mint_burn_only_alongside_a_vault() {
       transaction.NoDatum,
     ),
   )
+  let raw: Data = action
+  Transaction {
+    ..u_tx([vault], [], []),
+    redeemers: [Pair(Spend(u_ref(0)), raw)],
+  }
+}
+
+const u_buy = Buy { units: 1, vault_out: 0, position_out: 1 }
+
+test issuance_mint_burn_alongside_buy_or_refund() {
   and {
-    u_issue(MintBurn, u_tx([vault], [], [])),
-    !u_issue(MintBurn, u_tx([], [], [])),
+    u_issue(MintBurn, u_vault_tx(u_buy)),
+    u_issue(MintBurn, u_vault_tx(Refund { vault_out: 0, position_out: -1 })),
+  }
+}
+
+test issuance_mint_burn_needs_a_meridian_action() {
+  !u_issue(MintBurn, u_tx([], [], []))
+}
+
+test issuance_mint_burn_not_alongside_other_actions() {
+  let rejected = fn(action) { !u_issue(MintBurn, u_vault_tx(action)) }
+  and {
+    rejected(types.Release),
+    rejected(types.Seize),
+    rejected(types.CloseFunding { vault_out: 0, reserve_out: 1 }),
+    rejected(types.Deposit { amount: 1, vault_out: 0 }),
+    rejected(types.PullReserve { vault_out: 0 }),
+    rejected(Claim { vault_out: 0, position_out: 1 }),
   }
 }
 
 test issuance_mint_burn_never_touches_the_registry() {
   // A registry-node update (which could swap the transfer logic) piggybacking
   // on a legit vault action must need the admin.
-  let vault = u_in(
-    0,
-    u_out(
-      address.from_script(u_meridian),
-      assets.from_lovelace(3000000),
-      transaction.NoDatum,
-    ),
-  )
+  let tx = u_vault_tx(u_buy)
   let node = u_in(
     1,
     u_out(
@@ -320,13 +358,10 @@ test issuance_mint_burn_never_touches_the_registry() {
     ),
   )
   and {
-    !u_issue(MintBurn, u_tx([vault, node], [], [])),
+    !u_issue(MintBurn, Transaction { ..tx, inputs: [node, ..tx.inputs] }),
     !u_issue(
       MintBurn,
-      Transaction {
-        ..u_tx([vault], [], []),
-        mint: assets.from_asset(u_registry, u_units, 1),
-      },
+      Transaction { ..tx, mint: assets.from_asset(u_registry, u_units, 1) },
     ),
   }
 }
