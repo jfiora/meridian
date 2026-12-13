@@ -15,7 +15,7 @@ export function currentRoute(): Route {
   return { view: VIEWS.includes(name) ? name : "invest" };
 }
 
-export const setTitle = (title?: string) => { document.title = title ? `${title} · Meridian` : "Meridian"; };
+export const setTitle = (title?: string) => { document.title = title ? `${title} · Meridian` : "Meridian: fund growing businesses, get paid from their sales"; };
 
 export function setupWorkspace(issueFeeBps: bigint, onRoute: (route: Route) => void) {
   const main = document.getElementById("main-content")!;
