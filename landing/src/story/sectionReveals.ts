@@ -182,3 +182,43 @@ export function setupLiveProofReveal(scope: HTMLElement) {
   setupChannelsReveal(scope);
   setupRecordsReveal(scope);
 }
+
+/** The phones open like a hand of cards; then the front one walks through its screens, twice. */
+export function setupMobileAppReveal(scope: HTMLElement, desktop: boolean) {
+  const phones = scope.querySelector<HTMLElement>("#mobile-app .phones");
+  if (!phones) return;
+
+  const spread = gsap.timeline({ scrollTrigger: revealTrigger(phones, desktop ? "top 70%" : "top 82%") });
+  spread
+    .from(phones.querySelector(".phone-center"), { autoAlpha: 0, y: 90, duration: 0.9, ease: "power3.out" })
+    .from(
+      phones.querySelectorAll(".phone-left, .phone-right"),
+      { autoAlpha: 0, xPercent: (i: number) => (i === 0 ? 55 : -55), rotation: 0, duration: 1, ease: "power3.out" },
+      0.35,
+    );
+
+  gsap.from(scope.querySelectorAll("#mobile-app .mobile-features li"), {
+    autoAlpha: 0,
+    y: 18,
+    duration: 0.55,
+    stagger: 0.12,
+    ease: "power2.out",
+    scrollTrigger: revealTrigger(phones, "top 78%"),
+  });
+
+  gsap.utils.toArray<HTMLElement>(".phone-float", phones).forEach((phone, i) => {
+    gsap.fromTo(
+      phone,
+      { y: 14 + i * 8 },
+      { y: -14 - i * 8, ease: "none", scrollTrigger: { trigger: phones, start: "top bottom", end: "bottom top", scrub: 0.6 } },
+    );
+  });
+
+  const [home, ...others] = gsap.utils.toArray<HTMLElement>(".phone-center img", phones);
+  if (!home || others.length === 0) return;
+  const tour = gsap.timeline({ repeat: 1, scrollTrigger: { trigger: phones, start: "top 45%", toggleActions: "play pause resume pause" } });
+  others.forEach((screen) => {
+    tour.fromTo(screen, { xPercent: 100, autoAlpha: 1 }, { xPercent: 0, duration: 0.6, ease: "power3.inOut", immediateRender: false }, "+=2.4");
+  });
+  tour.to(others, { autoAlpha: 0, duration: 0.5, ease: "power1.inOut" }, "+=2.4");
+}

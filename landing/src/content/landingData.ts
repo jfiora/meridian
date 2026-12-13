@@ -143,6 +143,7 @@ export const FOOTER_COLUMNS: readonly FooterColumnData[] = [
       { href: "#how-it-works", label: "How It Works" },
       { href: "#participants", label: "Participants" },
       { href: "#economics", label: "Economics" },
+      { href: "#mobile-app", label: "Mobile App" },
       { href: APP_URL, label: LANDING_COPY.hero.primaryCta },
     ],
   },

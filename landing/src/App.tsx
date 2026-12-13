@@ -5,6 +5,7 @@ import { GateOverlay } from "./components/sections/GateOverlay.tsx";
 import { HeroSection } from "./components/sections/HeroSection.tsx";
 import { HowItWorksSection } from "./components/sections/HowItWorksSection.tsx";
 import { LiveProofSection } from "./components/sections/LiveProofSection.tsx";
+import { MobileAppSection } from "./components/sections/MobileAppSection.tsx";
 import { ParticipantsSection } from "./components/sections/ParticipantsSection.tsx";
 import { RoadmapSection } from "./components/sections/RoadmapSection.tsx";
 import { SiteFooter } from "./components/sections/SiteFooter.tsx";
@@ -27,6 +28,7 @@ export function App() {
         <HowItWorksSection />
         <ParticipantsSection />
         <EconomicsSection />
+        <MobileAppSection />
         <LiveProofSection />
         <RoadmapSection />
       </main>
