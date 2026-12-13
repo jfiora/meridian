@@ -393,6 +393,12 @@ $("create-form").addEventListener("submit", event => {
   }
   const DAY = 86_400_000;
   const num = (id: string) => Number(($(id) as HTMLInputElement).value);
+  if (!Number.isSafeInteger(num("goal") / num("price"))) {
+    $("goal").setAttribute("aria-invalid", "true");
+    $("goal").focus();
+    $("create-status").textContent = "The amount to raise must be a multiple of the minimum investment.";
+    return;
+  }
   send("Create note", async () => {
     // Any UTxO of the wallet works as the one-shot seed; prefer a pure-ADA one.
     const utxos = await wallet!.getUtxos();
@@ -408,7 +414,7 @@ $("create-form").addEventListener("submit", event => {
         stablePolicy: testStablePolicy(),
         stableName: TEST_STABLE_NAME,
         unitPrice: BigInt(Math.round(num("price") * 1e6)),
-        maxUnits: BigInt(num("max")),
+        maxUnits: BigInt(num("goal") / num("price")),
         capBps: BigInt(Math.round(num("cap") * 10_000)),
         reserveBps: BigInt(Math.round(num("reserve") * 100)),
         maturity: now + Math.round(num("maturity") * DAY),

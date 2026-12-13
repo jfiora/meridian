@@ -19,7 +19,8 @@ export type CompanyProfile = {
   risks: string[];
   /** Last 12 months of sales, in thousands of USD. */
   sales: number[];
-  photo: { file: string; alt: string; credit: string; position?: string };
+  /** A licensed photo without third-party brands; leave it out if there is none. */
+  photo?: { file: string; alt: string; credit: string };
 };
 
 const MONTHS = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"];
@@ -76,6 +77,5 @@ export const COMPANIES: Record<string, CompanyProfile> = {
     strengths: ["Subscriptions billed in USD", "95% of customers renew"],
     risks: ["Expansion into Mexico could take longer", "Larger competitors could cut prices"],
     sales: trend(250, [0.7, 0.72, 0.75, 0.77, 0.8, 0.83, 0.86, 0.88, 0.9, 0.94, 0.97, 1]),
-    photo: { file: "acme.jpg", alt: "A row of delivery vans", credit: "Stephen Craven, CC BY-SA 2.0" },
   },
 };

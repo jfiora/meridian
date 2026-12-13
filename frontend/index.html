@@ -34,12 +34,12 @@
 
     <main class="shell" id="main-content" tabindex="-1">
       <section data-view="invest" aria-labelledby="invest-heading">
-        <div class="hero">
+        <div class="hero"><img class="hero-orbits" src="/brand/meridian-orbits-dark.svg" alt="" width="1000" height="1000" />
           <div><h1 id="invest-heading" tabindex="-1">Fund growing companies.<br />Get paid from their sales.</h1>
             <p class="lead">Invest from $100. Each company shares part of its monthly sales until you get back up to an agreed amount. If sales fall, payments slow down, and you can lose money.</p></div>
           <dl class="hero-stats" id="hero-stats"></dl>
         </div>
-        <div class="section-heading"><h2>Open offers</h2><p class="muted">Closing soonest first</p></div>
+        <div class="section-heading"><h2>Open offers</h2><p class="muted">Sample companies, real test transactions</p></div>
         <div id="offers" class="offers" aria-busy="true"><div class="skeleton"></div><div class="skeleton"></div></div>
         <section id="track-section" hidden><div class="section-heading"><h2>Already funded</h2><p class="muted">Every payment has a public receipt</p></div><div id="track-record"></div></section>
         <section class="how"><h2>How Meridian works</h2><ol class="how-steps">
@@ -90,13 +90,13 @@
           <div class="create-fields">
             <fieldset><legend>Your company</legend><div class="fields">
               <label class="field" for="c-name">Company name<input id="c-name" autocomplete="organization" required maxlength="60" /></label>
-              <label class="field" for="c-sector">What it does, and where<input id="c-sector" autocomplete="off" required maxlength="60" placeholder="Food distribution · Córdoba, AR" /></label>
+              <label class="field" for="c-sector">Industry and city<input id="c-sector" autocomplete="off" required maxlength="60" placeholder="Food · Córdoba" /></label>
               <label class="field" for="c-revenue">Yearly revenue<input id="c-revenue" autocomplete="off" required maxlength="60" placeholder="$3.0M" /></label>
               <label class="field field-wide" for="c-desc">What you will do with the money<textarea id="c-desc" rows="3" required maxlength="300"></textarea></label>
             </div></fieldset>
             <fieldset><legend>The offer</legend><div class="fields">
               <label class="field" for="price">Minimum investment ($)<input id="price" autocomplete="off" value="100" inputmode="decimal" required /></label>
-              <label class="field" for="max">Number of units<input id="max" autocomplete="off" value="2500" inputmode="numeric" required /></label>
+              <label class="field" for="goal">Amount to raise ($)<input id="goal" autocomplete="off" value="250000" inputmode="numeric" required /></label>
               <label class="field" for="cap">Investors get back (×)<input id="cap" autocomplete="off" value="1.10" inputmode="decimal" required /></label>
               <label class="field" for="reserve">Reserve for investors (%)<input id="reserve" autocomplete="off" value="5" inputmode="decimal" required /></label>
               <label class="field" for="window">Raise stays open (days)<input id="window" autocomplete="off" value="14" inputmode="decimal" required /></label>

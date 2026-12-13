@@ -42,11 +42,12 @@ export function setupWorkspace(issueFeeBps: bigint, onRoute: (route: Route) => v
     document.querySelector<HTMLElement>(`[data-view="${view}"] h1`)?.focus({ preventScroll: true });
   });
 
-  const fields = ["price", "max", "cap", "reserve"].map(id => document.getElementById(id) as HTMLInputElement);
+  const fields = ["price", "goal", "cap", "reserve"].map(id => document.getElementById(id) as HTMLInputElement);
   const outputs = ["gross", "reserve", "fee", "net", "cap"].map(id => document.getElementById("raise-" + id)!);
   const bps = 10_000n;
   const update = () => {
-    const [price, units, cap, reserve] = fields.map(field => Number(field.value));
+    const [price, goal, cap, reserve] = fields.map(field => Number(field.value));
+    const units = goal / price; // whole units only
     const rounded = [Math.round(price * 1e6), units, Math.round(cap * 10_000), Math.round(reserve * 100)];
     if (fields.some(field => !field.value.trim()) ||
         rounded.some(value => !Number.isSafeInteger(value) || value < 0) ||

@@ -15,7 +15,7 @@ function salesChart(note: Note) {
   const sales = note.profile!.sales;
   const top = Math.max(...sales);
   return `<figure class="sales"><div class="sales-bars" role="img" aria-label="Monthly sales, from $${sales[0]}K in ${salesMonths[0]} to $${sales.at(-1)}K in ${salesMonths.at(-1)}">
-    ${sales.map((value, i) => `<div title="${salesMonths[i]}: $${value}K"><i style="height:${(value / top) * 100}%"></i><span>${salesMonths[i]}</span></div>`).join("")}</div>
+    ${sales.map((value, i) => `<div title="${salesMonths[i]}: $${value}K"><b><i style="height:${(value / top) * 100}%"></i></b><span>${salesMonths[i]}</span></div>`).join("")}</div>
     <figcaption class="muted">From $${sales[0]}K to <strong>$${sales.at(-1)}K</strong> a month in one year. Past sales don’t guarantee future payments.</figcaption></figure>`;
 }
 
@@ -26,7 +26,7 @@ function aside(note: Note, investor: Investor) {
     const start = 1000;
     return `<div class="panel buy">
       <label class="field" for="estimate">If you invest
-        <span class="money-input"><span aria-hidden="true">$</span><input id="estimate" inputmode="numeric" autocomplete="off" value="${start}" data-cap="${note.capBps}" /></span></label>
+        <span class="money-input"><span aria-hidden="true">$</span><input id="estimate" inputmode="numeric" autocomplete="off" value="1,000" data-cap="${note.capBps}" /></span></label>
       <div><p class="muted">you get back up to</p><p class="figure gold" id="estimate-back" role="status">${money((BigInt(start) * 1_000_000n * note.capBps) / 10_000n)}</p></div>
       ${terms(note)}
       ${call}
@@ -96,7 +96,7 @@ export function renderNote(note: Note | undefined, investor: Investor, history?:
   <header class="note-header"><div><h1 tabindex="-1">${esc(note.name)}</h1><p class="muted">${esc([note.sector.split(" · ")[0], profile?.city ?? note.sector.split(" · ").slice(1).join(" · ")].filter(Boolean).join(" · "))}</p></div>${badge(note.status)}</header>
   <div class="note-layout">
     <div class="note-main">
-      <figure class="note-figure">${photo(note, "note-photo")}${profile ? `<figcaption>Photo: ${esc(profile.photo.credit)}</figcaption>` : ""}</figure>
+      ${profile?.photo ? `<figure class="note-figure">${photo(note, "note-photo")}<figcaption>Photo: ${esc(profile.photo.credit)}</figcaption></figure>` : ""}
       ${holding(note)}
       <section><p class="lead">${esc(note.description || "This company has not published a description.")}</p>
         ${profile ? `<dl class="facts">${fact("Founded", String(profile.founded))}${fact("Team", `${profile.people} people`)}${fact("Customers", esc(profile.customers))}</dl>

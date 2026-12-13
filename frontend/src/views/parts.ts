@@ -28,8 +28,8 @@ export const bar = (label: string, value: bigint, total: bigint, kind: "raising"
 export const fact = (label: string, value: string, className = "") =>
   `<div${className ? ` class="${className}"` : ""}><dt>${label}</dt><dd>${value}</dd></div>`;
 
-export const photo = (note: Note, className: string) => note.profile
-  ? `<img class="${className}" src="/companies/${note.profile.photo.file}" alt="${esc(note.profile.photo.alt)}" loading="lazy" decoding="async" />`
+export const photo = (note: Note, className: string) => note.profile?.photo
+  ? `<img class="${className}" src="/companies/${note.profile.photo.file}" alt="${esc(note.profile.photo.alt)}" decoding="async" />`
   : `<div class="${className} photo-blank" aria-hidden="true"><img src="/brand/meridian-symbol-dark.svg" alt="" width="48" height="48" /></div>`;
 
 export const txUrl = (hash: string) => `https://preprod.cardanoscan.io/transaction/${hash}`;
