@@ -1,6 +1,6 @@
 # Meridian — revenue-backed notes on Cardano
 
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](#license)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Aiken](https://img.shields.io/badge/Aiken-v1.1.24-6E56CF.svg)](https://aiken-lang.org)
 [![Plutus V3](https://img.shields.io/badge/Plutus-V3-0033AD.svg)](https://docs.cardano.org)
 [![CIP-113](https://img.shields.io/badge/CIP--113-programmable%20tokens-0033AD.svg)](spec/cip113.md)
@@ -28,6 +28,7 @@ Built for the Cardano DevX Hackathon (Dec 2026) on **cardano-init** and
 
 **Contents:** [Try it](#try-it-in-two-minutes) · [How a note works](#how-a-note-works) ·
 [Architecture](#architecture) · [Security model](#security-model) ·
+[What is simulated](#what-is-simulated) ·
 [Hackathon requirements](#hackathon-requirements) · [Build and test](#build-and-test) ·
 [Run it yourself](#run-it-yourself) · [Preprod deployment](#preprod-deployment) ·
 [Repository](#repository) · [Roadmap](#roadmap)
@@ -119,6 +120,8 @@ sequenceDiagram
 | [`off-chain/`](off-chain) | TypeScript, MeshJS v2, `@contracts-library/meshjs` | Transaction builders and queries shared by the app, the scripts and the tests; deploy, demo, devnet e2e |
 | [`frontend/`](frontend) | Vite, TypeScript, CIP-30, Vercel functions | The web app, a Blockfrost proxy that keeps the key server-side, and testnet self-serve KYC |
 | [`landing/`](landing) | Vite, React, Three.js | Marketing site at joinmeridian.xyz |
+| [`mobile/`](mobile) | Expo, React Native | iOS investor app: the key is created on the phone and signs behind Face ID |
+| [`backend/`](backend) | Hono, SQLite, TypeScript | API for the mobile app: company profiles, portfolio, unsigned transactions, testnet onboarding |
 | [`devnet/`](devnet) | Yaci DevKit | Ephemeral local chain for `just test` |
 | [`spec/`](spec) | Markdown | Protocol specification: state, actions, invariants, threat model |
 
@@ -232,6 +235,22 @@ no transaction per investor.
 
 ---
 
+## What is simulated
+
+The notes, units, vaults, reserve, allow-list and collateral are real transactions on
+Cardano preprod. These parts stand in for services a testnet demo cannot have:
+
+| Part | In the demo | In production |
+|---|---|---|
+| Stablecoin | Test USDCx that anyone can mint | USDCx or another regulated stablecoin |
+| KYC | No identity is checked. The web app and the mobile backend add the wallet to the on-chain allow-list with a testnet admin key | A KYC provider signs attestations |
+| Mobile ID photos and face scan | The screens are paced by time; nothing is verified | The KYC provider's SDK |
+| Mobile companies | Sample profiles and figures. The ones raising are linked to real preprod notes; the rest are display only | Profiles supplied by verified issuers |
+| Mobile demo payouts | `npm run demo-payout` (backend) records a payment that is collected as freshly minted test dollars, because those notes are still raising. Real claims go through the vault | Vault claims only |
+| Withdraw to Apple Wallet | The test dollars go back to Meridian's test wallet | A card off-ramp |
+
+---
+
 ## Hackathon requirements
 
 | Requirement | Where |
@@ -268,6 +287,10 @@ just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a
   deadline (units burned) → the issuer releases that note's collateral → past `recovery`,
   the first note's trucks are seized into the trustee.
 
+> Without `yaci-devkit` on the PATH, `just test` skips the devnet e2e and still passes. Set
+> `CARDANO_INIT_REQUIRE_DEVNET=1` to fail instead. The e2e takes several minutes: it waits
+> for real deadlines.
+
 > If your shell exports `NODE_ENV=production`, prefix commands with `NODE_ENV=` so npm
 > installs dev dependencies.
 
@@ -293,6 +316,16 @@ commands work against a local devnet started with `just -f devnet/Justfile dev`.
 ```bash
 cp frontend/.env.example frontend/.env.local   # a Blockfrost project id, Demeter Blockfrost key or Koios token
 just -f frontend/Justfile dev                  # http://localhost:5173, connect Lace/Eternl on preprod
+```
+
+**iOS app:** start the API, then the app; see [`backend/README.md`](backend/README.md) and
+[`mobile/README.md`](mobile/README.md).
+
+```bash
+cp backend/.env.example backend/.env.local     # a chain provider and the testnet admin mnemonic
+just -f backend/Justfile install
+just -f backend/Justfile dev                   # http://localhost:8787
+just -f mobile/Justfile web                    # browser preview at http://localhost:8081
 ```
 
 **Hosting (Vercel):** `frontend/` and `landing/` are two Vercel projects deployed from
@@ -349,6 +382,8 @@ on-chain/    Aiken: validators/meridian.ak (Meridian), validators/meridian_units
 off-chain/   MeshJS: src/meridian.ts (builders and queries), src/cip113/ (CIP-113 core and units), deploy.ts, demo.ts, e2e test
 frontend/    Web app (Vite, TypeScript, CIP-30 wallets) + Vercel functions in api/ (Blockfrost proxy, testnet KYC)
 landing/     Marketing site (Vite, React, Three.js)
+mobile/      iOS investor app (Expo, React Native)
+backend/     API for the mobile app (Hono, SQLite)
 devnet/      Yaci DevKit: ephemeral devnet for `just test`
 spec/        Protocol specification (source of truth)
 blueprint/   CIP-57 blueprint (built from on-chain)
@@ -377,4 +412,4 @@ Aiken stdlib, MeshJS, Yaci DevKit, blakejs. All Apache-2.0 / MIT.
 
 ## License
 
-Apache-2.0
+[Apache-2.0](LICENSE)

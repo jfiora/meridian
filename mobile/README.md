@@ -5,9 +5,13 @@ Expo (React Native) app for investors, iOS only. Colors and type come from
 [`DESIGN.md`](DESIGN.md). The app was redesigned in code (December 2026) and is
 ahead of the Figma file **Meridian — Investor app**.
 
-**Status:** clickable prototype with sample data (`src/data/mock.ts`). No chain
-access, no real wallet and no real signing yet: investing and claiming update an
-in-memory store that resets when the app reloads.
+**Status:** works on Cardano preprod through the Meridian API in
+[`../backend`](../backend/README.md), which has to be running. The wallet is a real
+key on the phone; investing, collecting, adding and withdrawing test dollars are
+signed transactions. The ID photos, the face scan, the sample companies' figures and
+the Apple Wallet withdrawal are simulated (see
+[What is simulated](../README.md#what-is-simulated)). Refunds exist in the API but
+have no screen yet; use the web app for them.
 
 ## Preview it in the browser (fastest)
 
@@ -67,21 +71,9 @@ src/app/            routes (Expo Router): every file is a screen
   note/[id], invest/[id], review/[id], invested/[id]   invest flow
   position/[id], claimed, profile
 src/components/     ui.tsx (Button, Badge, Progress, Row, Card, Screen), cards.tsx, Icon.tsx
-src/data/           mock.ts (sample notes/positions), store.tsx (in-memory state)
+src/data/           store.tsx (state from the API), photos.ts, kyc.ts
 src/theme.ts        Meridian tokens (Quantum theme)
 ```
-
-## Next steps
-
-1. **Real data (preprod):** read vaults, positions and pending payouts with the
-   off-chain library (`listVaults`, `findPositions`, `pendingPayout`,
-   `fetchCompany`) behind a small API or directly with Koios/Blockfrost.
-2. **Embedded wallet and signing:** needs a development build (`eas build
-   --profile development`), since Expo Go doesn't include the wallet SDK and
-   doesn't support Face ID. Installing a dev build on an iPhone requires an
-   Apple Developer account.
-3. **Transactions:** Buy, Claim, Refund and Transfer, built with the off-chain
-   parts functions and signed by the embedded wallet.
 
 ## Backend and wallet
 
