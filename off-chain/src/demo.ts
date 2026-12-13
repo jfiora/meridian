@@ -43,6 +43,7 @@ const explorer = (h: string) =>
   env.env.provider.kind === "yaci" ? h : `https://${network}.cardanoscan.io/transaction/${h}`;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fmt = (n: bigint) => `${(Number(n) / 1e6).toLocaleString("en-US")} USDCx`;
+const DAY = 86_400_000;
 const USDCX = Buffer.from("USDCx").toString("hex");
 const TRUCK = Buffer.from("TRUCK").toString("hex");
 
@@ -157,9 +158,11 @@ async function runStory(resumeId?: string) {
     maxUnits: 2_500n, // a $250,000 note
     capBps: 11_000n,
     reserveBps: 500n, // 5% held back as a reserve
-    maturity: now + 15 * 60_000,
-    recovery: now + 30 * 60_000,
-    fundingDeadline: now + 10 * 60_000,
+    // Real-world terms, so the note stays "Repaying" while people look at the demo.
+    // The default path (Seize) is covered by the devnet e2e test.
+    maturity: now + 365 * DAY,
+    recovery: now + 395 * DAY,
+    fundingDeadline: now + 7 * DAY,
   };
   let noteId: string;
   if (resumeId) {
