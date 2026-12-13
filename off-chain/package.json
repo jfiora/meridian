@@ -1,7 +1,7 @@
 {
   "name": "cardano-tokenised-revenue-shares-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard bindings for cardano-tokenised-revenue-shares — importable as a library",
+  "description": "Meridian off-chain library: transaction builders, queries and deployment for revenue-share notes on Cardano",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

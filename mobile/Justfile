@@ -1,5 +1,5 @@
 # Mobile (Expo / React Native) — Meridian investor app, iOS. Design rules: DESIGN.md.
-# Standalone: sample data only for now; it doesn't read other components yet.
+# Data and transactions come from the API in ../backend (see README.md).
 
 _install:
     @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi

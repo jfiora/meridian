@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  on-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g @aiken-lang/aiken@1.1.24
+      - run: aiken check
+        working-directory: on-chain
+      - name: The committed blueprint matches the validators
+        run: |
+          (cd on-chain && aiken build)
+          git diff --exit-code on-chain/plutus.json
+          cmp on-chain/plutus.json blueprint/plutus.json
+
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Off-chain library
+        run: npm ci && npm run build && npm test
+        working-directory: off-chain
+      - name: Web app
+        run: npm ci && npm run build && node --test tests/*.test.mjs
+        working-directory: frontend
+      - name: Landing
+        run: npm ci && npm run build
+        working-directory: landing
+      - name: Mobile API
+        run: npm ci && npm run typecheck
+        working-directory: backend
+      - name: Mobile app
+        run: npm ci && npm run typecheck && npm run lint
+        working-directory: mobile
