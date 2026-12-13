@@ -339,20 +339,20 @@ self-serve KYC.
 
 | | |
 |---|---|
-| Meridian script hash = **note NFT policy id** | `3cedb0d4fd820972681fba216e9344ba2a8f9b6bf48b516e843968b1` |
-| Meridian address (vaults & collateral pledges) | `addr_test1wq7wmvx5lkpqjungr7azzm5ngjaz4rumd06gk5twssuk3vg6cqtnu` |
+| Meridian script hash = **note NFT policy id** | `91a315daae101159e34ebf4f7a1694c92e260efcb41b996de999796e` |
+| Meridian address (vaults & collateral pledges) | `addr_test1wzg6x9w64cgpzk0rf6l577skjnyjufswlj6phxtdaxvhjmsfgpwcq` |
 | Vesting script hash (ContractsLibrary v0.2.0) | `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
-| Settings policy id / token name | `c018c5f66233daeae65612f66770a2ff9b4c93877cd07b2a16d61a8d` / `73657474696e6773` |
-| Settings address | `addr_test1wrqp330kvgea46hx2cf0vems5tleknynsa7dq7e2zmtp4rgqrqyd7` |
-| Treasury / trustee (Smart wallet) policy id / token name | `80054e54b79ff6c6b9f21c19ca1710919a4f217557831dc0e9d5dbe2` / `7472656173757279` |
-| Treasury / trustee address | `addr_test1wzqq2nj5k70ld34e7gwpnjshzzge5nepw4tcx8wqa82ahcswps3ar` |
-| Investor allow-list (Settings) policy id / token name | `8a046424cffc6806da078795b84e1949eb898d53e1677d83aeffc5cb` / `73657474696e6773` |
-| Investor allow-list address | `addr_test1wz9qgepyel7xspk6q7retwzwr9y7hzvd20skwlvr4mlutjc2zzz6j` |
-| **Note units policy id (CIP-113 programmable token)** | `27d7bdc08b75ceebac5f52bca922abe47d5b7c3648b000e42349d38a` |
-| CIP-113 Programmable Logic Base (holdings) | `a75776e693e83fec1796cde8260e32e5c8bee2207f19a1b3df138722` |
-| CIP-113 registry node policy | `cc22922252bec66cf8262e2b6628b7ecd41f5f36e31751f03ec3b52f` |
-| CIP-113 protocol params policy | `930a345576b87356d8b238610937c5516be01b5c64550e52a957e260` |
-| Meridian units issuance / transfer logic | `94667e12109bda74413a43571d6229c57a267ffd62ae6c396e499164` / `b8d376c44aa0d0c3f5faf3f365fe5789133bbaf258e597d35c0e5a14` |
+| Settings policy id / token name | `47f023aac382e4e67fe43f8ddc57e58832aaf04093cde18caf7fc037` / `73657474696e6773` |
+| Settings address | `addr_test1wprlqga2cwpwfenluslcmhzhukyr92hsgzfumcvv4aluqdc42l6j2` |
+| Treasury / trustee (Smart wallet) policy id / token name | `58aee05b137995003cfef9d6fc55166a72bed73cf7767afc2b97ed90` / `7472656173757279` |
+| Treasury / trustee address | `addr_test1wpv2aczmzdue2qpulmuadlz4ze4890kh8nmhv7hu9wt7myqsyp8u8` |
+| Investor allow-list (Settings) policy id / token name | `9d67e3bfbaa5587b4afb33bce65e2934788feab8c6d3285326e780ed` / `73657474696e6773` |
+| Investor allow-list address | `addr_test1wzwk0calh2j4s762lvemeej79y683rl2hrrdx2znymncpmgvhuea6` |
+| **Note units policy id (CIP-113 programmable token)** | `f709793ede31a85e35da90c664c51e83f19230bfd5feb1537ce6a045` |
+| CIP-113 Programmable Logic Base (holdings) | `f4bb46df2868c2fdb08168de848b0d9a543a87b4a5dbaa23657e1963` |
+| CIP-113 registry node policy | `605a9d10111eb893f1334f1bb1d40dfd23f701439786bd868a7b1be5` |
+| CIP-113 protocol params policy | `405f712cdfe0270099632b46a5744edbbdb390abddd33ece9d2ac22d` |
+| Meridian units issuance / transfer logic | `5e80961d1c9f2617a5879fff2f8abf721002d173526648d6f204df1a` / `d8a0476e9cc4c177e09e27d85ab12d94be3ef41cffd36d322f08cdb4` |
 | Fees | issue 150 bps (½ at close, ½ at repayment) · payout 50 bps |
 | Test USDCx policy id (demo) | `2495f84e83f9194282688bcd1293197c40dbd962cdbb85e340ed3e2d` |
 

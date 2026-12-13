@@ -3,7 +3,7 @@ export const LANDING_COPY = {
     title: "Meridian — Programmable Revenue-Backed Notes on Cardano",
     description:
       "Non-dilutive growth capital for B2B software companies and real cashflow yield for stablecoin allocators, settled on Cardano.",
-    notePolicyId: "3cedb0d4fd820972681fba216e9344ba2a8f9b6bf48b516e843968b1",
+    notePolicyId: "91a315daae101159e34ebf4f7a1694c92e260efcb41b996de999796e",
     githubRepo: "jfiora/meridian",
     twitterHandle: "@MeridianOnADA",
   },
@@ -196,7 +196,7 @@ export const LANDING_COPY = {
   footer: {
     tagline: "Programmable revenue-backed notes on Cardano.",
     networkLine:
-      "Running on Cardano Preprod · Note Policy: 3cedb0d4fd820972681fba216e9344ba2a8f9b6bf48b516e843968b1",
+      "Running on Cardano Preprod · Note Policy: 91a315daae101159e34ebf4f7a1694c92e260efcb41b996de999796e",
     disclaimer:
       "Illustrative protocol demonstration on Cardano Preprod. Does not constitute an offer to sell or a solicitation to buy securities or financial instruments.",
   },
