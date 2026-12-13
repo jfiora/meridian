@@ -158,6 +158,9 @@ export const FOOTER_COLUMNS: readonly FooterColumnData[] = [
   },
   {
     heading: "Follow",
-    links: [{ href: X_URL, label: "@MeridianOnADA", external: true }],
+    links: [
+      { href: X_URL, label: "@MeridianOnADA", external: true },
+      { href: "/deck/", label: "Pitch Deck", external: true },
+    ],
   },
 ];
