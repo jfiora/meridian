@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meridian — Programmable Revenue-Backed Notes on Cardano</title>
+    <meta
+      name="description"
+      content="Non-dilutive growth capital for B2B companies and real cashflow yield for stablecoin allocators, settled on Cardano. Illustrative example, not an offer."
+    />
+    <link rel="icon" href="../brand/icons/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap"
+    />
+    <link rel="stylesheet" href="../brand/tokens/tokens.css" />
+    <link rel="stylesheet" href="./deck.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body>
+    <div class="deck" data-scene="hero">
+      <div class="ambient" aria-hidden="true"></div>
+      <canvas class="hero-world" aria-hidden="true"></canvas>
+
+      <header class="topbar">
+        <a class="logo-link" href="#1" aria-label="Meridian — Back to slide 1">
+          <img
+            class="logo"
+            src="../brand/logo/svg/meridian-horizontal-dark.svg"
+            alt="Meridian"
+            width="140"
+            height="50"
+          />
+        </a>
+        <div class="partner-lockup" aria-label="Input Output Group × AlwaysTrue">
+          <img
+            class="partner-logo partner-iog"
+            src="./assets/iog-logo.svg"
+            alt="Input Output"
+            width="140"
+            height="23"
+          />
+          <span class="partner-x" aria-hidden="true">×</span>
+          <img
+            class="partner-logo partner-at"
+            src="./assets/alwaystrue-logo.svg"
+            alt="AlwaysTrue"
+            width="134"
+            height="29"
+          />
+        </div>
+      </header>
+
+      <main id="slides">
+        <!-- 01 · HERO (Matches landing HeroSection + Three.js particle globe) -->
+        <section class="slide is-active" data-layout="hero" aria-labelledby="s1-title">
+          <div class="slide-inner hero-inner">
+            <div class="hero-copy">
+              <p class="eyebrow font-mono" data-animate>
+                On-chain revenue financing · Built on Cardano
+              </p>
+              <h1 id="s1-title" data-animate>
+                Tomorrow’s revenue.<br />Today’s capital.
+              </h1>
+              <p class="hero-lede" data-animate>
+                Meridian connects recurring-revenue B2B software companies with private stablecoin
+                liquidity through programmable revenue-backed notes. Non-dilutive growth capital for
+                founders. Real cashflow yield for allocators — settled on-chain without middlemen.
+              </p>
+              <ul class="hero-highlights" data-animate aria-label="Protocol highlights">
+                <li class="hero-highlight">
+                  <span class="hero-highlight-value gold mer-figure">1.10×</span>
+                  <span class="hero-highlight-label">Target Note Cap (Illustrative)</span>
+                </li>
+                <li class="hero-highlight">
+                  <span class="hero-highlight-value mer-figure">0%</span>
+                  <span class="hero-highlight-label">Equity Dilution</span>
+                </li>
+                <li class="hero-highlight">
+                  <span class="hero-highlight-value">Non-Custodial</span>
+                  <span class="hero-highlight-label">Linear Vesting Reserve</span>
+                </li>
+                <li class="hero-highlight">
+                  <span class="hero-highlight-value">Cardano Preprod</span>
+                  <span class="hero-highlight-label">Live Verifiable Settlement</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- 02 · OPPORTUNITY & MARKET GAP -->
+        <section class="slide" data-layout="gap" aria-labelledby="s2-title">
+          <div class="slide-inner gap-grid">
+            <div class="gap-copy">
+              <p class="eyebrow font-mono" data-animate>02 · Market &amp; Opportunity</p>
+              <h1 id="s2-title" data-animate>A $4.8B market.<br />An open rail.</h1>
+              <p class="kicker" data-animate>
+                Revenue-based financing is expanding rapidly for recurring-revenue SMBs — while
+                Cardano’s RWA &amp; tokenization category still scores 42.5 / 100.
+              </p>
+              <div class="icp-pair" data-animate>
+                <article class="card">
+                  <p class="card-kicker font-mono">Issuers · Supply</p>
+                  <h3>B2B SaaS &amp; recurring SMBs</h3>
+                  <p>
+                    $50k–$500k MRR companies seeking fast, non-dilutive growth capital without
+                    equity loss or personal guarantees.
+                  </p>
+                </article>
+                <article class="card">
+                  <p class="card-kicker font-mono">Allocators · Demand</p>
+                  <h3>Stablecoin treasuries &amp; credit</h3>
+                  <p>
+                    DAO treasuries, family offices &amp; accredited desks seeking short-duration
+                    real-world cashflow yield over token emissions.
+                  </p>
+                </article>
+              </div>
+              <p class="source" data-animate>
+                Sources: AlphaGrowth Cardano DeFi Ecosystem Audit (RWA &amp; tokenization: 42.5 /
+                100); Allied Market Research (global RBF market, ~$4.8B, ~40%+ CAGR).
+              </p>
+            </div>
+            <div class="rose" data-animate>
+              <svg viewBox="0 0 280 280" role="img" aria-label="Cardano RWA score 42.5 out of 100">
+                <circle
+                  cx="140"
+                  cy="140"
+                  r="108"
+                  fill="none"
+                  stroke="#34313D"
+                  stroke-width="2"
+                />
+                <circle
+                  cx="140"
+                  cy="140"
+                  r="122"
+                  fill="none"
+                  stroke="#6F687E"
+                  stroke-opacity="0.35"
+                  stroke-width="1"
+                  stroke-dasharray="2 6"
+                />
+                <path
+                  data-draw
+                  d="M140 32 A108 108 0 0 1 189 236.2"
+                  fill="none"
+                  stroke="#B7B1CB"
+                  stroke-width="3.5"
+                  stroke-linecap="round"
+                />
+                <circle data-pop cx="189" cy="236.2" r="5.5" fill="#E3A04A" />
+              </svg>
+              <div class="rose-label">
+                <p class="giant mer-figure"><span data-count="42.5" data-decimals="1">42.5</span><small>/100</small></p>
+                <span class="rose-sub font-mono">Cardano RWA Score</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 03 · WHY ON-CHAIN (WEB2 LESSON) -->
+        <section class="slide" data-layout="origin" aria-labelledby="s3-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>03 · Why On-Chain</p>
+            <h1 id="s3-title" data-animate>The site died.<br />The note did not.</h1>
+            <p class="kicker" data-animate>
+              Mainvest proved retail and private demand for revenue-share notes — and proved why a
+              centralized operator is a single point of failure.
+            </p>
+            <div class="origin" data-animate>
+              <div>
+                <p class="origin-kicker font-mono">What Web2 proved</p>
+                <ul class="shock">
+                  <li>
+                    <span class="num mer-figure" data-count="40" data-prefix="$" data-suffix="M+">$40M+</span>
+                    <span>deployed into SMB notes</span>
+                  </li>
+                  <li>
+                    <span class="num mer-figure" data-count="30000" data-comma="true" data-suffix="+">30,000+</span>
+                    <span>active investors</span>
+                  </li>
+                  <li>
+                    <span class="num mer-figure" data-count="400" data-suffix="+">400+</span>
+                    <span>businesses funded</span>
+                  </li>
+                </ul>
+              </div>
+              <div class="rule">
+                <svg viewBox="0 0 960 28" preserveAspectRatio="none" aria-hidden="true">
+                  <path
+                    data-draw
+                    d="M0 14 H410"
+                    fill="none"
+                    stroke="#B7B1CB"
+                    stroke-width="2"
+                    vector-effect="non-scaling-stroke"
+                  />
+                  <path
+                    d="M550 14 H960"
+                    fill="none"
+                    stroke="#E07A68"
+                    stroke-width="2"
+                    stroke-dasharray="3 7"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+                <span class="rule-date mer-figure font-mono">14 Jun 2024 · Portal Closed</span>
+              </div>
+              <div>
+                <p class="origin-kicker is-risk font-mono">What broke</p>
+                <ul class="miss">
+                  <li><span class="mark no" aria-hidden="true"></span>The operator collected cash</li>
+                  <li><span class="mark no" aria-hidden="true"></span>A bank partner held custody</li>
+                  <li><span class="mark no" aria-hidden="true"></span>The website was the payment pipe</li>
+                </ul>
+              </div>
+            </div>
+            <p class="source" data-animate>
+              <a href="https://mainvest.com/" target="_blank" rel="noreferrer">Mainvest</a> closure
+              notice, 14 Jun 2024 ·
+              <a
+                href="https://www.crowdfundinsider.com/2024/05/225317-funding-portal-mainvest-to-cease-crowdfunding-operations/"
+                target="_blank"
+                rel="noreferrer"
+                >Crowdfund Insider</a
+              >, 20 May 2024. The legal agreements stayed enforceable, but the servicing pipe vanished.
+            </p>
+          </div>
+        </section>
+
+        <!-- 04 · SOLUTION -->
+        <section class="slide" data-layout="path" aria-labelledby="s4-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>04 · Solution</p>
+            <h1 id="s4-title" data-animate>The vault collects.</h1>
+            <p class="kicker" data-animate>
+              Each note operates inside an isolated, non-custodial Cardano vault. Capital, reserves,
+              and payouts follow deterministic on-chain code — outliving any front-end operator.
+            </p>
+            <ol class="path" data-animate>
+              <li>
+                <span class="node mer-figure" data-pop>01</span>
+                <strong>Fund</strong>
+                <small>KYC’d allocators fund in stablecoins and mint CIP-113 note units</small>
+              </li>
+              <li>
+                <span class="node mer-figure" data-pop>02</span>
+                <strong>Close</strong>
+                <small>Net capital disburses; 5% reserve locks in linear vesting until maturity</small>
+              </li>
+              <li>
+                <span class="node mer-figure" data-pop>03</span>
+                <strong>Split &amp; Claim</strong>
+                <small>Every revenue deposit accrues pro-rata (O(1)); holders claim anytime</small>
+              </li>
+              <li>
+                <span class="node mer-figure" data-pop>04</span>
+                <strong>End</strong>
+                <small>Vault stops automatically at 1.10× cap; pledged collateral releases</small>
+              </li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- 05 · THE INSTRUMENT & RISK BOUNDARIES -->
+        <section class="slide" data-layout="figures" aria-labelledby="s5-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>05 · The Instrument</p>
+            <h1 id="s5-title" data-animate>Three rules. One datum.</h1>
+            <p class="kicker" data-animate>
+              Every contractual parameter is written directly into the vault datum at issuance.
+            </p>
+            <ul class="figures" data-animate>
+              <li>
+                <span class="num mer-figure">0%</span>
+                <strong>Equity dilution</strong>
+                <small>Founders keep ownership, governance, and board seats.</small>
+              </li>
+              <li class="is-gold">
+                <span class="num mer-figure is-gold">1.10×</span>
+                <strong>Contractual cap</strong>
+                <small>Repayments stop automatically once holders receive 1.10× principal.</small>
+              </li>
+              <li>
+                <span class="num mer-figure">5%</span>
+                <strong>Reserve + collateral pledge</strong>
+                <small>Linear vesting buffer streams to vault; unpaid past recovery triggers trustee seizure.</small>
+              </li>
+            </ul>
+            <p class="risk" data-animate>
+              Risk disclosure: The 5% reserve is a downside buffer, not insurance. Realized return
+              depends on underlying business revenue.
+            </p>
+            <p class="source" data-animate>
+              Illustrative Acme baseline: $250,000 raise → $275,000 cap, 12% monthly revenue share,
+              5% reserve ($12,500), 2 tokenized trucks pledged. Zero protocol token.
+            </p>
+          </div>
+        </section>
+
+        <!-- 06 · ARCHITECTURE -->
+        <section class="slide" data-layout="tiles" aria-labelledby="s6-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>06 · Architecture</p>
+            <h1 id="s6-title" data-animate>Composed, then ours.</h1>
+            <p class="kicker" data-animate>
+              One custom Aiken multi-validator composed cleanly with audited Cardano standards.
+            </p>
+            <ul class="tiles" data-animate>
+              <li class="ours">
+                <span class="tile-kicker font-mono">Aiken · Ours</span>
+                <div>
+                  <strong>The Vault</strong>
+                  <p>Multi-validator (mint, spend, withdraw, publish) with O(1) reward-per-unit accumulator.</p>
+                </div>
+              </li>
+              <li>
+                <span class="tile-kicker font-mono">CIP-113</span>
+                <div>
+                  <strong>Programmable Units</strong>
+                  <p>Transfer-restricted note tokens at the Programmable Logic Base — allow-list checked on every move.</p>
+                </div>
+              </li>
+              <li>
+                <span class="tile-kicker font-mono">ContractsLibrary</span>
+                <div>
+                  <strong>Audited Primitives</strong>
+                  <p>Linear Vesting (5% reserve), Settings ×3 (fees, allow-list, quorum), and M-of-N Smart Wallet treasury.</p>
+                </div>
+              </li>
+              <li>
+                <span class="tile-kicker font-mono">Surfaces</span>
+                <div>
+                  <strong>Web + iOS App</strong>
+                  <p>Zero-custody CIP-30 web dApp, native iOS investor app, and shared MeshJS transaction builders.</p>
+                </div>
+              </li>
+            </ul>
+            <p class="badge font-mono mer-figure" data-animate>
+              cardano-init · Plutus V3 · 64 Aiken &amp; E2E tests · Preprod live
+            </p>
+          </div>
+        </section>
+
+        <!-- 07 · COMPETITION (Centered container + aligned columns) -->
+        <section class="slide" data-layout="matrix" aria-labelledby="s7-title">
+          <div class="slide-inner matrix-inner">
+            <p class="eyebrow font-mono" data-animate>07 · Competition</p>
+            <h1 id="s7-title" data-animate>Three pipes. One note.</h1>
+            <div class="matrix" data-animate role="table" aria-label="Competitive comparison">
+              <div class="mx-corner"></div>
+              <div class="mx-name">Portals<small>Wefunder · Republic</small></div>
+              <div class="mx-name">RBF<small>Pipe · Clearco</small></div>
+              <div class="mx-name">Bonds<small>Equorum</small></div>
+              <div class="mx-name us head">Meridian<small>the note</small></div>
+
+              <div class="mx-label">Direct self-custodied note</div>
+              <div class="mx-cell"><span class="mark mid" aria-label="Partial"></span></div>
+              <div class="mx-cell"><span class="mark no" aria-label="No"></span></div>
+              <div class="mx-cell"><span class="mark yes" aria-label="Yes"></span></div>
+              <div class="mx-cell us"><span class="mark yes" aria-label="Yes"></span></div>
+
+              <div class="mx-label">Auto pro-rata revenue split</div>
+              <div class="mx-cell"><span class="mark no" aria-label="No"></span></div>
+              <div class="mx-cell"><span class="mark no" aria-label="No"></span></div>
+              <div class="mx-cell"><span class="mark yes" aria-label="Yes"></span></div>
+              <div class="mx-cell us"><span class="mark yes" aria-label="Yes"></span></div>
+
+              <div class="mx-label">Outlives the operator</div>
+              <div class="mx-cell"><span class="mark no" aria-label="No"></span></div>
+              <div class="mx-cell"><span class="mark no" aria-label="No"></span></div>
+              <div class="mx-cell"><span class="mark yes" aria-label="Yes"></span></div>
+              <div class="mx-cell us"><span class="mark yes" aria-label="Yes"></span></div>
+
+              <div class="mx-label">Stops automatically at cap</div>
+              <div class="mx-cell"><span class="mark yes" aria-label="Yes"></span></div>
+              <div class="mx-cell"><span class="mark yes" aria-label="Yes"></span></div>
+              <div class="mx-cell"><span class="mark mid" aria-label="Partial"></span></div>
+              <div class="mx-cell us"><span class="mark yes" aria-label="Yes"></span></div>
+
+              <div class="mx-label">On-chain reserve &amp; pledge</div>
+              <div class="mx-cell"><span class="mark mid" aria-label="Partial"></span></div>
+              <div class="mx-cell"><span class="mark no" aria-label="No"></span></div>
+              <div class="mx-cell"><span class="mark mid" aria-label="Partial"></span></div>
+              <div class="mx-cell us"><span class="mark yes" aria-label="Yes"></span></div>
+
+              <div class="mx-label foot">KYC verified on transfer</div>
+              <div class="mx-cell foot"><span class="mark mid" aria-label="Partial"></span></div>
+              <div class="mx-cell foot"><span class="mark no" aria-label="No"></span></div>
+              <div class="mx-cell foot"><span class="mark no" aria-label="No"></span></div>
+              <div class="mx-cell us foot"><span class="mark yes" aria-label="Yes"></span></div>
+            </div>
+            <p class="caption" data-animate>
+              Mainvest closed 14 Jun 2024; Wefunder and Republic remain off-chain portals; Pipe and
+              Clearco run closed balance-sheet RBF; Equorum focuses on DeFi bonds on testnet. A dash
+              marks partial support, not a yes.
+            </p>
+          </div>
+        </section>
+
+        <!-- 08 · BUSINESS MODEL & UNIT ECONOMICS (Consolidated from 3 fee slides) -->
+        <section class="slide" data-layout="model" aria-labelledby="s8-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>08 · Business Model &amp; Unit Economics</p>
+            <h1 id="s8-title" data-animate>Aligned with repayment.</h1>
+            <p class="kicker" data-animate>
+              The issuer pays all fees. Investors pay $0. Meridian earns its full take only when
+              holders reach the cap.
+            </p>
+
+            <div class="fee-grid" data-animate>
+              <article class="fee-card">
+                <span class="tile-kicker font-mono">01 · At Funding Close</span>
+                <div class="fee-head">
+                  <span class="fee-rate mer-figure">0.75%</span>
+                  <span class="fee-usd mer-figure">$1,875</span>
+                </div>
+                <p>
+                  Half of the 1.50% origination fee, routed atomically to the M-of-N treasury on
+                  closing day.
+                </p>
+              </article>
+
+              <article class="fee-card">
+                <span class="tile-kicker font-mono">02 · On Every Deposit</span>
+                <div class="fee-head">
+                  <span class="fee-rate mer-figure">0.50%</span>
+                  <span class="fee-usd mer-figure">$1,319</span>
+                </div>
+                <p>
+                  Recurring settlement fee on revenue inflows: <strong>99.50</strong> to holders,
+                  <strong>0.50</strong> to treasury (~$132/mo per active note).
+                </p>
+              </article>
+
+              <article class="fee-card is-gold">
+                <span class="tile-kicker font-mono">03 · At 1.10× Cap</span>
+                <div class="fee-head">
+                  <span class="fee-rate is-gold mer-figure">0.75%</span>
+                  <span class="fee-usd is-gold mer-figure">$1,875</span>
+                </div>
+                <p>
+                  Performance-aligned completion fee.
+                  <span class="inline-risk">If unpaid, this revenue is $0.</span>
+                </p>
+              </article>
+            </div>
+
+            <div class="unit-strip" data-animate>
+              <div class="unit-split">
+                <p class="unit-label font-mono">Closing Day Flow · $250,000 Illustrative Note</p>
+                <div
+                  class="split-bar"
+                  role="img"
+                  aria-label="Of 250,000, the issuer receives 235,625, the reserve holds 12,500, and the protocol takes 1,875"
+                >
+                  <span class="seg issuer"></span>
+                  <span class="seg reserve"></span>
+                  <span class="seg fee"></span>
+                </div>
+                <ul class="split-key">
+                  <li><i class="swatch issuer"></i>$235,625 <em>issuer (94.25%)</em></li>
+                  <li><i class="swatch reserve"></i>$12,500 <em>vesting reserve (5%)</em></li>
+                  <li><i class="swatch fee"></i>$1,875 <em>close fee (0.75%)</em></li>
+                </ul>
+              </div>
+              <div class="unit-kpis">
+                <div>
+                  <span class="kpi-val is-gold mer-figure" data-count="5069" data-prefix="$" data-comma="true">$5,069</span>
+                  <span class="kpi-lbl">Revenue / repaid note</span>
+                </div>
+                <div>
+                  <span class="kpi-val mer-figure" data-count="2.03" data-decimals="2" data-suffix="%">2.03%</span>
+                  <span class="kpi-lbl">Blended take rate</span>
+                </div>
+                <div>
+                  <span class="kpi-val mer-figure">2–3×</span>
+                  <span class="kpi-lbl">Repeat issuer LTV</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 09 · FINANCIAL MODEL & EXPONENTIAL BREAK-EVEN -->
+        <section class="slide" data-layout="chart" aria-labelledby="s9-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>09 · Financial Model &amp; Break-Even</p>
+            <h1 id="s9-title" data-animate>Compounding book. Month 8 break-even.</h1>
+            <p class="kicker" data-animate>
+              Exponential issuer acquisition stacks recurring 0.50% deposit fees and 0.75% cap fees
+              across all active notes.
+            </p>
+
+            <div class="chart-wrap" data-animate>
+              <svg
+                viewBox="0 0 1000 340"
+                role="img"
+                aria-label="Illustrative Year 1 projection: monthly issuers compound from 1 in January to 19 in December. Active book reaches 60 notes. Total monthly revenue grows exponentially from $1,875 to $45,415, crossing the $12,000 monthly operating desk in August (Month 8) and reaching cumulative break-even in November (Month 11)."
+              >
+                <defs>
+                  <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#9D8AD5" stop-opacity="0.34" />
+                    <stop offset="100%" stop-color="#9D8AD5" stop-opacity="0.02" />
+                  </linearGradient>
+                </defs>
+
+                <!-- Horizontal grid -->
+                <g stroke="#34313D" stroke-width="1">
+                  <line x1="84" y1="28" x2="964" y2="28" />
+                  <line x1="84" y1="88" x2="964" y2="88" />
+                  <line x1="84" y1="148" x2="964" y2="148" />
+                  <line x1="84" y1="208" x2="964" y2="208" />
+                </g>
+
+                <!-- Axes -->
+                <line x1="84" y1="20" x2="84" y2="268" stroke="#6F687E" stroke-width="1.2" />
+                <line x1="84" y1="268" x2="964" y2="268" stroke="#6F687E" stroke-width="1.2" />
+
+                <!-- Shaded area under total revenue -->
+                <path
+                  class="chart-area"
+                  d="M84.0 258.6 C110.7 258.4, 137.3 258.4, 164.0 258.0 C190.7 257.6, 217.3 248.7, 244.0 247.9 C270.7 247.2, 297.3 247.4, 324.0 246.6 C350.7 245.8, 377.3 239.6, 404.0 235.9 C430.7 232.2, 457.3 228.5, 484.0 224.6 C510.7 220.7, 537.3 217.7, 564.0 212.6 C590.7 207.4, 617.3 198.1, 644.0 190.5 C670.7 182.9, 697.3 176.4, 724.0 167.1 C750.7 157.9, 777.3 146.1, 804.0 133.1 C830.7 120.1, 857.3 103.0, 884.0 87.7 C910.7 72.3, 937.3 56.5, 964.0 40.9 L964.0 268.0 L84.0 268.0 Z"
+                  fill="url(#revGrad)"
+                />
+
+                <!-- Operating desk threshold ($12,000 / mo) -->
+                <line
+                  x1="84"
+                  y1="208"
+                  x2="964"
+                  y2="208"
+                  stroke="#E07A68"
+                  stroke-width="2"
+                  stroke-dasharray="6 4"
+                />
+
+                <!-- Close-fee only baseline (dashed, shows cohort stacking lift) -->
+                <path
+                  d="M84.0 258.6 C110.7 258.6, 137.3 258.6, 164.0 258.6 C190.7 258.6, 217.3 249.2, 244.0 249.2 C270.7 249.2, 297.3 249.2, 324.0 249.2 C350.7 249.2, 377.3 243.0, 404.0 239.9 C430.7 236.8, 457.3 233.6, 484.0 230.5 C510.7 227.4, 537.3 225.3, 564.0 221.1 C590.7 217.0, 617.3 208.6, 644.0 202.4 C670.7 196.1, 697.3 191.1, 724.0 183.6 C750.7 176.1, 777.3 164.9, 804.0 155.5 C830.7 146.1, 857.3 138.1, 884.0 127.4 C910.7 116.7, 937.3 102.4, 964.0 89.9"
+                  fill="none"
+                  stroke="#6F687E"
+                  stroke-width="1.6"
+                  stroke-dasharray="4 4"
+                />
+
+                <!-- Total monthly revenue exponential curve (Close + 0.50% Deposits + 0.75% Cap) -->
+                <path
+                  data-draw
+                  d="M84.0 258.6 C110.7 258.4, 137.3 258.4, 164.0 258.0 C190.7 257.6, 217.3 248.7, 244.0 247.9 C270.7 247.2, 297.3 247.4, 324.0 246.6 C350.7 245.8, 377.3 239.6, 404.0 235.9 C430.7 232.2, 457.3 228.5, 484.0 224.6 C510.7 220.7, 537.3 217.7, 564.0 212.6 C590.7 207.4, 617.3 198.1, 644.0 190.5 C670.7 182.9, 697.3 176.4, 724.0 167.1 C750.7 157.9, 777.3 146.1, 804.0 133.1 C830.7 120.1, 857.3 103.0, 884.0 87.7 C910.7 72.3, 937.3 56.5, 964.0 40.9"
+                  fill="none"
+                  stroke="#9D8AD5"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                />
+
+                <!-- Break-even vertical drop lines -->
+                <line
+                  x1="644"
+                  y1="190.5"
+                  x2="644"
+                  y2="268"
+                  stroke="#E3A04A"
+                  stroke-opacity="0.7"
+                  stroke-dasharray="3 4"
+                />
+                <line
+                  x1="884"
+                  y1="87.7"
+                  x2="884"
+                  y2="268"
+                  stroke="#04A19B"
+                  stroke-opacity="0.7"
+                  stroke-dasharray="3 4"
+                />
+
+                <!-- Monthly dots -->
+                <g fill="#9D8AD5">
+                  <circle data-pop cx="84" cy="258.6" r="3.5" />
+                  <circle data-pop cx="164" cy="258.0" r="3.5" />
+                  <circle data-pop cx="244" cy="247.9" r="3.5" />
+                  <circle data-pop cx="324" cy="246.6" r="3.5" />
+                  <circle data-pop cx="404" cy="235.9" r="3.5" />
+                  <circle data-pop cx="484" cy="224.6" r="3.5" />
+                  <circle data-pop cx="564" cy="212.6" r="3.5" />
+                  <circle data-pop cx="724" cy="167.1" r="3.5" />
+                  <circle data-pop cx="804" cy="133.1" r="3.5" />
+                  <circle data-pop cx="964" cy="40.9" r="4.5" fill="#EEEAF4" />
+                </g>
+
+                <!-- Highlighted milestone dots with subtle living pulse -->
+                <circle class="pulse-ring pulse-gold" cx="644" cy="190.5" r="11" fill="none" stroke="#E3A04A" stroke-width="1.4" />
+                <circle class="pulse-ring pulse-teal" cx="884" cy="87.7" r="11" fill="none" stroke="#04A19B" stroke-width="1.4" />
+                <circle data-pop cx="644" cy="190.5" r="6" fill="#E3A04A" stroke="#141318" stroke-width="2" />
+                <circle data-pop cx="884" cy="87.7" r="6" fill="#04A19B" stroke="#141318" stroke-width="2" />
+
+                <!-- Axis & callout labels -->
+                <g fill="#9D97AF" font-size="11.5" font-family="Inter, Helvetica, sans-serif">
+                  <text x="74" y="32" text-anchor="end">$48k</text>
+                  <text x="74" y="92" text-anchor="end">$36k</text>
+                  <text x="74" y="152" text-anchor="end">$24k</text>
+                  <text x="74" y="212" text-anchor="end">$12k</text>
+                  <text x="74" y="272" text-anchor="end">$0</text>
+
+                  <!-- Months -->
+                  <text x="84" y="290" text-anchor="middle">Jan</text>
+                  <text x="164" y="290" text-anchor="middle">Feb</text>
+                  <text x="244" y="290" text-anchor="middle">Mar</text>
+                  <text x="324" y="290" text-anchor="middle">Apr</text>
+                  <text x="404" y="290" text-anchor="middle">May</text>
+                  <text x="484" y="290" text-anchor="middle">Jun</text>
+                  <text x="564" y="290" text-anchor="middle">Jul</text>
+                  <text x="644" y="290" text-anchor="middle" fill="#E3A04A" font-weight="600">Aug</text>
+                  <text x="724" y="290" text-anchor="middle">Sep</text>
+                  <text x="804" y="290" text-anchor="middle">Oct</text>
+                  <text x="884" y="290" text-anchor="middle" fill="#04A19B" font-weight="600">Nov</text>
+                  <text x="964" y="290" text-anchor="middle" fill="#EEEAF4" font-weight="600">Dec</text>
+
+                  <!-- Row 2: New issuers -->
+                  <text x="74" y="309" text-anchor="end" font-size="10.5" fill="#6F687E">New</text>
+                  <text x="84" y="309" text-anchor="middle">1</text>
+                  <text x="164" y="309" text-anchor="middle">1</text>
+                  <text x="244" y="309" text-anchor="middle">2</text>
+                  <text x="324" y="309" text-anchor="middle">2</text>
+                  <text x="404" y="309" text-anchor="middle">3</text>
+                  <text x="484" y="309" text-anchor="middle">4</text>
+                  <text x="564" y="309" text-anchor="middle">5</text>
+                  <text x="644" y="309" text-anchor="middle" fill="#E3A04A">7</text>
+                  <text x="724" y="309" text-anchor="middle">9</text>
+                  <text x="804" y="309" text-anchor="middle">12</text>
+                  <text x="884" y="309" text-anchor="middle" fill="#04A19B">15</text>
+                  <text x="964" y="309" text-anchor="middle" fill="#EEEAF4">19</text>
+
+                  <!-- Row 3: Active book -->
+                  <text x="74" y="326" text-anchor="end" font-size="10.5" fill="#6F687E">Active</text>
+                  <text x="84" y="326" text-anchor="middle">0</text>
+                  <text x="164" y="326" text-anchor="middle">1</text>
+                  <text x="244" y="326" text-anchor="middle">2</text>
+                  <text x="324" y="326" text-anchor="middle">4</text>
+                  <text x="404" y="326" text-anchor="middle">6</text>
+                  <text x="484" y="326" text-anchor="middle">9</text>
+                  <text x="564" y="326" text-anchor="middle">13</text>
+                  <text x="644" y="326" text-anchor="middle" fill="#E3A04A">18</text>
+                  <text x="724" y="326" text-anchor="middle">25</text>
+                  <text x="804" y="326" text-anchor="middle">34</text>
+                  <text x="884" y="326" text-anchor="middle" fill="#04A19B">46</text>
+                  <text x="964" y="326" text-anchor="middle" fill="#EEEAF4">60</text>
+                </g>
+
+                <!-- Direct curve annotations -->
+                <text x="98" y="199" fill="#E07A68" font-size="12" font-weight="500" font-family="Inter, Helvetica, sans-serif">
+                  Operating desk · $12,000 / mo
+                </text>
+                <text x="634" y="172" fill="#E3A04A" font-size="12" font-weight="600" font-family="Inter, Helvetica, sans-serif" text-anchor="end">
+                  Monthly break-even · $15.5k
+                </text>
+                <text x="870" y="74" fill="#04A19B" font-size="12" font-weight="600" font-family="Inter, Helvetica, sans-serif" text-anchor="end">
+                  Cumulative break-even · +$5.1k net
+                </text>
+                <text x="954" y="29" fill="#EEEAF4" font-size="12.5" font-weight="600" font-family="Inter, Helvetica, sans-serif" text-anchor="end">
+                  $45.4k / mo
+                </text>
+                <text x="960" y="132" fill="#9D97AF" font-size="11" font-family="Inter, Helvetica, sans-serif" text-anchor="end">
+                  Close-only ($35.6k)
+                </text>
+              </svg>
+
+              <div class="chart-footer">
+                <div class="chart-kpis">
+                  <div class="chart-kpi">
+                    <span class="kpi-val is-gold mer-figure">Month 8</span>
+                    <span class="kpi-lbl">Monthly break-even ($15.5k vs $12k)</span>
+                  </div>
+                  <div class="chart-kpi">
+                    <span class="kpi-val is-teal mer-figure">Month 11</span>
+                    <span class="kpi-lbl">Cumulative break-even (peak trough -$45.6k)</span>
+                  </div>
+                  <div class="chart-kpi">
+                    <span class="kpi-val mer-figure" data-count="545" data-prefix="$" data-suffix="k ARR">$545k ARR</span>
+                    <span class="kpi-lbl">Dec run-rate · 80 notes ($20M vol) · $182.5k Y1</span>
+                  </div>
+                </div>
+                <ul class="legend">
+                  <li><i class="swatch series"></i>Total revenue (close + 0.50% deposits + cap)</li>
+                  <li><i class="swatch close-only"></i>Close fee only</li>
+                  <li><i class="swatch risk"></i>Operating desk ($12k / mo)</li>
+                </ul>
+              </div>
+            </div>
+
+            <p class="source" data-animate>
+              Illustrative model, not a forecast: $250k avg note, ~10-mo avg payoff, 0% default
+              assumption, $12k/mo lean desk (core engineering, ops &amp; compliance). Defaults reduce
+              settlement and cap completion fees.
+            </p>
+          </div>
+        </section>
+
+        <!-- 10 · GO-TO-MARKET -->
+        <section class="slide" data-layout="gtm" aria-labelledby="s10-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>10 · Go-To-Market</p>
+            <h1 id="s10-title" data-animate>Two-sided wedge.<br />Zero cold start.</h1>
+            <p class="kicker" data-animate>
+              Partner-led issuer origination paired with Cardano-native stablecoin liquidity.
+            </p>
+
+            <div class="two-col" data-animate>
+              <article class="panel">
+                <p class="card-kicker font-mono">Supply · Issuer Origination</p>
+                <h3>Recurring-revenue SMBs &amp; SaaS</h3>
+                <ul class="clean-list">
+                  <li>
+                    <strong>Fractional CFOs &amp; accounting partners</strong> — warm deal flow from
+                    $50k–$500k MRR firms needing growth capital without dilution.
+                  </li>
+                  <li>
+                    <strong>Cardano &amp; LatAm founder networks</strong> — revenue-generating B2B
+                    teams already comfortable with stablecoin rails.
+                  </li>
+                  <li>
+                    <strong>Repeat-note flywheel</strong> — repaid issuers roll into larger second
+                    notes at near-zero CAC.
+                  </li>
+                </ul>
+              </article>
+
+              <article class="panel">
+                <p class="card-kicker font-mono">Demand · Stablecoin Liquidity</p>
+                <h3>Allocators seeking real cashflow</h3>
+                <ul class="clean-list">
+                  <li>
+                    <strong>DAO treasuries &amp; protocol desks</strong> — idle USDCx / USDM seeking
+                    short-duration (~10 mo) uncorrelated real-world yield.
+                  </li>
+                  <li>
+                    <strong>Private credit &amp; accredited investors</strong> — compliant onboarding
+                    via signed KYC/KYB and CIP-113 allow-listed positions.
+                  </li>
+                  <li>
+                    <strong>Web + iOS investor apps</strong> — transparent vault telemetry, one-tap
+                    claims, and Apple Wallet payouts.
+                  </li>
+                </ul>
+              </article>
+            </div>
+
+            <ol class="gtm-phases" data-animate>
+              <li>
+                <span class="phase-tag font-mono">Phase 1 · Q1–Q2</span>
+                <strong>5–10 curated pilot notes</strong> — high-touch underwriting, audited contracts
+              </li>
+              <li>
+                <span class="phase-tag font-mono">Phase 2 · Q3–Q4</span>
+                <strong>Partner channel scale</strong> — 15+ notes/mo via CFO &amp; accelerator desks
+              </li>
+              <li>
+                <span class="phase-tag font-mono">Phase 3 · Year 2</span>
+                <strong>Meridian Pay checkout</strong> — automated invoice splits directly into vaults
+              </li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- 11 · COMPLIANCE & LIVE PROOF -->
+        <section class="slide" data-layout="proof" aria-labelledby="s11-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>11 · Compliance &amp; Live Proof</p>
+            <h1 id="s11-title" data-animate>Don’t trust slides.<br />Verify the ledger.</h1>
+            <p class="kicker" data-animate>
+              Ledger-enforced compliance architecture and a complete end-to-end product running on
+              Cardano Preprod today.
+            </p>
+
+            <div class="two-col" data-animate>
+              <article class="panel">
+                <p class="card-kicker font-mono">Compliance &amp; Legal Boundary</p>
+                <h3>Non-custodial rails, compliant assets</h3>
+                <ul class="clean-list">
+                  <li>
+                    <strong>CIP-113 transfer restrictions</strong> — unverified wallets are rejected
+                    by the Cardano ledger itself, not just a frontend check.
+                  </li>
+                  <li>
+                    <strong>Jurisdictional legal wrappers</strong> — real-money offerings operate
+                    under Reg D / Reg S or local private-placement exemptions via licensed partners.
+                  </li>
+                  <li>
+                    <strong>Zero pooled custody</strong> — every note is an isolated vault UTxO; keys
+                    and recovery paths remain strictly non-custodial.
+                  </li>
+                </ul>
+              </article>
+
+              <article class="panel is-highlight">
+                <p class="card-kicker font-mono">Built &amp; Auditable Today</p>
+                <h3>Live on Cardano Preprod</h3>
+                <ul class="proof-stats">
+                  <li>
+                    <span class="proof-num mer-figure is-gold" data-count="64">64</span>
+                    <div>
+                      <strong>Passing on-chain &amp; E2E tests</strong>
+                      <span>54 Aiken validator + adversarial tests, 10 CIP-113 tests, Yaci devnet E2E</span>
+                    </div>
+                  </li>
+                  <li>
+                    <span class="proof-num mer-figure" data-count="9">9</span>
+                    <div>
+                      <strong>Live Preprod lifecycle txs</strong>
+                      <span>Full $250k Acme story: Create → Buy → Close → Deposit → Claim → Transfer</span>
+                    </div>
+                  </li>
+                  <li>
+                    <span class="proof-num mer-figure" data-count="3">3</span>
+                    <div>
+                      <strong>Shipped user surfaces</strong>
+                      <span>Web dApp (app.joinmeridian.xyz) · Native iOS app · Landing (joinmeridian.xyz)</span>
+                    </div>
+                  </li>
+                </ul>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- 12 · ROADMAP -->
+        <section class="slide" data-layout="path" aria-labelledby="s12-title">
+          <div class="slide-inner">
+            <p class="eyebrow font-mono" data-animate>12 · Roadmap</p>
+            <h1 id="s12-title" data-animate>Before mainnet.</h1>
+            <p class="kicker" data-animate>
+              Four disciplined milestones before collecting a single fee from a real-world issuer.
+            </p>
+            <ol class="path is-open" data-animate>
+              <li>
+                <span class="node mer-figure" data-pop>01</span>
+                <strong>Signed KYC</strong>
+                <small>Off-chain provider attestations replace the Settings list — unlimited scale, zero tx per user</small>
+              </li>
+              <li>
+                <span class="node mer-figure" data-pop>02</span>
+                <strong>Audit &amp; Legal</strong>
+                <small>Independent Aiken security audit plus compliant offering templates (Reg D / Reg S)</small>
+              </li>
+              <li>
+                <span class="node mer-figure" data-pop>03</span>
+                <strong>30-Day Covenants</strong>
+                <small>Minimum periodic revenue floor &amp; CIP-113 programmable fleet collateral</small>
+              </li>
+              <li>
+                <span class="node mer-figure" data-pop>04</span>
+                <strong>Meridian Pay</strong>
+                <small>Direct B2B customer checkout split routing invoices straight into the vault</small>
+              </li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- 13 · CLOSE -->
+        <section class="slide" data-layout="close" aria-labelledby="s13-title">
+          <div class="slide-inner close-grid">
+            <div class="close-mark" data-animate aria-hidden="true">
+              <img
+                src="../brand/logo/svg/meridian-stacked-dark.svg"
+                alt=""
+                width="240"
+                height="240"
+              />
+            </div>
+            <div class="close-copy">
+              <p class="eyebrow font-mono" data-animate>13 · Close</p>
+              <h1 id="s13-title" data-animate>Open the note.</h1>
+              <ol class="beats" data-animate>
+                <li>
+                  <span class="node node-sm mer-figure" data-pop>1</span>
+                  <span>Founders keep 100% of their equity</span>
+                </li>
+                <li>
+                  <span class="node node-sm mer-figure" data-pop>2</span>
+                  <span>Holders claim verifiable revenue on-chain</span>
+                </li>
+                <li>
+                  <span class="node node-sm mer-figure" data-pop>3</span>
+                  <span>Live on Cardano Preprod · audited mainnet next</span>
+                </li>
+              </ol>
+              <p class="source" data-animate>
+                The vault collects. Every real-world offering remains a legal matter.
+              </p>
+              <p class="close-links" data-animate>
+                <a class="pill-link is-primary" href="https://app.joinmeridian.xyz" target="_blank" rel="noreferrer">
+                  app.joinmeridian.xyz
+                </a>
+                <a class="pill-link" href="https://joinmeridian.xyz" target="_blank" rel="noreferrer">
+                  joinmeridian.xyz
+                </a>
+                <a class="pill-link" href="https://github.com/jfiora/meridian" target="_blank" rel="noreferrer">
+                  github.com/jfiora/meridian
+                </a>
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="bottombar">
+        <p class="counter font-mono" aria-live="polite">
+          <span class="sr-only">Slide </span>
+          <span data-current class="mer-figure">01</span>
+          <span class="sr-only"> of </span>
+          <span aria-hidden="true"> / </span>
+          <span data-total class="mer-figure">13</span>
+        </p>
+        <p class="disclaimer">Illustrative example, not an offer. Cardano Preprod. Not audited.</p>
+        <div class="nav">
+          <button type="button" data-prev aria-label="Previous slide">
+            <span aria-hidden="true">←</span>
+          </button>
+          <button type="button" data-next aria-label="Next slide">
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+        <div class="progress" aria-hidden="true"><span data-progress></span></div>
+      </footer>
+    </div>
+
+    <script src="./vendor/gsap.min.js"></script>
+    <script src="./vendor/hero-world.js"></script>
+    <script src="./deck.js"></script>
+  </body>
+</html>
