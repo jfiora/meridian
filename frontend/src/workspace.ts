@@ -2,16 +2,16 @@
 import { money } from "./format";
 
 export type Route = { view: string; noteId?: string };
-const VIEWS = ["invest", "portfolio", "activity", "wallet", "companies", "admin"];
+const VIEWS = ["invest", "portfolio", "activity", "wallet", "companies", "company", "admin"];
 // Links shared before the redesign.
 const LEGACY: Record<string, string> = { "portfolio-title": "portfolio", "activity-title": "activity", "wallet-view-title": "wallet" };
-const TITLES: Record<string, string> = { portfolio: "Portfolio", activity: "Activity", wallet: "Wallet", companies: "For companies", admin: "Administration" };
+const TITLES: Record<string, string> = { portfolio: "Portfolio", activity: "Activity", wallet: "Wallet", companies: "For companies", company: "Company account", admin: "Administration" };
 
 export function currentRoute(): Route {
   const hash = location.hash.slice(1);
   const note = /^\/note\/([0-9a-f]{8,56})$/.exec(hash);
   if (note) return { view: "note", noteId: note[1] };
-  const name = LEGACY[hash] ?? hash.replace(/^\//, "");
+  const name = LEGACY[hash] ?? hash.replace(/^\//, "").split("?")[0];
   return { view: VIEWS.includes(name) ? name : "invest" };
 }
 
@@ -32,6 +32,7 @@ export function setupWorkspace(issueFeeBps: bigint, onRoute: (route: Route) => v
       if (link.dataset.nav === (route.view === "note" ? "invest" : route.view)) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
+    document.body.dataset.route = route.view;
     setTitle(TITLES[route.view]);
     onRoute(route);
     return route;

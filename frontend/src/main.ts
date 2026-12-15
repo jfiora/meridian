@@ -16,6 +16,7 @@ import { isOpen, notePath, type Note } from "./views/note-model";
 import { badge, historyRows, paint } from "./views/parts";
 import { renderPortfolio } from "./views/portfolio";
 import { canPublish, setupApplication } from "./application";
+import { openCompany, setupCompany } from "./company";
 import { currentRoute, setTitle, setupWorkspace } from "./workspace";
 import deploymentJson from "../../off-chain/deployment.preprod.json?raw";
 import {
@@ -963,7 +964,11 @@ async function refreshWorkspace() {
   }
 }
 
-setupWorkspace(dep.settings.issueFeeBps, render);
+setupCompany();
+setupWorkspace(dep.settings.issueFeeBps, route => {
+  render();
+  if (route.view === "company") void openCompany();
+});
 setupApplication();
 void refreshWorkspace();
 window.addEventListener("focus", () => { if (wallet) void refreshWorkspace(); });
