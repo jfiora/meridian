@@ -12,6 +12,7 @@ import {
   claimParts113,
   type Ctx,
   capOf,
+  closeFundingParts,
   createNoteParts,
   depositParts,
   ctx113,
@@ -41,6 +42,7 @@ import {
   stableUnit,
   TEST_STABLE_NAME,
   testStablePolicy,
+  transferParts113,
   TxBuilder,
   type VaultDatum,
 } from "../../off-chain/src/backend.js";
@@ -386,6 +388,47 @@ export async function openNote(
   await built.submit();
   await confirmed(built.txHash);
   return { noteId: created.noteId, txHash: built.txHash };
+}
+
+/**
+ * For a demo: a note that is already active, with all its units held by one
+ * investor. The admin wallet opens it, buys every unit with minted test
+ * dollars, hands the units to the investor and closes the raise. `log` gets
+ * each transaction's hash.
+ */
+export async function openActiveNote(
+  c: { company: string; sector: string; blurb: string; goal: number; months: number },
+  investor: string, link: (noteId: string) => void, log: (step: string, tx: string) => void,
+) {
+  const { provider, builder } = chain();
+  const wallet = await adminWallet();
+  const me = await wallet.getChangeAddress();
+  const send = async (step: string, parts: PartEntry[]) => {
+    const built = await builder.build(parts, { payer: wallet as never });
+    await built.sign();
+    await built.submit();
+    await confirmed(built.txHash);
+    log(step, built.txHash);
+  };
+  await verifyInvestor(pkhOf(me));
+  await verifyInvestor(pkhOf(investor));
+  const { noteId, txHash } = await openNote({ ...c, closes_in_days: 7 }, link);
+  log("open", txHash);
+  const v = await vaultOf(noteId, true);
+  const raised = v.datum.terms.maxUnits * v.datum.terms.unitPrice;
+  // The units, plus the reserve and fee the issuer locks when the raise closes.
+  await send("test dollars", mintTestStableParts(me, raised * 2n));
+  await send("buy", buyParts113({ ...(await units()), vaultUtxo: v.utxo, vault: v.datum, units: v.datum.terms.maxUnits, owner: pkhOf(me), ...(await refs()) }));
+  const c113 = await units();
+  const [h] = await findHoldings(provider, c113.core, c113.mod, noteId, pkhOf(me));
+  await send("to investor", transferParts113({ ...c113, holding: h.utxo, position: h.datum, units: h.datum.units, to: pkhOf(investor), ...(await refs()) }));
+  const sold = await vaultOf(noteId, true);
+  await send("close", closeFundingParts({
+    dep, vaultUtxo: sold.utxo, vault: sold.datum, settings: dep.settings,
+    settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
+    validFrom: slotStart(builder, Date.now() - 60_000),
+  }));
+  return noteId;
 }
 
 // ---------------------------------------------------------------- revenue

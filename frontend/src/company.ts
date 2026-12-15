@@ -27,7 +27,9 @@ type Dashboard = {
   events: { at: number; kind: string; detail: string }[];
 };
 
-const API: string | undefined = import.meta.env.VITE_COMPANY_API?.trim().replace(/\/$/, "") || (import.meta.env.DEV ? "http://localhost:8787" : undefined);
+// In development through a tunnel, the dev server forwards /company to the API (vite.config.ts).
+const API: string | undefined = import.meta.env.VITE_COMPANY_API?.trim().replace(/\/$/, "")
+  || (import.meta.env.DEV ? (location.hostname === "localhost" ? "http://localhost:8787" : location.origin) : undefined);
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 let data: Dashboard | null = null;
 let notice = "";

@@ -12,7 +12,7 @@ import { bridgeStatus, bridgeToCardano, evmReady, USDCX } from "./xreserve.js";
 
 export const simulated = () => process.env.SETTLEMENT_MODE !== "live";
 
-const world = (): World => ({
+export const world = (): World => ({
   simulated: simulated(),
   rampOrders,
   payoutUsd,

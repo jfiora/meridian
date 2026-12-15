@@ -12,7 +12,8 @@
     "open-notes": "tsx src/open-notes.ts",
     "demo-payout": "tsx src/demo-payout.ts",
     "company": "tsx src/company/admin.ts",
-    "test": "tsx --test test/*.test.ts"
+    "test": "tsx --test test/*.test.ts",
+    "demo-setup": "tsx src/demo-setup.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

@@ -11,10 +11,12 @@ import * as chain from "./chain.js";
 import { HttpError } from "./chain.js";
 import { startCompanyJobs } from "./company/jobs.js";
 import { companyRoutes } from "./company/routes.js";
+import { demoRoutes } from "./company/demo.js";
 import { activity, companies, type CompanyRow, demoPayouts, fillProfiles, users } from "./db.js";
 
 const app = new Hono();
 app.route("/", companyRoutes); // before the open CORS below: it uses cookies
+app.route("/", demoRoutes); // the demo control panel, only with DEMO_KEY
 app.use("*", cors());
 
 app.onError((e, c) => {
