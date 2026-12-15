@@ -11,7 +11,9 @@ import {
   buyParts113,
   claimParts113,
   type Ctx,
+  capOf,
   createNoteParts,
+  depositParts,
   ctx113,
   type Ctx113,
   decodeAllowlist,
@@ -20,7 +22,9 @@ import {
   findAllowlist,
   findHoldings,
   findSettings,
+  findTreasury,
   listVaults,
+  maxDeposit,
   MeshWallet,
   mintTestStableParts,
   noteStatus,
@@ -33,6 +37,8 @@ import {
   setAllowlist,
   signWitnesses,
   slotStart,
+  splitDeposit,
+  stableUnit,
   TEST_STABLE_NAME,
   testStablePolicy,
   TxBuilder,
@@ -288,6 +294,14 @@ const adminWallet = () =>
     return w;
   })());
 
+/** The admin wallet sends one transaction at a time: parallel ones would spend the same UTxOs. */
+let adminQueue: Promise<unknown> = Promise.resolve();
+export function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
+  const run = adminQueue.then(fn);
+  adminQueue = run.catch(() => undefined);
+  return run;
+}
+
 async function confirmed(txHash: string) {
   const { provider } = chain();
   for (let i = 0; i < 60; i++) {
@@ -372,4 +386,52 @@ export async function openNote(
   await built.submit();
   await confirmed(built.txHash);
   return { noteId: created.noteId, txHash: built.txHash };
+}
+
+// ---------------------------------------------------------------- revenue
+
+/** What a company still owes its investors on-chain, in cents; null before its raise closes. */
+export async function remainingCents(noteId: string) {
+  const { datum } = await vaultOf(noteId, true);
+  if (datum.stage.kind !== "active") return null;
+  return Number((capOf(datum.terms, datum.stage.raised) - datum.stage.paid) / 10_000n);
+}
+
+/**
+ * Pays a company's investors: deposits `amount` (base units) into its vault
+ * from the admin wallet. `onBuilt` gets the hash before the tx is sent, and
+ * what investors receive after the payout fee. With `mintTest`, the test
+ * dollars are minted first (simulated settlements only).
+ */
+export async function depositRevenue(
+  noteId: string, amount: bigint, o: { stable?: string; mintTest?: boolean }, onBuilt: (d: { hash: string; netMicro: number }) => void,
+) {
+  return asAdmin(async () => {
+    const { provider, builder } = chain();
+    const payer = await adminWallet();
+    const address = await payer.getChangeAddress();
+    const { datum } = await vaultOf(noteId, true);
+    if (datum.stage.kind !== "active") throw new Error("The raise is not closed, so the vault takes no payments yet.");
+    const unit = stableUnit(datum.terms);
+    if (o.stable && unit !== o.stable) throw new Error("The note is in another stablecoin than the one that was bridged.");
+    const max = maxDeposit(datum, dep.settings);
+    const value = amount < max ? amount : max;
+    const held = (await provider.fetchAddressUTxOs(address)).flatMap((u) => u.output.amount)
+      .filter((a) => a.unit === unit).reduce((n, a) => n + BigInt(a.quantity), 0n);
+    if (held < value) {
+      if (!o.mintTest || unit !== STABLE) throw new Error("The stablecoin has not arrived in the settlement wallet yet.");
+      const minted = await builder.build(mintTestStableParts(address, value - held), { payer: payer as never });
+      await minted.sign();
+      await minted.submit();
+      await confirmed(minted.txHash);
+    }
+    const v = await vaultOf(noteId, true);
+    const built = await builder.build(depositParts({
+      dep, vaultUtxo: v.utxo, vault: v.datum, amount: value, settings: dep.settings,
+      settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
+    }), { payer: payer as never });
+    await built.sign();
+    onBuilt({ hash: built.txHash, netMicro: Number(splitDeposit(value, dep.settings).net) });
+    await built.submit();
+  });
 }

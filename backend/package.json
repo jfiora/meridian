@@ -10,11 +10,15 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "open-notes": "tsx src/open-notes.ts",
-    "demo-payout": "tsx src/demo-payout.ts"
+    "demo-payout": "tsx src/demo-payout.ts",
+    "company": "tsx src/company/admin.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "hono": "^5.0.1"
+    "@scure/base": "^2.5.1",
+    "hono": "^5.0.1",
+    "viem": "^2.58.13"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
