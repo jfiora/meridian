@@ -52,7 +52,7 @@ function card(s: Status) {
       ${step(!!deposited, "Pago depositado a los inversores")}
     </ol>
     <div class="box"><h3>1 · Un cliente le compra a la empresa</h3>
-      <div class="row"><input id="amount-${s.id}" inputmode="numeric" value="${amounts.get(s.id) ?? "50000"}" aria-label="Monto en pesos" />
+      <div class="row"><input id="amount-${s.id}" inputmode="numeric" value="${amounts.get(s.id) ?? "5000"}" aria-label="Monto en pesos" />
         <button data-act="sale" ${s.connection === "connected" ? "" : "disabled"}>Crear venta de prueba</button>
         <button class="secondary" data-act="sync">Leer ventas ahora</button></div>
       <p class="muted small">Abre el checkout de Mercado Pago de la empresa: pagá con la cuenta compradora de prueba.</p>
