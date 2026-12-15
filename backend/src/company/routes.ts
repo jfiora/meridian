@@ -8,7 +8,7 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 
 import { companies } from "../db.js";
 import { acceptInvite, AuthError, canSeal, type CompanyUser, hash, login, logout, seal, SESSION_COOKIE, token, userOf } from "./auth.js";
-import { apply, checkMandate, collectionsOf, createMandate, positionOf, rate, salesByMonth, syncSales } from "./billing.js";
+import { apply, checkMandate, collectionsOf, createMandate, payerEmail, positionOf, rate, salesByMonth, syncSales } from "./billing.js";
 import { atomic, type CustomerPayment, mandateOf, many, one, record, run } from "./db.js";
 import { refreshCompany, simulated } from "./jobs.js";
 import { addMonths, periodOf, solvency } from "./obligation.js";
@@ -128,7 +128,7 @@ companyRoutes.post("/company/logout", (c) => {
 
 // --------------------------------------------------------------- dashboard
 
-companyRoutes.get("/company/dashboard", (c) => {
+companyRoutes.get("/company/dashboard", async (c) => {
   const { company_id: id, email } = c.get("user");
   const row = companies.get(id);
   const p = positionOf(id);
@@ -147,8 +147,11 @@ companyRoutes.get("/company/dashboard", (c) => {
     const month = addMonths(periodOf(x.at), -1);
     paidByMonth.set(month, (paidByMonth.get(month) ?? 0) + x.usd_cents);
   }
+  // Only needed until the monthly payment is authorized. A provider charges its own accounts, not any email.
+  const paying = p.mandate?.status === "authorized" ? undefined : p.connections.find((x) => x.rail === "mercadopago");
+  const suggested = paying ? await payerEmail(paying) : null;
   return c.json({
-    company: { name: row.company, sector: row.sector, email, noteId: row.note_id },
+    company: { name: row.company, sector: row.sector, email, payerEmail: suggested ?? email, noteId: row.note_id },
     sample: !!f.sample, simulated: simulated(), standing: p.standing,
     loan: {
       totalCents: f.total_due_cents, paidCents: p.paidCents, inTransitCents: p.inTransitCents, remainingCents: p.remainingCents,
@@ -265,7 +268,13 @@ companyRoutes.post("/company/subscription/:rail", async (c) => {
   const given = String((await json(c)).payerEmail ?? "").trim();
   if (given && (given.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(given))) throw new Refused(400, "That email doesn't look right.");
   const email = given || c.get("user").email;
-  return c.json({ url: await createMandate(p.facility.company_id, rail.id, email, `${API()}/company/subscription/return`) });
+  try {
+    return c.json({ url: await createMandate(p.facility.company_id, rail.id, email, `${API()}/company/subscription/return`) });
+  } catch (e) {
+    if (!(e instanceof ProviderError) || e.status !== 400) throw e;
+    console.error("subscription:", e.message);
+    throw new Refused(400, `${rail.name} did not accept ${email}. Use the email of the ${rail.name} account that will pay.`);
+  }
 });
 
 // Reads this company's accounts again, at most once a minute. Settlement runs on its own schedule.

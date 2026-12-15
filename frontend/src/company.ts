@@ -7,7 +7,7 @@ import { fact, paint, txUrl } from "./views/parts";
 type Standing = "setup" | "current" | "late" | "breach" | "repaid";
 type PaymentStatus = "paid" | "pending" | "failed" | "refunded" | "disputed";
 type Dashboard = {
-  company: { name: string; sector: string; email: string; noteId: string | null };
+  company: { name: string; sector: string; email: string; payerEmail: string; noteId: string | null };
   sample: boolean; simulated: boolean; standing: Standing;
   loan: {
     totalCents: number; paidCents: number; inTransitCents: number; remainingCents: number; shareBps: number; minimumCents: number;
@@ -105,7 +105,7 @@ function setup(d: Dashboard) {
         : `<button type="button" class="button-secondary" data-company="connect" data-rail="${r.id}"${off(r)}>${r.connection === "revoked" ? "Reconnect" : "Connect"} ${r.name}</button>`).join("")}</div></li>
     <li${subscribed ? " data-done" : ""}><h3>Authorize the monthly payment</h3>
       <p class="muted">It is charged on the 5th of each month: ${d.loan.shareBps / 100}% of last month’s sales, at least ${usd(d.loan.minimumCents)}. It runs until the debt is repaid.</p>
-      ${subscribed ? "" : `<label class="field" for="company-payer">Email of the account that will pay<input id="company-payer" type="email" autocomplete="email" value="${esc(d.company.email)}" /></label>
+      ${subscribed ? "" : `<label class="field" for="company-payer">Email of the account that will pay<input id="company-payer" type="email" autocomplete="email" value="${esc(d.company.payerEmail)}" /></label>
       <div class="actions">${d.rails.map(r => `<button type="button" data-company="subscribe" data-rail="${r.id}"${off(r)}>Pay with ${r.name}</button>`).join("")}</div>`}</li>
   </ol>${missing.length ? `<p class="sample">${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set up on this server yet.</p>` : ""}</section>`;
 }

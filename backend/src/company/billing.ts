@@ -37,6 +37,21 @@ async function accessToken(c: Connection) {
   return t.accessToken;
 }
 
+const emails = new Map<string, string>();
+/** The email of the company's connected account; null when it can't be read. */
+export async function payerEmail(c: Connection) {
+  const key = `${c.rail}:${c.account_id}`;
+  if (c.status !== "connected" || !rails[c.rail].accountEmail) return null;
+  try {
+    const email = emails.get(key) ?? (await rails[c.rail].accountEmail!(await accessToken(c)));
+    if (email) emails.set(key, email);
+    return email;
+  } catch (e) {
+    console.error("payer email:", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
 export async function syncSales(c: Connection) {
   // 60 days again every time, so late refunds and disputes are picked up.
   const since = c.synced_at ? c.synced_at - 60 * DAY : Date.now() - 360 * DAY;

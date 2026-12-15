@@ -21,6 +21,8 @@ export interface PaymentRail {
   ready(): boolean;
   /** Some of its keys are set: it is meant to be offered, even if not ready yet. */
   configured(): boolean;
+  /** The email of a connected account, to suggest it as the one that pays. */
+  accountEmail?(token: string): Promise<string | null>;
   // Sales: the company authorizes Meridian to read its account.
   authorizeUrl(p: { state: string; verifier: string; redirectUri: string }): string;
   exchange(p: { code: string; verifier: string; redirectUri: string }): Promise<Tokens>;
