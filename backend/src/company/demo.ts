@@ -7,6 +7,7 @@
 import { Hono } from "hono";
 
 import { companies } from "../db.js";
+import { SHOPS } from "./demo-shops.js";
 import { open } from "./auth.js";
 import { collectionsOf, positionOf, pushAmount, rate, recordCharge, salesByMonth, syncSales } from "./billing.js";
 import { mandateOf, many, one, record, run } from "./db.js";
@@ -49,36 +50,10 @@ function status(id: string) {
 
 type Item = { title: string; quantity: number; unit_price: number };
 
-/** What each demo company sells in its shop (frontend/shop.html). Prices in pesos, only ever read from here. */
-const SHOPS: Record<string, { tagline: string; products: { id: string; icon: string; name: string; price: number }[] }> = {
-  "demo-hoy": { tagline: "Pan y facturas del día", products: [
-    { id: "medialunas", icon: "🥐", name: "Media docena de medialunas", price: 3500 },
-    { id: "pan", icon: "🍞", name: "Pan de campo", price: 2800 },
-    { id: "baguette", icon: "🥖", name: "Baguette", price: 1500 },
-    { id: "torta", icon: "🍰", name: "Porción de torta", price: 4200 },
-    { id: "galletitas", icon: "🍪", name: "Galletitas caseras", price: 2200 },
-    { id: "cafe", icon: "☕", name: "Café con leche", price: 2500 },
-  ] },
-  "demo-manana": { tagline: "Tu almacén de siempre", products: [
-    { id: "queso", icon: "🧀", name: "Queso de campo", price: 4800 },
-    { id: "huevos", icon: "🥚", name: "Docena de huevos", price: 3600 },
-    { id: "leche", icon: "🥛", name: "Leche entera", price: 1600 },
-    { id: "miel", icon: "🍯", name: "Miel pura", price: 4200 },
-    { id: "manzanas", icon: "🍎", name: "Manzanas, 1 kg", price: 2400 },
-    { id: "fideos", icon: "🍝", name: "Fideos frescos", price: 2900 },
-  ] },
-  "demo-ensayo": { tagline: "Abierto todo el día", products: [
-    { id: "chocolate", icon: "🍫", name: "Chocolate", price: 2500 },
-    { id: "jugo", icon: "🧃", name: "Jugo de naranja", price: 1500 },
-    { id: "sandwich", icon: "🥪", name: "Sándwich de jamón y queso", price: 4500 },
-    { id: "helado", icon: "🍦", name: "Helado", price: 2800 },
-  ] },
-};
-
 /** The items of a cart, with the shop's own names and prices. */
 function cart(id: string, quantities: unknown): Item[] {
   const asked = (quantities ?? {}) as Record<string, unknown>;
-  const items = (SHOPS[id]?.products ?? []).flatMap((x) => {
+  const items = (SHOPS[id]?.sections ?? []).flatMap((x) => x.products).flatMap((x) => {
     const quantity = Object.hasOwn(asked, x.id) ? Number(asked[x.id]) : 0;
     if (!Number.isInteger(quantity) || quantity < 0 || quantity > 20) throw new Error("Revisá las cantidades del carrito.");
     return quantity ? [{ title: x.name, quantity, unit_price: x.price }] : [];
