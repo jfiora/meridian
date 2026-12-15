@@ -33,7 +33,7 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 }
 
 function card(s: Status) {
-  const sub = s.subscription?.status === "authorized" || s.subscription?.status === "completed";
+  const sub = s.subscription?.status === "authorized";
   const step = (done: boolean, text: string) => `<li class="${done ? "done" : ""}">${text}</li>`;
   const p = s.progress;
   const deposited = s.charges.find((c) => c.cardanoTx && c.state === "deposited");

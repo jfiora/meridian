@@ -10,7 +10,8 @@ import { companies } from "../db.js";
 import { SHOPS } from "./demo-shops.js";
 import { open } from "./auth.js";
 import { collectionsOf, positionOf, pushAmount, rate, recordCharge, salesByMonth, syncSales } from "./billing.js";
-import { mandateOf, many, one, record, run } from "./db.js";
+import { atomic, mandateOf, many, one, record, run } from "./db.js";
+import { countSalesFromNow } from "./demo-since.js";
 import { refreshCompany, world } from "./jobs.js";
 import { dueAt, installmentFor, periodOf } from "./obligation.js";
 import { request, toMinor } from "./rails/http.js";
@@ -152,18 +153,23 @@ async function release(id: string) {
 }
 
 /**
- * Back to how the company started, to run the demo again: terms not accepted,
- * nothing connected, no sales or charges. The note and what investors were
- * already paid stay on-chain; what was paid still counts against the debt.
+ * Back to how the company started, to run the demo again from the first step:
+ * terms not accepted, nothing connected, no subscription, sales or charges. What
+ * was already deposited stays on-chain, so the debt still counts it as paid.
  */
 async function reset(id: string) {
-  await release(id);
-  if (progress.get(id)?.running) throw new Error("Wait for the month to finish.");
-  run("delete from customer_payments where company_id = ?", id);
-  run("delete from installments where company_id = ?", id);
-  run("delete from collections where company_id = ? and state != 'deposited'", id);
-  run("update facilities set terms_version = null, accepted_at = null, accepted_by = null, accepted_ip = null where company_id = ?", id);
-  run("delete from company_events where company_id = ? and (kind not in ('account', 'deposit') or detail like 'Demo finished%')", id);
+  demoCompany(id);
+  const moving = one("select 1 from collections where company_id = ? and state not in ('deposited', 'review')", id);
+  if (progress.get(id)?.running || moving) throw new Error("Un pago todavía está en camino. Esperá a que termine y reiniciá.");
+  const m = mandateOf(id);
+  if (m && (m.status === "authorized" || m.status === "pending")) await rails[m.rail].endMandate(m);
+  atomic(() => {
+    for (const table of ["connections", "mandates", "customer_payments", "installments", "collections", "oauth_states"])
+      run(`delete from ${table} where company_id = ?`, id);
+    run("update facilities set terms_version = null, accepted_at = null, accepted_by = null, accepted_ip = null where company_id = ?", id);
+    run("delete from company_events where company_id = ? and (kind != 'account' or detail like 'Demo finished%')", id);
+    countSalesFromNow(id);
+  });
   progress.delete(id);
 }
 

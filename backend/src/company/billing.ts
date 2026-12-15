@@ -6,6 +6,7 @@ import {
   atomic, type Collection, type Connection, connectionsOf, facilityOf, type Facility, type Installment, type Mandate, mandateOf, many, one, record, run,
 } from "./db.js";
 import { addMonths, allocate, dueAt, installmentFor, nextBilling, periodOf, standing } from "./obligation.js";
+import { salesSince } from "./demo-since.js";
 import { toMinor, fromMinor, ProviderError } from "./rails/http.js";
 import { rails } from "./rails/index.js";
 import type { Charge, Signal } from "./rails/types.js";
@@ -63,8 +64,9 @@ export async function syncSales(c: Connection) {
     if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) return disconnected(c);
     throw e;
   }
+  const from = salesSince(c.company_id);
   atomic(() => {
-    for (const p of list)
+    for (const p of list.filter((x) => x.at >= from))
       run(`insert into customer_payments (rail, external_id, company_id, at, status, gross_minor, refunded_minor, currency, description)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (rail, external_id) do update set status = excluded.status,
         gross_minor = excluded.gross_minor, refunded_minor = excluded.refunded_minor`,
