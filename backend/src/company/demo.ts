@@ -53,10 +53,14 @@ async function sale(id: string, amountArs: number) {
   const conn = positionOf(id)?.connections.find((c) => c.rail === "mercadopago" && c.status === "connected");
   if (!conn) throw new Error("Connect the company's Mercado Pago account in the portal first.");
   if (!(amountArs >= 100 && amountArs <= 5_000_000)) throw new Error("Between ARS 100 and ARS 5,000,000.");
+  // Mercado Pago refuses test buyers on a checkout made through OAuth by a real
+  // account's app ("Invalid users involved"), so the test seller's own token makes it.
+  const own = process.env.DEMO_SELLER_ACCESS_TOKEN?.trim() ?? "";
+  if (own && !own.endsWith(`-${conn.account_id}`)) throw new Error(`Connect the company with the test seller ${own.split("-").at(-1)}: it is connected to ${conn.account_id}.`);
   const back = `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/demo.html`;
   const r = await request<{ init_point: string }>("Mercado Pago", "https://api.mercadopago.com/checkout/preferences", {
     method: "POST",
-    headers: { Authorization: `Bearer ${open(conn.access_token)}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${own || open(conn.access_token)}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       items: [{ title: `Compra en ${row.company}`, quantity: 1, unit_price: amountArs, currency_id: "ARS" }],
       back_urls: { success: back, failure: back, pending: back }, auto_return: "approved", external_reference: `demo-sale-${id}`,
