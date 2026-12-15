@@ -40,7 +40,7 @@ jobs:
         run: npm ci && npm run build
         working-directory: landing
       - name: Mobile API
-        run: npm ci && npm run typecheck
+        run: npm ci && npm run typecheck && npm test
         working-directory: backend
       - name: Mobile app
         run: npm ci && npm run typecheck && npm run lint

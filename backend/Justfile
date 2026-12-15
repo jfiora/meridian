@@ -10,6 +10,7 @@ build: install
     npm run typecheck
 
 test: build
+    npm test
 
 clean:
     rm -rf node_modules

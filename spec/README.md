@@ -23,3 +23,4 @@ against: if the code and the spec disagree, one of them is wrong.
 
 - [`meridian.md`](meridian.md): the protocol: state, actions, invariants, threat model.
 - [`cip113.md`](cip113.md): note units as CIP-113 programmable tokens.
+- [`company-payments.md`](company-payments.md): how companies are charged and investors paid (off-chain).

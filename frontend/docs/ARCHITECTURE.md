@@ -23,6 +23,7 @@ flowchart LR
 | `#/activity` | This visit's transactions and the latest on-chain activity |
 | `#/wallet` | Connect, verify, invest; balances and test funds |
 | `#/companies` | Apply, follow the review, create an offer once approved, and manage issued notes |
+| `#/company` | Company account: email sign-in, debt, solvency, sales, charges and customers’ payments. Served by `backend/` (`VITE_COMPANY_API`) |
 | `#/admin` | Company applications, allow-list and technical log. Not linked from the app |
 
 Views return HTML strings: escape chain text with `esc()`. `paint()` replaces content only when it changed and keeps typed values, open sections and focus. Buttons with `data-action` are handled by one listener in `main.ts` and disabled together by `updateActionButtons()`.
