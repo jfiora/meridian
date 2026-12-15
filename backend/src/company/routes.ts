@@ -2,14 +2,16 @@
 // There is deliberately no route to pause, cancel or lower the subscription.
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import { getConnInfo } from "@hono/node-server/conninfo";
 
 import { companies } from "../db.js";
 import { acceptInvite, AuthError, canSeal, type CompanyUser, hash, login, logout, seal, SESSION_COOKIE, token, userOf } from "./auth.js";
 import { apply, checkMandate, collectionsOf, createMandate, positionOf, rate, salesByMonth, syncSales } from "./billing.js";
 import { atomic, type CustomerPayment, many, one, record, run } from "./db.js";
-import { runCompanyJobs, simulated } from "./jobs.js";
-import { periodOf, solvency } from "./obligation.js";
+import { refreshCompany, simulated } from "./jobs.js";
+import { addMonths, periodOf, solvency } from "./obligation.js";
 import { isRail, rails } from "./rails/index.js";
 import { ProviderError } from "./rails/http.js";
 import { TERMS, TERMS_VERSION } from "./terms.js";
@@ -21,6 +23,23 @@ const portal = () => `${APP()}/#/company`;
 const callback = (rail: string) => `${API()}/company/connect/${rail}/callback`;
 
 export const companyRoutes = new Hono<Env>();
+
+/**
+ * The caller's address. Behind a proxy (TRUST_PROXY=1) it is the last entry the
+ * proxy added to X-Forwarded-For: the earlier ones are whatever the client sent.
+ */
+function clientIp(c: Context) {
+  if (process.env.TRUST_PROXY === "1") return c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim() || "";
+  try {
+    return getConnInfo(c).remote.address ?? "";
+  } catch {
+    return ""; // tests call the app without a socket
+  }
+}
+
+const limit = bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "Too large." }, 413) });
+companyRoutes.use("/webhooks/*", limit);
+companyRoutes.use("/company/*", limit);
 
 class Refused extends Error {
   constructor(public status: 400 | 403 | 404 | 409 | 503, message: string) { super(message); }
@@ -65,12 +84,12 @@ companyRoutes.use("/company/*", async (c, next) => {
 
 const json = async (c: Context) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 const signIn = (c: Context, s: { token: string; maxAge: number }) => {
-  setCookie(c, SESSION_COOKIE, s.token, { httpOnly: true, sameSite: "Lax", secure: API().startsWith("https:"), path: "/company", maxAge: s.maxAge });
+  setCookie(c, SESSION_COOKIE, s.token, { httpOnly: true, sameSite: "Lax", secure: API().startsWith("https:") || process.env.NODE_ENV === "production", path: "/company", maxAge: s.maxAge });
   return c.json({ ok: true });
 };
 companyRoutes.post("/company/login", async (c) => {
   const b = await json(c);
-  return signIn(c, await login(String(b.email ?? ""), String(b.password ?? "")));
+  return signIn(c, await login(String(b.email ?? ""), String(b.password ?? ""), clientIp(c)));
 });
 companyRoutes.post("/company/accept-invite", async (c) => {
   const b = await json(c);
@@ -105,7 +124,11 @@ companyRoutes.get("/company/dashboard", (c) => {
   const since = Date.now() - 30 * 86_400_000;
   const charges = collectionsOf(id);
   const paidByMonth = new Map<string, number>();
-  for (const x of charges) paidByMonth.set(periodOf(x.at), (paidByMonth.get(periodOf(x.at)) ?? 0) + x.usd_cents);
+  // A month's sales are charged on the 5th of the next one: show each charge against the month it paid for.
+  for (const x of charges) {
+    const month = addMonths(periodOf(x.at), -1);
+    paidByMonth.set(month, (paidByMonth.get(month) ?? 0) + x.usd_cents);
+  }
   return c.json({
     company: { name: row.company, sector: row.sector, email, noteId: row.note_id },
     sample: !!f.sample, simulated: simulated(), standing: p.standing,
@@ -158,7 +181,7 @@ companyRoutes.post("/company/terms", async (c) => {
   const { company_id: id, email } = c.get("user");
   if ((await json(c)).version !== TERMS_VERSION) throw new Refused(409, "The terms changed. Read them again.");
   const r = run("update facilities set terms_version = ?, accepted_at = ?, accepted_by = ?, accepted_ip = ? where company_id = ? and accepted_at is null",
-    TERMS_VERSION, Date.now(), email, (process.env.TRUST_PROXY === "1" && c.req.header("x-forwarded-for")?.split(",")[0].trim()) || null, id);
+    TERMS_VERSION, Date.now(), email, clientIp(c) || null, id);
   if (r.changes) record(id, "terms", `${email} accepted the payment terms (${TERMS_VERSION})`);
   return c.json({ ok: true });
 });
@@ -220,13 +243,19 @@ companyRoutes.post("/company/subscription/:rail", async (c) => {
     }
   }
   if (rate(rail.currency) === null) throw new Refused(503, `There is no ${rail.currency} exchange rate right now. Try again later.`);
-  const email = String((await json(c)).payerEmail ?? "").trim() || c.get("user").email;
+  const given = String((await json(c)).payerEmail ?? "").trim();
+  if (given && (given.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(given))) throw new Refused(400, "That email doesn't look right.");
+  const email = given || c.get("user").email;
   return c.json({ url: await createMandate(p.facility.company_id, rail.id, email, `${APP()}/`) });
 });
 
+// Reads this company's accounts again, at most once a minute. Settlement runs on its own schedule.
+const refreshed = new Map<string, number>();
 companyRoutes.post("/company/refresh", async (c) => {
-  live(c);
-  await runCompanyJobs();
+  const id = live(c).facility.company_id;
+  if (Date.now() - (refreshed.get(id) ?? 0) < 60_000) return c.json({ ok: true, wait: true });
+  refreshed.set(id, Date.now());
+  await refreshCompany(id);
   return c.json({ ok: true });
 });
 

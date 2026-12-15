@@ -64,7 +64,8 @@ function disconnected(c: Connection) {
   record(c.company_id, "breach", `${rails[c.rail].name} was disconnected, so sales can't be read`);
 }
 
-export type MonthSales = { period: string; usdCents: number | null; byRail: { rail: string; currency: string; minor: number }[] };
+/** `usdCents` is null when a currency has no rate; `knownCents` adds up the rest. */
+export type MonthSales = { period: string; usdCents: number | null; knownCents: number; missing: string[]; byRail: { rail: string; currency: string; minor: number }[] };
 
 /** Net sales per month (paid, less refunds; disputed payments don't count). */
 export function salesByMonth(companyId: string, months = 12, now = Date.now()): MonthSales[] {
@@ -74,7 +75,7 @@ export function salesByMonth(companyId: string, months = 12, now = Date.now()): 
     companyId, Date.parse(`${first}-01T00:00:00Z`) - DAY);
   const out = new Map<string, MonthSales>(Array.from({ length: months }, (_, i) => {
     const period = addMonths(first, i);
-    return [period, { period, usdCents: 0, byRail: [] }];
+    return [period, { period, usdCents: 0, knownCents: 0, missing: [], byRail: [] }];
   }));
   for (const r of rows) {
     const m = out.get(periodOf(r.at));
@@ -86,7 +87,13 @@ export function salesByMonth(companyId: string, months = 12, now = Date.now()): 
   for (const m of out.values()) {
     for (const l of m.byRail) {
       const perUsd = rate(l.currency);
-      m.usdCents = perUsd === null || m.usdCents === null ? null : m.usdCents + usdCents(l.minor, l.currency, perUsd);
+      if (perUsd === null) {
+        m.usdCents = null;
+        if (!m.missing.includes(l.currency)) m.missing.push(l.currency);
+      } else {
+        m.knownCents += usdCents(l.minor, l.currency, perUsd);
+        if (m.usdCents !== null) m.usdCents = m.knownCents;
+      }
     }
   }
   return [...out.values()];
@@ -119,7 +126,8 @@ export function positionOf(companyId: string, now = Date.now()): Position | null
     standing: standing({
       remainingCents, accepted: !!facility.accepted_at, overdue,
       // A new link replaces a broken subscription only once it is authorized.
-      mandate: !mandate ? "none" : mandate.status === "authorized" ? "authorized"
+      // "completed": everything owed was collected and is on its way to investors.
+      mandate: !mandate ? "none" : mandate.status === "authorized" || mandate.status === "completed" ? "authorized"
         : one("select 1 from mandates where company_id = ? and was_authorized = 1 and status = 'broken'", companyId) ? "broken"
         : mandate.status === "pending" ? "pending" : "none",
       connection: connections.some((x) => x.status === "revoked") ? "revoked" : connections.length ? "connected" : "none",
@@ -127,7 +135,15 @@ export function positionOf(companyId: string, now = Date.now()): Position | null
   };
 }
 
-/** Records the installment for every finished month that has none. */
+/** Two days before billing day, a month is closed with what could be read. */
+const CLOSE_BY = 2 * DAY;
+
+/**
+ * Records the installment for every finished month that has none. It waits for
+ * every account to be read past the month's end and for every rate, but only
+ * until two days before billing day: then sales that can't be counted don't
+ * lower the installment below the minimum.
+ */
 export function closeMonths(companyId: string, now = Date.now()) {
   const last = addMonths(periodOf(now), -1);
   for (let period = facilityOf(companyId)?.starts_on ?? "9999-12"; period <= last; period = addMonths(period, 1)) {
@@ -137,13 +153,22 @@ export function closeMonths(companyId: string, now = Date.now()) {
     if (left <= 0) return;
     const sales = salesByMonth(companyId, 24, now).find((m) => m.period === period);
     const connected = p.connections.some((c) => c.status === "connected");
-    // Every connection has to be read past the end of the month first.
-    if (connected && p.connections.some((c) => c.status === "connected" && (!c.synced_at || periodOf(c.synced_at) <= period))) return;
-    if (connected && sales && sales.usdCents === null) throw new Error(`No exchange rate to close ${period}.`);
-    const salesCents = connected ? sales?.usdCents ?? 0 : null; // without access to sales, the minimum is due
-    const amount = installmentFor({ salesCents: salesCents ?? 0, shareBps: p.facility.share_bps, minimumCents: p.facility.minimum_cents, remainingCents: left });
-    run("insert into installments (company_id, period, sales_cents, amount_cents, due_at) values (?, ?, ?, ?, ?)", companyId, period, salesCents, amount, dueAt(period));
-    record(companyId, "installment", `${period}: $${(amount / 100).toFixed(2)}`);
+    const unread = connected && p.connections.some((c) => c.status === "connected" && (!c.synced_at || periodOf(c.synced_at) <= period));
+    const unpriced = connected && !!sales && sales.usdCents === null;
+    const deadline = now >= dueAt(period) - CLOSE_BY;
+    if ((unread || unpriced) && !deadline) return; // wait for the last sales and rates
+    // Without access to sales, or with some that can't be counted, the share is
+    // taken from what was counted, and never less than the minimum.
+    const complete = connected && !unread && !unpriced;
+    const salesCents = complete ? sales?.usdCents ?? 0 : null;
+    const counted = connected ? sales?.knownCents ?? 0 : 0;
+    const amount = installmentFor({ salesCents: counted, shareBps: p.facility.share_bps, minimumCents: p.facility.minimum_cents, remainingCents: left });
+    // Closed after billing day: it is charged on the next one, not counted late.
+    const due = now < dueAt(period) ? dueAt(period) : nextBilling(now);
+    run("insert into installments (company_id, period, sales_cents, amount_cents, due_at) values (?, ?, ?, ?, ?)", companyId, period, salesCents, amount, due);
+    const why = unread ? ": sales could not be read in time, so the minimum is due"
+      : unpriced ? `: no exchange rate for ${sales!.missing.join(", ")}, so those sales were not counted` : "";
+    record(companyId, "installment", `${period}: $${(amount / 100).toFixed(2)}${why}`);
   }
 }
 
@@ -158,10 +183,20 @@ export async function pushAmount(companyId: string) {
     record(companyId, "repaid", "The debt is fully repaid and the subscription ended");
     return;
   }
-  if (p.outstandingCents === 0 || p.outstandingCents === m.amount_cents) return;
+  if (p.outstandingCents === 0) {
+    // Everything left is already collected: another charge would be too much.
+    if (p.remainingCents - p.inTransitCents <= 0) {
+      await rails[m.rail].endMandate(m);
+      run("update mandates set status = 'completed' where id = ?", m.id);
+      record(companyId, "collected", "Everything owed was collected. The subscription ended while it reaches investors");
+    }
+    return; // nothing due yet: the next closed month sets the amount
+  }
   const fx = rate(m.currency);
   if (fx === null) throw new Error(`No ${m.currency} exchange rate to update the subscription.`);
   const minor = toMinor((p.outstandingCents / 100) * fx, m.currency);
+  // Same debt, and the rate moved less than 1%: leave the amount as it is.
+  if (p.outstandingCents === m.amount_cents && Math.abs(minor - m.amount_minor) <= m.amount_minor * 0.01) return;
   await rails[m.rail].setAmount(m, minor);
   run("update mandates set amount_cents = ?, amount_minor = ?, fx = ? where id = ?", p.outstandingCents, minor, fx, m.id);
 }
@@ -174,8 +209,10 @@ export async function createMandate(companyId: string, railId: Mandate["rail"], 
   if (fx === null) throw new Error(`No ${rail.currency} exchange rate yet.`);
   const amountCents = p.outstandingCents || Math.min(p.facility.minimum_cents, p.remainingCents);
   const amountMinor = toMinor((amountCents / 100) * fx, rail.currency);
+  // Never before the billing day of the first month of the debt.
+  const startsAt = Math.max(nextBilling(), dueAt(p.facility.starts_on));
   const m = await rail.createMandate({
-    companyId, companyName: companies.get(companyId)!.company, email, amountMinor, currency: rail.currency, startsAt: nextBilling(), returnUrl,
+    companyId, companyName: companies.get(companyId)!.company, email, amountMinor, currency: rail.currency, startsAt, returnUrl,
     key: `mandate-${companyId}-${Date.now()}`,
   });
   run("insert into mandates (company_id, rail, external_id, subscription_id, status, url, currency, amount_cents, amount_minor, fx, created_at) values (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
@@ -203,9 +240,9 @@ export function applyMandate(m: Mandate, status: Mandate["status"], subscription
   });
 }
 
-/** Records a charge once, however many times it is notified. */
+/** Records a charge once, however many times it is notified, at the day's rate. */
 export function recordCharge(m: Mandate, c: Charge, simulated = 0) {
-  const fx = c.currency === m.currency ? m.fx : rate(c.currency);
+  const fx = rate(c.currency) ?? (c.currency === m.currency ? m.fx : null);
   if (fx === null) throw new Error(`No ${c.currency} exchange rate.`);
   const r = run(`insert into collections (company_id, rail, external_id, at, currency, gross_minor, net_minor, usd_cents, simulated, updated_at)
     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (rail, external_id) do nothing`,

@@ -94,7 +94,7 @@ export const mercadoPagoRail: PaymentRail = {
     if (!secret || !/^\d+$/.test(parts.ts ?? "") || !dataId) return null;
     const ms = Number(parts.ts) * (parts.ts.length > 11 ? 1 : 1000);
     if (Math.abs(Date.now() - ms) > 300_000) return null;
-    const expected = createHmac("sha256", secret).update(`id:${dataId};${requestId ? `request-id:${requestId};` : ""}ts:${parts.ts};`).digest();
+    const expected = createHmac("sha256", secret).update(`id:${dataId.toLowerCase()};${requestId ? `request-id:${requestId};` : ""}ts:${parts.ts};`).digest();
     const got = Buffer.from(parts.v1 ?? "", "hex");
     if (got.length !== expected.length || !timingSafeEqual(got, expected)) return null;
     const body = JSON.parse(raw);

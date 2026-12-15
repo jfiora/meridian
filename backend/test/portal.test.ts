@@ -63,6 +63,45 @@ test("sign-in: guessing is limited", async () => {
   assert.equal(last, 429);
 });
 
+test("sign-in: guessing from elsewhere can't lock a company out", async () => {
+  await signedIn();
+  process.env.TRUST_PROXY = "1";
+  try {
+    const from = (ip: string, password: string) => post("/company/login", { email: "ana@sur.example", password }, { "x-forwarded-for": `9.9.9.9, ${ip}` });
+    for (let i = 0; i < 9; i++) await from("6.6.6.6", "wrong");
+    assert.equal((await from("6.6.6.6", "correct horse battery")).status, 429);
+    assert.equal((await from("1.2.3.4", "correct horse battery")).status, 200); // the company's own address
+    let last = 0;
+    for (let i = 0; i < 31; i++) last = (await post("/company/login", { email: `x${i}@spray.example`, password: "x" }, { "x-forwarded-for": "7.7.7.7" })).status;
+    assert.equal(last, 429); // many emails from one address
+  } finally {
+    delete process.env.TRUST_PROXY;
+  }
+});
+
+test("sign-in: a new invitation cancels older ones, and never moves someone to another company", async () => {
+  const old = invite(ID, "ana@sur.example");
+  const fresh = invite(ID, "ana@sur.example");
+  assert.equal((await post("/company/accept-invite", { token: old, password: "correct horse battery" })).status, 400);
+  assert.equal((await post("/company/accept-invite", { token: fresh, password: "correct horse battery" })).status, 200);
+  assert.throws(() => invite(OTHER, "ana@sur.example"), /another company/);
+});
+
+test("Update now reads only this company's accounts, at most once a minute", async () => {
+  const h = await signedIn();
+  connect();
+  let reads = 0;
+  network({ "GET https://api.mercadopago.com/v1/payments/search": () => { reads++; return { results: [], paging: { total: 0 } }; } });
+  assert.equal((await post("/company/refresh", {}, h)).status, 200);
+  assert.deepEqual(await (await post("/company/refresh", {}, h)).json(), { ok: true, wait: true });
+  assert.equal(reads, 1);
+});
+
+test("requests are limited in size", async () => {
+  const r = await companyRoutes.request("/webhooks/mercadopago", { method: "POST", body: "x".repeat(70_000), headers: { "content-type": "application/json" } });
+  assert.equal(r.status, 413);
+});
+
 test("writes from another site are refused, and companies only see their own data", async () => {
   const h = await signedIn();
   assert.equal((await post("/company/terms", { version: TERMS_VERSION }, { ...h, origin: "https://evil.example" })).status, 403);
@@ -144,22 +183,90 @@ test("a month is closed once, from net sales, and the subscription charges it wi
   assert.equal(JSON.parse(calls[0].body).auto_recurring.transaction_amount, 25_000_000); // $25,000 at 1000
 });
 
-test("a month is not closed before its sales were read to the end, or without a rate", () => {
+// The 1st and the 4th of this month, in Buenos Aires: before and after closing day (the 3rd).
+const thisMonth = () => periodOf(Date.now());
+const onDay = (day: number) => Date.parse(`${thisMonth()}-0${day}T15:00:00Z`);
+
+test("a month waits for its sales and rates until the 3rd, then the minimum is due", () => {
   connect();
   mandate();
-  run("update connections set synced_at = ?", Date.parse(`${addMonths(periodOf(Date.now()), -1)}-20T12:00:00Z`));
-  billing.closeMonths(ID);
+  const last = addMonths(thisMonth(), -1);
+  run("update connections set synced_at = ?", Date.parse(`${last}-20T12:00:00Z`)); // not read to the end
+  billing.closeMonths(ID, onDay(1));
   assert.equal(many("select * from installments").length, 0);
+  billing.closeMonths(ID, onDay(4));
+  const i = one<any>("select * from installments");
+  assert.equal(i.amount_cents, 1_100_000);
+  assert.equal(i.sales_cents, null);
+  assert.match(one<any>("select detail from company_events where kind = 'installment'").detail, /could not be read/);
+});
+
+test("sales in a currency without a rate never block the month, and never lower it below the minimum", () => {
+  connect();
+  mandate();
   run("update connections set synced_at = ?", Date.now());
-  run("delete from rates");
-  run("insert into customer_payments values ('mercadopago', 'a', ?, ?, 'paid', 100, 0, 'ARS', '')", ID, Date.parse(`${addMonths(periodOf(Date.now()), -1)}-15T12:00:00Z`));
-  assert.throws(() => billing.closeMonths(ID), /exchange rate/);
+  const at = Date.parse(`${addMonths(thisMonth(), -1)}-15T12:00:00Z`);
+  run("insert into customer_payments values ('mercadopago', 'a', ?, ?, 'paid', 20000000000, 0, 'ARS', '')", ID, at); // $200,000
+  run("insert into customer_payments values ('stripe', 'b', ?, ?, 'paid', 100000, 0, 'EUR', '')", ID, at);
+  billing.closeMonths(ID, onDay(1));
+  assert.equal(many("select * from installments").length, 0);
+  billing.closeMonths(ID, onDay(4));
+  assert.equal(one<any>("select amount_cents from installments").amount_cents, 2_400_000); // 12% of what could be counted
+  assert.match(one<any>("select detail from company_events where kind = 'installment'").detail, /EUR/);
+});
+
+test("a month closed after billing day is due on the next one, not late", () => {
+  connect();
+  mandate();
+  const p = addMonths(thisMonth(), -2);
+  const now = Date.parse(`${addMonths(p, 1)}-10T15:00:00Z`);
+  run("update facilities set starts_on = ? where company_id = ?", p, ID);
+  run("update connections set synced_at = ?", now);
+  billing.closeMonths(ID, now);
+  const i = one<any>("select due_at from installments where period = ?", p);
+  assert.equal(new Date(i.due_at).getUTCDate(), 5);
+  assert.ok(i.due_at > now);
+});
+
+test("the subscription follows the exchange rate, and a charge counts at the day's rate", async () => {
+  connect();
+  mandate(); // $11,000 at 1000 ARS
+  run("insert into installments (company_id, period, amount_cents, due_at) values (?, ?, 1100000, ?)", ID, addMonths(thisMonth(), -1), Date.now() + 86_400_000);
+  const calls = network({ "PUT https://api.mercadopago.com/preapproval/sub1": () => ({}) });
+  await billing.pushAmount(ID);
+  assert.equal(calls.length, 0); // same debt, same rate
+  billing.setRate("ARS", 1005);
+  await billing.pushAmount(ID);
+  assert.equal(calls.length, 0); // moved less than 1%
+  billing.setRate("ARS", 1500);
+  await billing.pushAmount(ID);
+  assert.equal(JSON.parse(calls[0].body).auto_recurring.transaction_amount, 16_500_000);
+  billing.recordCharge(one<any>("select * from mandates where id = (select max(id) from mandates)") ?? one<any>("select * from mandates"),
+    { externalId: "p1", subscriptionId: "sub1", at: Date.now(), currency: "ARS", grossMinor: 1_100_000_000, netMinor: 1_050_000_000 });
+  assert.equal(one<any>("select usd_cents from collections").usd_cents, 733_333); // ARS 11M is $7,333 now, not $11,000
+});
+
+test("once everything owed is collected, the subscription stops charging", async () => {
+  const h = await signedIn();
+  connect();
+  mandate();
+  run("update facilities set total_due_cents = 1100000 where company_id = ?", ID);
+  run("insert into installments (company_id, period, amount_cents, due_at) values (?, ?, 1100000, 1)", ID, addMonths(thisMonth(), -1));
+  billing.recordCharge(one<any>("select * from mandates"), { externalId: "last", subscriptionId: "sub1", at: Date.now(), currency: "ARS", grossMinor: 1_100_000_000, netMinor: 1_050_000_000 });
+  const calls = network({ "PUT https://api.mercadopago.com/preapproval/sub1": () => ({}) });
+  await billing.pushAmount(ID);
+  assert.equal(JSON.parse(calls[0].body).status, "cancelled");
+  assert.equal(one<any>("select status from mandates").status, "completed");
+  const d = await dashboard(h);
+  assert.equal(d.standing, "current"); // collected, on its way to investors
+  assert.equal((await post("/company/close", {}, h)).status, 409); // not repaid until it arrives
 });
 
 // ------------------------------------------------------------ notifications
 
 const mpHook = (id: string, type: string, secret = "mpsecret", ts = Math.floor(Date.now() / 1000)) => {
-  const v1 = createHmac("sha256", secret).update(`id:${id};request-id:req1;ts:${ts};`).digest("hex");
+  // Mercado Pago signs alphanumeric ids in lower case.
+  const v1 = createHmac("sha256", secret).update(`id:${id.toLowerCase()};request-id:req1;ts:${ts};`).digest("hex");
   return companyRoutes.request(`/webhooks/mercadopago?data.id=${id}&type=${type}`, {
     method: "POST", body: JSON.stringify({ type, data: { id } }), headers: { "x-signature": `ts=${ts},v1=${v1}`, "x-request-id": "req1" },
   });
@@ -179,6 +286,11 @@ test("Mercado Pago: a charge notified twice is recorded once, and forged or old 
   assert.equal(rows.length, 1);
   assert.equal(rows[0].usd_cents, 1_100_000);
   assert.equal(rows[0].net_minor, 1_050_000_000);
+});
+
+test("Mercado Pago: notices with upper-case ids pass the signature check", async () => {
+  network({ "/preapproval/AB9": () => ({ id: "AB9", status: "authorized" }) });
+  assert.equal((await mpHook("AB9", "subscription_preapproval")).status, 200);
 });
 
 const stripeHook = (event: unknown, secret = "whsec_a") => {
@@ -221,7 +333,7 @@ test("OAuth: the state is bound to the company and used once", async () => {
 
 // --------------------------------------------------------------- settlement
 
-const charge = (net = 1_000_000_000) => billing.recordCharge(one<any>("select * from mandates"), { externalId: "p1", subscriptionId: "sub1", at: Date.now(), currency: "ARS", grossMinor: 1_100_000_000, netMinor: net });
+const charge = (net = 1_000_000_000, externalId = "p1") => billing.recordCharge(one<any>("select * from mandates"), { externalId, subscriptionId: "sub1", at: Date.now(), currency: "ARS", grossMinor: 1_100_000_000, netMinor: net });
 const state = () => one<any>("select * from collections");
 const fake = (o: Partial<World> = {}): World => ({
   simulated: false, rampOrders: async () => [], payoutUsd: async () => "po_1",
@@ -272,6 +384,51 @@ test("a transfer that failed before it was signed is tried again", async () => {
   assert.equal(state().state, "usdc");
 });
 
+test("two processes can't send the same charge twice", async () => {
+  mandate();
+  charge();
+  run("update collections set state = 'usdc', usdc_micro = 5");
+  let sent = 0;
+  // While this run signs, another server already moved the charge on and sent its own transaction.
+  await settle(fake({ bridge: async (_a, signed) => {
+    run("update collections set state = 'bridging', evm_tx = '0xother'");
+    signed("0xmine"); // refused: the charge is no longer where this run read it
+    sent++;
+  } }));
+  assert.equal(sent, 0);
+  assert.equal(state().evm_tx, "0xother");
+});
+
+test("a conversion provider that is down doesn't hold back charges further along", async () => {
+  mandate();
+  charge();
+  charge(999_000_000, "p2");
+  run("update collections set state = 'transferring' where external_id = 'p1'");
+  run("update collections set state = 'usdc', usdc_micro = 5 where external_id = 'p2'");
+  await settle(fake({ rampOrders: async () => { throw new Error("Ripio is down"); } }));
+  assert.equal(one<any>("select state from collections where external_id = 'p2'").state, "bridging");
+});
+
+test("charges that stop moving go to review, and a person can retry them", async () => {
+  mandate();
+  charge();
+  run("update collections set state = 'bridged', usdc_micro = 5, updated_at = ?", Date.now() - 1000);
+  const failing = fake({ deposit: async () => { throw new Error("vault busy"); } });
+  await settle(failing);
+  assert.equal(state().state, "bridged");
+  run("update collections set updated_at = ?", Date.now() - 25 * 3_600_000);
+  await settle(failing);
+  assert.equal(state().state, "review");
+  const { retry } = await import("../src/company/settlement.js");
+  retry(state().id, "bridged");
+  await settle(fake());
+  await settle(fake());
+  assert.equal(state().state, "deposited");
+  run("update collections set state = 'transferring', updated_at = ?", Date.now() - 8 * 86_400_000);
+  await settle(fake());
+  assert.equal(state().state, "review");
+});
+
 test("once repaid, the subscription ends and the account can be closed", async () => {
   const h = await signedIn();
   connect();
@@ -294,4 +451,4 @@ test("xReserve: Cardano addresses are encoded as Circle's tutorial does", async 
   assert.throws(() => cardanoRecipient("addr1qxyz"));
 });
 
-test("due dates used by the dashboard match the billing day", () => assert.equal(new Date(dueAt("2026-11")).getUTCDate(), 5));
+test("billing day is the 5th of the next month, at noon UTC", () => assert.equal(dueAt("2026-11"), Date.UTC(2026, 11, 5, 12)));

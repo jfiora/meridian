@@ -6,7 +6,7 @@ import { setRate } from "./billing.js";
 import { atomic, facilityOf, many, record, run } from "./db.js";
 import { addMonths, dueAt, installmentFor, periodOf } from "./obligation.js";
 import { openArsAccount } from "./ramps.js";
-import { pendingTransfers } from "./settlement.js";
+import { pendingTransfers, retry } from "./settlement.js";
 import { evmAddress } from "./xreserve.js";
 
 const [command, ...args] = process.argv.slice(2);
@@ -61,6 +61,14 @@ switch (command) {
   case "review":
     console.table(many("select id, company_id, state, note, evm_tx, cardano_tx, net_minor, currency from collections where state = 'review'"));
     break;
+  case "retry": {
+    // Only after checking on Etherscan or Cardanoscan that the last transaction never landed.
+    const [id, to] = args;
+    if (!id || (to !== "usdc" && to !== "bridged")) throw new Error("retry <charge id> usdc|bridged");
+    retry(Number(id), to);
+    console.log(`Charge ${id} will be retried from ${to} on the next run.`);
+    break;
+  }
   case "sample":
     sample();
     break;
@@ -71,6 +79,7 @@ switch (command) {
   transfers                       pesos to send from Mercado Pago to Ripio
   ars-account                     opens Ripio's CVU for the treasury wallet
   review                          settlements a person has to look at
+  retry <charge id> usdc|bridged  retries one after checking its last transaction never landed
   sample                          fills Sur Logistics with sample data to try the portal`);
 }
 

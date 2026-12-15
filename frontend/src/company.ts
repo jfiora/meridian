@@ -54,7 +54,7 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 const NO_CENTS = ["CLP", "PYG", "JPY"];
 const usd = (cents: number, exact = true) => `$${(cents / 100).toLocaleString("en-US", exact && cents % 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 })}`;
 const local = (minor: number, currency: string) => currency === "USD" ? usd(minor)
-  : `${currency} ${(minor / (NO_CENTS.includes(currency) ? 1 : 100)).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  : `${esc(currency)} ${(minor / (NO_CENTS.includes(currency) ? 1 : 100)).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 const month = (period: string, style: "short" | "long" = "long") =>
   new Date(`${period}-15T12:00:00Z`).toLocaleDateString("en-US", { month: style, ...(style === "long" ? { year: "numeric" } : {}), timeZone: "UTC" });
 const RAIL: Record<string, string> = { mercadopago: "Mercado Pago", stripe: "Stripe" };
@@ -69,7 +69,7 @@ const STANDING: Record<Standing, [label: string, tone: string, text: string]> = 
   repaid: ["Repaid", "neutral", "You paid back everything. You can close your account whenever you want."],
 };
 const LEVEL = {
-  healthy: ["Healthy", "paying", "Your share of sales covers the minimum payment with room to spare."],
+  healthy: ["Healthy", "paying", "Your share of sales is above the minimum payment."],
   tight: ["Tight", "raising", "Your share of sales is close to the minimum payment."],
   "at-risk": ["At risk", "risk", "Your sales don’t cover the payments, or one is overdue."],
   unknown: ["Not enough data", "neutral", "We need one full month of sales to work this out."],
@@ -151,15 +151,15 @@ function view(d: Dashboard) {
         ${fact("Share of sales vs. minimum", s.coverage === null ? "—" : `${s.coverage.toFixed(2)}x`)}${fact("Overdue installments", String(loan.overdue))}</dl></section>
 
     <section><div class="section-heading"><h2>What you sell and what you pay</h2><p class="muted">Sales so far in ${month(now.period)}: ${now.usdCents === null ? "—" : usd(now.usdCents, false)}</p></div>
-      ${shown.length ? `<div class="company-charts">${bars("Sales per month", shown.map(m => ({ period: m.period, value: m.usdCents })))}${bars("Paid to Meridian per month", shown.map(m => ({ period: m.period, value: m.paidCents })))}</div>
+      ${shown.length ? `<div class="company-charts">${bars("Sales per month", shown.map(m => ({ period: m.period, value: m.usdCents })))}${bars("Paid for each month’s sales", shown.map(m => ({ period: m.period, value: m.paidCents })))}</div>
       <p id="company-tip" class="small muted" role="status">Point at a month to see its amount. ${month(now.period)} is not over yet.</p>
-      <details><summary>See every month as a table</summary><div class="company-scroll"><table><thead><tr><th scope="col">Month</th>${d.rails.map(r => `<th scope="col">${r.name}</th>`).join("")}<th scope="col">Sales in dollars</th><th scope="col">Paid to Meridian</th></tr></thead>
+      <details><summary>See every month as a table</summary><div class="company-scroll"><table><thead><tr><th scope="col">Month</th>${d.rails.map(r => `<th scope="col">${r.name}</th>`).join("")}<th scope="col">Sales in dollars</th><th scope="col">Paid for it</th></tr></thead>
         <tbody>${[...shown].reverse().map(m => `<tr><th scope="row">${month(m.period)}</th>${d.rails.map(r => `<td>${m.byRail.filter(x => x.rail === r.id).map(x => local(x.minor, x.currency)).join("<br />") || "—"}</td>`).join("")}<td>${m.usdCents === null ? "—" : usd(m.usdCents, false)}</td><td>${usd(m.paidCents)}</td></tr>`).join("")}</tbody></table></div></details>`
       : `<p class="empty muted">Your sales appear here once you connect an account.</p>`}</section>
 
     <section><h2>Installments</h2>${loan.installments.length ? `<ol class="rows">${loan.installments.map(i => `<li class="row"><div><strong>${month(i.period)}</strong><span class="muted">Charged on ${date(i.dueAt)}${i.salesCents === null ? " · minimum payment, sales not available" : ` · sales of ${usd(i.salesCents, false)}`}</span></div><span class="row-amount">${usd(i.amountCents)}</span>${tag(...INSTALLMENT[i.state])}</li>`).join("")}</ol>` : `<p class="muted">The first one is worked out when the month ends.</p>`}</section>
 
-    <section><h2>Charges and where the money is</h2>${d.charges.length ? `<ol class="rows">${d.charges.map(x => `<li class="row"><div><strong>${CHARGE[x.state] ?? esc(x.state)}</strong><span class="muted">${RAIL[x.rail]} · ${date(x.at)} · ${local(x.minor, x.currency)}${x.state === "deposited" ? ` · ${usd(x.creditedCents)} off your debt after fees` : ""}</span></div><span class="row-amount">${usd(x.usdCents)}</span>${x.cardanoTx ? `<a href="${txUrl(x.cardanoTx)}" target="_blank" rel="noopener noreferrer">Receipt</a>` : "<span></span>"}</li>`).join("")}</ol>` : `<p class="muted">No charges yet.</p>`}</section>
+    <section><h2>Charges and where the money is</h2>${d.charges.length ? `<ol class="rows">${d.charges.map(x => `<li class="row"><div><strong>${CHARGE[x.state] ?? esc(x.state)}</strong><span class="muted">${RAIL[x.rail]} · ${date(x.at)} · charged ${local(x.minor, x.currency)}${x.currency === "USD" ? "" : ` (${usd(x.usdCents)})`}${x.state === "deposited" ? ` · this much reached investors after fees` : ""}</span></div><span class="row-amount">${usd(x.state === "deposited" ? x.creditedCents : x.usdCents)}</span>${x.cardanoTx ? `<a href="${txUrl(x.cardanoTx)}" target="_blank" rel="noopener noreferrer">Receipt</a>` : "<span></span>"}</li>`).join("")}</ol>` : `<p class="muted">No charges yet.</p>`}</section>
 
     <section><div class="section-heading"><h2>Your customers’ payments</h2><p class="muted">Last 30 days</p></div>${counts ? `<dl class="facts">${counts}</dl>` : `<p class="muted">No payments in the last 30 days.</p>`}
       ${d.customers.latest.length ? `<details><summary>See the latest ${d.customers.latest.length}</summary><ol class="rows">${d.customers.latest.map(x => `<li class="row"><div><strong>${esc(x.description)}</strong><span class="muted">${RAIL[x.rail]} · ${date(x.at)}</span></div><span class="row-amount">${local(x.minor, x.currency)}</span>${tag(...PAYMENT[x.status])}</li>`).join("")}</ol></details>` : ""}</section>
@@ -224,7 +224,9 @@ async function act(button: HTMLButtonElement) {
       break;
     case "connect": return go(`/connect/${rail}`);
     case "subscribe": return go(`/subscription/${rail}`, { payerEmail: $<HTMLInputElement>("company-payer").value });
-    case "refresh": await api("/refresh", {}); break;
+    case "refresh":
+      if ((await api<{ wait?: boolean }>("/refresh", {})).wait) say("Updated less than a minute ago.");
+      break;
     case "close":
       if (!confirm("Close your company account? You won’t be able to sign in again.")) return;
       await api("/close", {});

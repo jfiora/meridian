@@ -84,5 +84,7 @@ just dev                    # and, in another terminal: just -f ../frontend/Just
 
 For a real company: `npm run company -- open <id> --total 275000 --minimum 11000`, then `invite <id> <email>`.
 Every 5 minutes the server reads sales, closes finished months, updates subscriptions and settles charges.
-`npm run company -- transfers` lists the pesos to send to Ripio, and `review` what needs a person.
+`npm run company -- transfers` lists the pesos to send to Ripio, `review` what needs a person, and
+`retry <charge id> usdc|bridged` sends one back after checking on the explorer that its last transaction
+never landed. A company's "Update now" reads only its own accounts, once a minute.
 Run one server only: the jobs are not coordinated between several.
