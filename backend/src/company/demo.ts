@@ -133,6 +133,22 @@ async function release(id: string) {
   record(id, "account", "Demo finished: Mercado Pago account released");
 }
 
+/**
+ * Back to how the company started, to run the demo again: terms not accepted,
+ * nothing connected, no sales or charges. The note and what investors were
+ * already paid stay on-chain; what was paid still counts against the debt.
+ */
+async function reset(id: string) {
+  await release(id);
+  if (progress.get(id)?.running) throw new Error("Wait for the month to finish.");
+  run("delete from customer_payments where company_id = ?", id);
+  run("delete from installments where company_id = ?", id);
+  run("delete from collections where company_id = ? and state != 'deposited'", id);
+  run("update facilities set terms_version = null, accepted_at = null, accepted_by = null, accepted_ip = null where company_id = ?", id);
+  run("delete from company_events where company_id = ? and (kind not in ('account', 'deposit') or detail like 'Demo finished%')", id);
+  progress.delete(id);
+}
+
 export const demoRoutes = new Hono();
 demoRoutes.use("/demo-api/*", async (c, next) => {
   const key = process.env.DEMO_KEY?.trim();
@@ -158,6 +174,10 @@ demoRoutes.post("/demo-api/:id/month", (c) => {
   if (progress.get(id)?.running) return c.json({ ok: true });
   progress.set(id, { running: true, step: "Starting" });
   void month(id).catch((e) => progress.set(id, { running: false, step: "Stopped", error: e instanceof Error ? e.message : String(e) }));
+  return c.json({ ok: true });
+});
+demoRoutes.post("/demo-api/:id/reset", async (c) => {
+  await reset(c.req.param("id"));
   return c.json({ ok: true });
 });
 demoRoutes.post("/demo-api/:id/release", async (c) => {

@@ -68,7 +68,8 @@ function card(s: Status) {
     </div>
     <div class="box"><h3>Al terminar</h3>
       <button class="secondary" data-act="release" ${s.connection === "none" && !s.subscription ? "disabled" : ""}>Liberar la cuenta de Mercado Pago</button>
-      <p class="muted small">Desconecta Mercado Pago y cancela la suscripción, para usar las mismas cuentas de prueba en la otra empresa.</p>
+      <button class="secondary" data-act="reset">Reiniciar demo</button>
+      <p class="muted small">Liberar: desconecta Mercado Pago y cancela la suscripción, para usar las mismas cuentas de prueba en otra empresa. Reiniciar: además borra términos, ventas y cuotas, para hacer la demo de nuevo con esta empresa.</p>
     </div>
   </section>`;
 }
@@ -104,8 +105,9 @@ document.addEventListener("click", async (event) => {
       case "sync": await api(`/${id}/sync`, {}); break;
       case "month": await api(`/${id}/month`, {}); break;
       case "release":
+      case "reset":
         if (button.dataset.sure !== "1") { button.dataset.sure = "1"; button.textContent = "¿Seguro? Tocá de nuevo"; button.disabled = false; return; }
-        await api(`/${id}/release`, {});
+        await api(`/${id}/${button.dataset.act}`, {});
     }
   } catch (e) {
     $("notice").textContent = (e as Error).message;
