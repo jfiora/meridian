@@ -31,6 +31,7 @@ const subscriptionOf = (invoice: any) => idOf(invoice?.parent?.subscription_deta
 
 export const stripeRail: PaymentRail = {
   id: "stripe", name: "Stripe", currency: "USD",
+  configured: () => !!env("STRIPE_SECRET_KEY"),
   ready: () => !!(env("STRIPE_SECRET_KEY") && env("STRIPE_CONNECT_CLIENT_ID") && env("STRIPE_WEBHOOK_SECRET") && env("STRIPE_CONNECT_WEBHOOK_SECRET")),
 
   authorizeUrl: ({ state, redirectUri }) =>

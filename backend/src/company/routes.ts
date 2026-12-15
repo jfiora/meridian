@@ -8,8 +8,8 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 
 import { companies } from "../db.js";
 import { acceptInvite, AuthError, canSeal, type CompanyUser, hash, login, logout, seal, SESSION_COOKIE, token, userOf } from "./auth.js";
-import { apply, checkMandate, collectionsOf, createMandate, positionOf, rate, salesByMonth, syncSales } from "./billing.js";
-import { atomic, type CustomerPayment, many, one, record, run } from "./db.js";
+import { apply, checkMandate, collectionsOf, createMandate, payerEmail, positionOf, rate, salesByMonth, syncSales } from "./billing.js";
+import { atomic, type CustomerPayment, mandateOf, many, one, record, run } from "./db.js";
 import { refreshCompany, simulated } from "./jobs.js";
 import { addMonths, periodOf, solvency } from "./obligation.js";
 import { isRail, rails } from "./rails/index.js";
@@ -96,6 +96,24 @@ companyRoutes.post("/company/accept-invite", async (c) => {
   return signIn(c, await acceptInvite(String(b.token ?? ""), String(b.password ?? "")));
 });
 
+// Where Mercado Pago sends the company back after authorizing. Before the sign-in
+// check: it may have been confirmed in a browser that has no session here.
+companyRoutes.get("/company/subscription/return", async (c) => {
+  const user = userOf(getCookie(c, SESSION_COOKIE));
+  if (!user) return c.redirect(portal());
+  let status = mandateOf(user.company_id)?.status;
+  for (let i = 0; i < 4 && status === "pending"; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1_500)); // it can take a moment to show as authorized
+    try {
+      await checkMandate(user.company_id);
+    } catch (e) {
+      console.error("subscription return:", e instanceof Error ? e.message : e);
+    }
+    status = mandateOf(user.company_id)?.status;
+  }
+  return c.redirect(`${portal()}?subscription=${status === "authorized" ? "ok" : "pending"}`);
+});
+
 companyRoutes.use("/company/*", async (c, next) => {
   const user = userOf(getCookie(c, SESSION_COOKIE));
   if (!user) throw new AuthError(401, "Sign in to continue.");
@@ -110,7 +128,7 @@ companyRoutes.post("/company/logout", (c) => {
 
 // --------------------------------------------------------------- dashboard
 
-companyRoutes.get("/company/dashboard", (c) => {
+companyRoutes.get("/company/dashboard", async (c) => {
   const { company_id: id, email } = c.get("user");
   const row = companies.get(id);
   const p = positionOf(id);
@@ -129,8 +147,11 @@ companyRoutes.get("/company/dashboard", (c) => {
     const month = addMonths(periodOf(x.at), -1);
     paidByMonth.set(month, (paidByMonth.get(month) ?? 0) + x.usd_cents);
   }
+  // Only needed until the monthly payment is authorized. A provider charges its own accounts, not any email.
+  const paying = p.mandate?.status === "authorized" ? undefined : p.connections.find((x) => x.rail === "mercadopago");
+  const suggested = paying ? await payerEmail(paying) : null;
   return c.json({
-    company: { name: row.company, sector: row.sector, email, noteId: row.note_id },
+    company: { name: row.company, sector: row.sector, email, payerEmail: suggested ?? email, noteId: row.note_id },
     sample: !!f.sample, simulated: simulated(), standing: p.standing,
     loan: {
       totalCents: f.total_due_cents, paidCents: p.paidCents, inTransitCents: p.inTransitCents, remainingCents: p.remainingCents,
@@ -148,7 +169,8 @@ companyRoutes.get("/company/dashboard", (c) => {
       id: x.id, at: x.at, rail: x.rail, currency: x.currency, minor: x.gross_minor, usdCents: x.usd_cents, creditedCents: x.credited_cents,
       state: x.state, simulated: !!x.simulated, cardanoTx: x.state === "deposited" ? x.cardano_tx : null,
     })),
-    rails: Object.values(rails).map((r) => {
+    // A provider this server has no keys for is not offered, unless the company already uses it.
+    rails: Object.values(rails).filter((r) => r.configured() || p.connections.some((x) => x.rail === r.id) || p.mandate?.rail === r.id).map((r) => {
       const conn = p.connections.find((x) => x.rail === r.id);
       return { id: r.id, name: r.name, currency: r.currency, available: r.ready() && canSeal(), connection: conn?.status ?? "none", syncedAt: conn?.synced_at ?? null };
     }),
@@ -246,7 +268,13 @@ companyRoutes.post("/company/subscription/:rail", async (c) => {
   const given = String((await json(c)).payerEmail ?? "").trim();
   if (given && (given.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(given))) throw new Refused(400, "That email doesn't look right.");
   const email = given || c.get("user").email;
-  return c.json({ url: await createMandate(p.facility.company_id, rail.id, email, `${APP()}/`) });
+  try {
+    return c.json({ url: await createMandate(p.facility.company_id, rail.id, email, `${API()}/company/subscription/return`) });
+  } catch (e) {
+    if (!(e instanceof ProviderError) || e.status !== 400) throw e;
+    console.error("subscription:", e.message);
+    throw new Refused(400, `${rail.name} did not accept ${email}. Use the email of the ${rail.name} account that will pay.`);
+  }
 });
 
 // Reads this company's accounts again, at most once a minute. Settlement runs on its own schedule.
