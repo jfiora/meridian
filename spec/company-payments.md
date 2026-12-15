@@ -35,6 +35,8 @@ subscription ends, so the last installment is never charged twice.
 
 - **C1** The debt is Meridian's record and the vault's `cap − paid`. The subscription only collects it.
 - **C2** No route pauses, cancels or lowers the subscription. It ends when the debt is repaid.
+  The account that pays can be another one than the one whose sales are read: the portal only
+  suggests the connected one, and reads the subscription's state again when the company comes back.
 - **C3** An account can be closed only with nothing left to pay.
 - **C4** If the subscription stops, or sales access is revoked, the standing is `breach`, the debt is
   unchanged and installments keep accruing. Only an active subscription cures a stopped one.
