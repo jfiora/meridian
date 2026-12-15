@@ -148,7 +148,8 @@ companyRoutes.get("/company/dashboard", (c) => {
       id: x.id, at: x.at, rail: x.rail, currency: x.currency, minor: x.gross_minor, usdCents: x.usd_cents, creditedCents: x.credited_cents,
       state: x.state, simulated: !!x.simulated, cardanoTx: x.state === "deposited" ? x.cardano_tx : null,
     })),
-    rails: Object.values(rails).map((r) => {
+    // A provider this server has no keys for is not offered, unless the company already uses it.
+    rails: Object.values(rails).filter((r) => r.configured() || p.connections.some((x) => x.rail === r.id) || p.mandate?.rail === r.id).map((r) => {
       const conn = p.connections.find((x) => x.rail === r.id);
       return { id: r.id, name: r.name, currency: r.currency, available: r.ready() && canSeal(), connection: conn?.status ?? "none", syncedAt: conn?.synced_at ?? null };
     }),

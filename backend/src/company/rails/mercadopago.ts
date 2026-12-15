@@ -39,6 +39,7 @@ const mandateStatus = (s: string): Mandate["status"] => (s === "authorized" ? "a
 
 export const mercadoPagoRail: PaymentRail = {
   id: "mercadopago", name: "Mercado Pago", currency: "ARS",
+  configured: () => !!env("MERCADOPAGO_ACCESS_TOKEN"),
   ready: () => ["MERCADOPAGO_ACCESS_TOKEN", "MERCADOPAGO_CLIENT_ID", "MERCADOPAGO_CLIENT_SECRET", "MERCADOPAGO_WEBHOOK_SECRET"].every((k) => env(k)),
 
   authorizeUrl: ({ state, verifier, redirectUri }) => `https://auth.mercadopago.com/authorization?${new URLSearchParams({
