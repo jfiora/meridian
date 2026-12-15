@@ -63,6 +63,45 @@ test("sign-in: guessing is limited", async () => {
   assert.equal(last, 429);
 });
 
+test("sign-in: guessing from elsewhere can't lock a company out", async () => {
+  await signedIn();
+  process.env.TRUST_PROXY = "1";
+  try {
+    const from = (ip: string, password: string) => post("/company/login", { email: "ana@sur.example", password }, { "x-forwarded-for": `9.9.9.9, ${ip}` });
+    for (let i = 0; i < 9; i++) await from("6.6.6.6", "wrong");
+    assert.equal((await from("6.6.6.6", "correct horse battery")).status, 429);
+    assert.equal((await from("1.2.3.4", "correct horse battery")).status, 200); // the company's own address
+    let last = 0;
+    for (let i = 0; i < 31; i++) last = (await post("/company/login", { email: `x${i}@spray.example`, password: "x" }, { "x-forwarded-for": "7.7.7.7" })).status;
+    assert.equal(last, 429); // many emails from one address
+  } finally {
+    delete process.env.TRUST_PROXY;
+  }
+});
+
+test("sign-in: a new invitation cancels older ones, and never moves someone to another company", async () => {
+  const old = invite(ID, "ana@sur.example");
+  const fresh = invite(ID, "ana@sur.example");
+  assert.equal((await post("/company/accept-invite", { token: old, password: "correct horse battery" })).status, 400);
+  assert.equal((await post("/company/accept-invite", { token: fresh, password: "correct horse battery" })).status, 200);
+  assert.throws(() => invite(OTHER, "ana@sur.example"), /another company/);
+});
+
+test("Update now reads only this company's accounts, at most once a minute", async () => {
+  const h = await signedIn();
+  connect();
+  let reads = 0;
+  network({ "GET https://api.mercadopago.com/v1/payments/search": () => { reads++; return { results: [], paging: { total: 0 } }; } });
+  assert.equal((await post("/company/refresh", {}, h)).status, 200);
+  assert.deepEqual(await (await post("/company/refresh", {}, h)).json(), { ok: true, wait: true });
+  assert.equal(reads, 1);
+});
+
+test("requests are limited in size", async () => {
+  const r = await companyRoutes.request("/webhooks/mercadopago", { method: "POST", body: "x".repeat(70_000), headers: { "content-type": "application/json" } });
+  assert.equal(r.status, 413);
+});
+
 test("writes from another site are refused, and companies only see their own data", async () => {
   const h = await signedIn();
   assert.equal((await post("/company/terms", { version: TERMS_VERSION }, { ...h, origin: "https://evil.example" })).status, 403);
@@ -226,7 +265,8 @@ test("once everything owed is collected, the subscription stops charging", async
 // ------------------------------------------------------------ notifications
 
 const mpHook = (id: string, type: string, secret = "mpsecret", ts = Math.floor(Date.now() / 1000)) => {
-  const v1 = createHmac("sha256", secret).update(`id:${id};request-id:req1;ts:${ts};`).digest("hex");
+  // Mercado Pago signs alphanumeric ids in lower case.
+  const v1 = createHmac("sha256", secret).update(`id:${id.toLowerCase()};request-id:req1;ts:${ts};`).digest("hex");
   return companyRoutes.request(`/webhooks/mercadopago?data.id=${id}&type=${type}`, {
     method: "POST", body: JSON.stringify({ type, data: { id } }), headers: { "x-signature": `ts=${ts},v1=${v1}`, "x-request-id": "req1" },
   });
@@ -246,6 +286,11 @@ test("Mercado Pago: a charge notified twice is recorded once, and forged or old 
   assert.equal(rows.length, 1);
   assert.equal(rows[0].usd_cents, 1_100_000);
   assert.equal(rows[0].net_minor, 1_050_000_000);
+});
+
+test("Mercado Pago: notices with upper-case ids pass the signature check", async () => {
+  network({ "/preapproval/AB9": () => ({ id: "AB9", status: "authorized" }) });
+  assert.equal((await mpHook("AB9", "subscription_preapproval")).status, 200);
 });
 
 const stripeHook = (event: unknown, secret = "whsec_a") => {

@@ -26,6 +26,10 @@ export type CompanyUser = { id: number; company_id: string; email: string };
 
 export function invite(companyId: string, email: string) {
   const raw = token();
+  const taken = one<{ company_id: string }>("select company_id from company_users where email = ?", email.trim().toLowerCase());
+  if (taken && taken.company_id !== companyId) throw new Error(`${email} already belongs to another company.`);
+  // A new invitation replaces any older one for the same person.
+  run("delete from company_invites where email = ?", email.trim().toLowerCase());
   run("insert into company_invites (token_hash, company_id, email, expires_at) values (?, ?, ?, ?)",
     hash(raw), companyId, email.trim().toLowerCase(), Date.now() + 7 * 86_400_000);
   return raw;
@@ -41,9 +45,11 @@ export async function acceptInvite(raw: string, password: string) {
   const user = atomic(() => {
     const i = one<{ company_id: string; email: string }>("select * from company_invites where token_hash = ? and expires_at > ?", hash(raw), Date.now());
     if (!i) throw new AuthError(400, "This invitation is no longer valid. Ask Meridian for a new one.");
-    run("delete from company_invites where token_hash = ?", hash(raw));
+    run("delete from company_invites where email = ?", i.email); // every link for this person is spent
+    const other = one<{ company_id: string }>("select company_id from company_users where email = ?", i.email);
+    if (other && other.company_id !== i.company_id) throw new AuthError(400, "This invitation is no longer valid. Ask Meridian for a new one.");
     // A second invitation to the same person resets their password.
-    run("insert into company_users (company_id, email, password, created_at) values (?, ?, ?, ?) on conflict (email) do update set password = excluded.password, company_id = excluded.company_id",
+    run("insert into company_users (company_id, email, password, created_at) values (?, ?, ?, ?) on conflict (email) do update set password = excluded.password",
       i.company_id, i.email, stored, Date.now());
     const u = one<CompanyUser>("select id, company_id, email from company_users where email = ?", i.email)!;
     run("delete from company_sessions where user_id = ?", u.id);
@@ -54,19 +60,28 @@ export async function acceptInvite(raw: string, password: string) {
 }
 
 const attempts = new Map<string, { n: number; until: number }>();
+const WINDOW = 15 * 60_000;
+/** Counts an attempt; false when the key is over its limit. Counted before checking, so parallel guesses count too. */
+function allow(key: string, limit: number, now: number) {
+  const a = attempts.get(key);
+  if (a && a.until > now && a.n >= limit) return false;
+  attempts.set(key, { n: a && a.until > now ? a.n + 1 : 1, until: a && a.until > now ? a.until : now + WINDOW });
+  return true;
+}
 
-export async function login(emailInput: string, password: string) {
+/**
+ * Guesses are limited per address and per email from that address, so nobody
+ * can lock a company out by guessing its email from elsewhere.
+ */
+export async function login(emailInput: string, password: string, ip = "") {
   const email = emailInput.trim().toLowerCase();
   const now = Date.now();
   if (attempts.size > 10_000) for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
-  const a = attempts.get(email);
-  if (a && a.until > now && a.n >= 8) throw new AuthError(429, "Too many attempts. Try again in 15 minutes.");
-  // Counted before checking, so parallel guesses count too.
-  attempts.set(email, { n: a && a.until > now ? a.n + 1 : 1, until: now + 15 * 60_000 });
+  if (!allow(`ip ${ip}`, 30, now) || !allow(`${ip} ${email}`, 8, now)) throw new AuthError(429, "Too many attempts. Try again in 15 minutes.");
   const user = one<CompanyUser & { password: string }>("select * from company_users where email = ?", email);
   const ok = await verifyPassword(password.slice(0, 200), user?.password ?? (await decoy));
   if (!user || !ok) throw new AuthError(401, "The email or the password is not right.");
-  attempts.delete(email);
+  attempts.delete(`${ip} ${email}`);
   return session(user.id);
 }
 
