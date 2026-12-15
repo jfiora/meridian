@@ -57,7 +57,7 @@ async function sale(id: string, amountArs: number) {
   // account's app ("Invalid users involved"), so the test seller's own token makes it.
   const own = process.env.DEMO_SELLER_ACCESS_TOKEN?.trim() ?? "";
   if (own && !own.endsWith(`-${conn.account_id}`)) throw new Error(`Connect the company with the test seller ${own.split("-").at(-1)}: it is connected to ${conn.account_id}.`);
-  const back = `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/demo.html`;
+  const back = `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/paid.html`;
   const r = await request<{ init_point: string }>("Mercado Pago", "https://api.mercadopago.com/checkout/preferences", {
     method: "POST",
     headers: { Authorization: `Bearer ${own || open(conn.access_token)}`, "Content-Type": "application/json" },
