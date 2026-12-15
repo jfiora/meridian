@@ -21,8 +21,15 @@
 | Installment | `min(left, max(share × net sales, minimum))`, one per month, charged on the 5th of the next one. |
 | Next charge | Every unpaid installment together, so arrears are never postponed. |
 
-Net sales are paid payments less refunds. Disputed and failed ones don't count. A month is closed
-only after every connected account was read past its end. If sales can't be read, the minimum is due.
+Net sales are paid payments less refunds. Disputed and failed ones don't count, and refunds that arrive
+after a month is closed don't change it. A month waits for every connected account to be read past its
+end, and for an exchange rate for each currency, until two days before billing day (the 3rd). Then it is
+closed anyway: the share is taken from the sales that could be counted, and never less than the minimum.
+A month closed after billing day is due on the next one, so it is never late by Meridian's fault.
+
+The subscription's amount follows the next charge, and the ARS rate when it moves more than 1%. Each
+charge is valued at the day's rate. Once everything owed is collected and on its way to investors, the
+subscription ends, so the last installment is never charged twice.
 
 ### What "can't be cancelled" means
 
@@ -56,6 +63,11 @@ States: `collected → transferring → usdc → bridging → bridged → deposi
 - **S4** A conversion is matched to a charge by currency and exact amount, so each charge is
   transferred on its own.
 - **S5** A note is paid in its own stablecoin. Bridged USDCx only reaches notes created with USDCx.
+- **S6** A step moves a charge only from the state it was read in, so two servers can't repeat it.
+- **S7** A charge that stops moving goes to `review`: a day of failures before a transaction is sent, an
+  hour without finding one that was sent, or 7 days without a conversion. `npm run company -- retry`
+  puts it back once a person checked on the explorer that its last transaction never landed.
+- **S8** A provider that is down holds back only the charges that need it.
 
 ## Why these providers (checked on 2026-12-15)
 
@@ -77,4 +89,15 @@ None of the fiat providers was found to deliver USDC or USDCx directly on Cardan
 - Argentina was not in the Stripe documentation consulted as a country for Connect debits. Confirm which companies can use Stripe.
 - Mercado Pago: the largest amount a subscription accepts, and whether payers can stop it themselves, were not documented. C4 covers the second.
 - Lending, collecting for third parties and handling stablecoins may be regulated. Needs legal advice before real money.
-- Live settlement is locked to Sepolia and Cardano preprod in code.
+- Settlement is locked to Sepolia and Cardano preprod in code, but the fiat side is not: live Mercado
+  Pago, Stripe, Ripio or Bridge credentials would be accepted. Use sandbox credentials only.
+- `SETTLEMENT_MODE` defaults to `simulated`, which mints test dollars into the vault. A live run needs
+  `live`, a note created in USDCx, and a first manual xReserve deposit to confirm USDCx's preprod policy
+  id and decimals (`xreserve.ts`), which Circle's public pages don't list.
+- Ripio and Bridge conversions are matched by amount, not by company: `transfers` tells the treasury to
+  send two charges of the same amount one after the other.
+- If a deposit is larger than what the vault still accepts, the rest stays in the settlement wallet and
+  is not tracked yet.
+- Stripe payouts need a manual payout schedule; a payout made before the funds are available fails and
+  Stripe repeats that answer for a day.
+- Jobs are not coordinated between servers beyond S6: run one.
