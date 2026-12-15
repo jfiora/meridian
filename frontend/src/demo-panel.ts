@@ -32,7 +32,6 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   return json as T;
 }
 
-const amounts = new Map<string, string>();
 function card(s: Status) {
   const sub = s.subscription?.status === "authorized" || s.subscription?.status === "completed";
   const step = (done: boolean, text: string) => `<li class="${done ? "done" : ""}">${text}</li>`;
@@ -52,10 +51,10 @@ function card(s: Status) {
       ${step(!!deposited, "Pago depositado a los inversores")}
     </ol>
     <div class="box"><h3>1 · Un cliente le compra a la empresa</h3>
-      <div class="row"><input id="amount-${s.id}" inputmode="numeric" value="${amounts.get(s.id) ?? "5000"}" aria-label="Monto en pesos" />
-        <button data-act="sale" ${s.connection === "connected" ? "" : "disabled"}>Crear venta de prueba</button>
+      <div class="row"><a class="button" href="/shop.html?c=${s.id}" target="_blank" rel="noopener">Abrir la tienda</a>
+        <button class="secondary" data-act="copy">Copiar link</button>
         <button class="secondary" data-act="sync">Leer ventas ahora</button></div>
-      <p class="muted small">Abre el checkout de Mercado Pago de la empresa: pagá con la cuenta compradora de prueba.</p>
+      <p class="muted small">${s.connection === "connected" ? "Pegá el link en la ventana de incógnito del comprador." : "Primero conectá Mercado Pago en el portal."}</p>
       ${s.sales.length ? `<table>${s.sales.map((x) => `<tr><td>${esc(x.description)} · ${new Date(x.at).toLocaleString("es-AR")}</td><td>${x.currency === "ARS" ? ars(x.gross_minor) : esc(x.currency)} · ${esc(x.status)}</td></tr>`).join("")}</table>
         <p class="small">Ventas del mes: <strong>${usd(s.salesThisMonthCents)}</strong></p>` : ""}
     </div>
@@ -77,11 +76,7 @@ function card(s: Status) {
 async function load() {
   try {
     const list = await api<Status[]>("/companies");
-    for (const s of list) {
-      const input = document.getElementById(`amount-${s.id}`) as HTMLInputElement | null;
-      if (input) amounts.set(s.id, input.value);
-    }
-    if (document.activeElement?.tagName !== "INPUT") $("panel").innerHTML = list.map(card).join("") || `<p class="muted">No hay empresas de demo.</p>`;
+    $("panel").innerHTML = list.map(card).join("") || `<p class="muted">No hay empresas de demo.</p>`;
     $("notice").textContent = "";
   } catch (e) {
     $("panel").innerHTML = `<div class="key card"><h2>Clave del panel</h2><p class="muted">Abrí el link con <code>?key=…</code>.</p></div>`;
@@ -97,11 +92,7 @@ document.addEventListener("click", async (event) => {
   $("notice").textContent = "";
   try {
     switch (button.dataset.act) {
-      case "sale": {
-        const amount = Number((document.getElementById(`amount-${id}`) as HTMLInputElement).value.replace(/\D/g, ""));
-        window.open((await api<{ url: string }>(`/${id}/sale`, { amount })).url, "_blank", "noopener");
-        break;
-      }
+      case "copy": await navigator.clipboard.writeText(`${location.origin}/shop.html?c=${id}`); break;
       case "sync": await api(`/${id}/sync`, {}); break;
       case "month": await api(`/${id}/month`, {}); break;
       case "release":

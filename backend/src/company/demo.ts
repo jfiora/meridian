@@ -47,22 +47,61 @@ function status(id: string) {
   };
 }
 
+type Item = { title: string; quantity: number; unit_price: number };
+
+/** What each demo company sells in its shop (frontend/shop.html). Prices in pesos, only ever read from here. */
+const SHOPS: Record<string, { tagline: string; products: { id: string; icon: string; name: string; price: number }[] }> = {
+  "demo-hoy": { tagline: "Pan y facturas del día", products: [
+    { id: "medialunas", icon: "🥐", name: "Media docena de medialunas", price: 3500 },
+    { id: "pan", icon: "🍞", name: "Pan de campo", price: 2800 },
+    { id: "baguette", icon: "🥖", name: "Baguette", price: 1500 },
+    { id: "torta", icon: "🍰", name: "Porción de torta", price: 4200 },
+    { id: "galletitas", icon: "🍪", name: "Galletitas caseras", price: 2200 },
+    { id: "cafe", icon: "☕", name: "Café con leche", price: 2500 },
+  ] },
+  "demo-manana": { tagline: "Tu almacén de siempre", products: [
+    { id: "queso", icon: "🧀", name: "Queso de campo", price: 4800 },
+    { id: "huevos", icon: "🥚", name: "Docena de huevos", price: 3600 },
+    { id: "leche", icon: "🥛", name: "Leche entera", price: 1600 },
+    { id: "miel", icon: "🍯", name: "Miel pura", price: 4200 },
+    { id: "manzanas", icon: "🍎", name: "Manzanas, 1 kg", price: 2400 },
+    { id: "fideos", icon: "🍝", name: "Fideos frescos", price: 2900 },
+  ] },
+  "demo-ensayo": { tagline: "Abierto todo el día", products: [
+    { id: "chocolate", icon: "🍫", name: "Chocolate", price: 2500 },
+    { id: "jugo", icon: "🧃", name: "Jugo de naranja", price: 1500 },
+    { id: "sandwich", icon: "🥪", name: "Sándwich de jamón y queso", price: 4500 },
+    { id: "helado", icon: "🍦", name: "Helado", price: 2800 },
+  ] },
+};
+
+/** The items of a cart, with the shop's own names and prices. */
+function cart(id: string, quantities: unknown): Item[] {
+  const asked = (quantities ?? {}) as Record<string, unknown>;
+  const items = (SHOPS[id]?.products ?? []).flatMap((x) => {
+    const quantity = Object.hasOwn(asked, x.id) ? Number(asked[x.id]) : 0;
+    if (!Number.isInteger(quantity) || quantity < 0 || quantity > 20) throw new Error("Revisá las cantidades del carrito.");
+    return quantity ? [{ title: x.name, quantity, unit_price: x.price }] : [];
+  });
+  if (!items.length) throw new Error("El carrito está vacío.");
+  return items;
+}
+
 /** A checkout link to the company's own Mercado Pago account: a customer's purchase. */
-async function sale(id: string, amountArs: number) {
-  const row = demoCompany(id);
+async function sale(id: string, bought: Item[]) {
+  demoCompany(id);
   const conn = positionOf(id)?.connections.find((c) => c.rail === "mercadopago" && c.status === "connected");
   if (!conn) throw new Error("Connect the company's Mercado Pago account in the portal first.");
-  if (!(amountArs >= 100 && amountArs <= 5_000_000)) throw new Error("Between ARS 100 and ARS 5,000,000.");
   // Mercado Pago refuses test buyers on a checkout made through OAuth by a real
   // account's app ("Invalid users involved"), so the test seller's own token makes it.
   const own = process.env.DEMO_SELLER_ACCESS_TOKEN?.trim() ?? "";
   if (own && !own.endsWith(`-${conn.account_id}`)) throw new Error(`Connect the company with the test seller ${own.split("-").at(-1)}: it is connected to ${conn.account_id}.`);
-  const back = `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/paid.html`;
+  const back = `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/paid.html?shop=${id}`;
   const r = await request<{ init_point: string }>("Mercado Pago", "https://api.mercadopago.com/checkout/preferences", {
     method: "POST",
     headers: { Authorization: `Bearer ${own || open(conn.access_token)}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      items: [{ title: `Compra en ${row.company}`, quantity: 1, unit_price: amountArs, currency_id: "ARS" }],
+      items: bought.map((x) => ({ ...x, currency_id: "ARS" })),
       back_urls: { success: back, failure: back, pending: back }, auto_return: "approved", external_reference: `demo-sale-${id}`,
     }),
   });
@@ -154,6 +193,21 @@ async function reset(id: string) {
 }
 
 export const demoRoutes = new Hono();
+
+// The shop is what a customer sees, so it needs no key. It only exists on a server with the panel.
+demoRoutes.get("/demo-api/shop/:id", (c) => {
+  const id = c.req.param("id");
+  if (!process.env.DEMO_KEY?.trim() || !Object.hasOwn(SHOPS, id) || !companies.get(id)) return c.json({ error: "Esta tienda no existe." }, 404);
+  const connected = !!positionOf(id)?.connections.some((x) => x.rail === "mercadopago" && x.status === "connected");
+  return c.json({ name: demoCompany(id).company, ...SHOPS[id], open: connected });
+});
+demoRoutes.post("/demo-api/shop/:id/checkout", async (c) => {
+  const id = c.req.param("id");
+  if (!process.env.DEMO_KEY?.trim() || !Object.hasOwn(SHOPS, id)) return c.json({ error: "Esta tienda no existe." }, 404);
+  const { items } = (await c.req.json().catch(() => ({}))) as { items?: unknown };
+  return c.json({ url: await sale(id, cart(id, items)) });
+});
+
 demoRoutes.use("/demo-api/*", async (c, next) => {
   const key = process.env.DEMO_KEY?.trim();
   if (!key || c.req.header("x-demo-key") !== key) return c.json({ error: "Not found." }, 404);
@@ -163,10 +217,6 @@ demoRoutes.onError((e, c) => c.json({ error: e instanceof Error ? e.message : St
 
 demoRoutes.get("/demo-api/companies", (c) =>
   c.json(companies.all().filter((x) => x.id.startsWith("demo-")).map((x) => status(x.id))));
-demoRoutes.post("/demo-api/:id/sale", async (c) => {
-  const { amount } = (await c.req.json().catch(() => ({}))) as { amount?: unknown };
-  return c.json({ url: await sale(c.req.param("id"), Number(amount)) });
-});
 demoRoutes.post("/demo-api/:id/sync", async (c) => {
   const id = demoCompany(c.req.param("id")) && c.req.param("id");
   await refreshCompany(id);
