@@ -60,6 +60,7 @@ function card(s: Status) {
     </div>
     <div class="box"><h3>2 · Pasa un mes</h3>
       <button class="big" data-act="month" ${p?.running || !sub ? "disabled" : ""}>Adelantar un mes</button>
+      ${sub ? "" : `<p class="small"><strong>Falta autorizar la suscripción.</strong> ${s.subscription?.status === "pending" ? "Está creada: terminá de autorizarla en Mercado Pago y tocá «Leer ventas ahora»." : "Hacelo en el portal de la empresa, en «Authorize the monthly payment»."}</p>`}
       <p class="muted small">Cierra el mes, Mercado Pago cobra la suscripción (simulado), se convierte y se deposita en la nota.</p>
       ${p ? `<div class="progress ${p.error ? "error" : ""}">${p.running ? "⏳ " : ""}${esc(p.error ?? p.step)}</div>` : ""}
       ${s.installments.length ? `<table>${s.installments.map((i) => `<tr><td>Cuota ${i.period}${i.salesCents === null ? "" : ` · ventas ${usd(i.salesCents)}`}</td><td>${usd(i.amountCents)} · ${i.state}</td></tr>`).join("")}</table>` : ""}
