@@ -288,7 +288,7 @@ test("OAuth: the state is bound to the company and used once", async () => {
 
 // --------------------------------------------------------------- settlement
 
-const charge = (net = 1_000_000_000) => billing.recordCharge(one<any>("select * from mandates"), { externalId: "p1", subscriptionId: "sub1", at: Date.now(), currency: "ARS", grossMinor: 1_100_000_000, netMinor: net });
+const charge = (net = 1_000_000_000, externalId = "p1") => billing.recordCharge(one<any>("select * from mandates"), { externalId, subscriptionId: "sub1", at: Date.now(), currency: "ARS", grossMinor: 1_100_000_000, netMinor: net });
 const state = () => one<any>("select * from collections");
 const fake = (o: Partial<World> = {}): World => ({
   simulated: false, rampOrders: async () => [], payoutUsd: async () => "po_1",
@@ -337,6 +337,51 @@ test("a transfer that failed before it was signed is tried again", async () => {
   run("update collections set state = 'usdc', usdc_micro = 5");
   await settle(fake({ bridge: async () => { throw new Error("no USDC yet"); } }));
   assert.equal(state().state, "usdc");
+});
+
+test("two processes can't send the same charge twice", async () => {
+  mandate();
+  charge();
+  run("update collections set state = 'usdc', usdc_micro = 5");
+  let sent = 0;
+  // While this run signs, another server already moved the charge on and sent its own transaction.
+  await settle(fake({ bridge: async (_a, signed) => {
+    run("update collections set state = 'bridging', evm_tx = '0xother'");
+    signed("0xmine"); // refused: the charge is no longer where this run read it
+    sent++;
+  } }));
+  assert.equal(sent, 0);
+  assert.equal(state().evm_tx, "0xother");
+});
+
+test("a conversion provider that is down doesn't hold back charges further along", async () => {
+  mandate();
+  charge();
+  charge(999_000_000, "p2");
+  run("update collections set state = 'transferring' where external_id = 'p1'");
+  run("update collections set state = 'usdc', usdc_micro = 5 where external_id = 'p2'");
+  await settle(fake({ rampOrders: async () => { throw new Error("Ripio is down"); } }));
+  assert.equal(one<any>("select state from collections where external_id = 'p2'").state, "bridging");
+});
+
+test("charges that stop moving go to review, and a person can retry them", async () => {
+  mandate();
+  charge();
+  run("update collections set state = 'bridged', usdc_micro = 5, updated_at = ?", Date.now() - 1000);
+  const failing = fake({ deposit: async () => { throw new Error("vault busy"); } });
+  await settle(failing);
+  assert.equal(state().state, "bridged");
+  run("update collections set updated_at = ?", Date.now() - 25 * 3_600_000);
+  await settle(failing);
+  assert.equal(state().state, "review");
+  const { retry } = await import("../src/company/settlement.js");
+  retry(state().id, "bridged");
+  await settle(fake());
+  await settle(fake());
+  assert.equal(state().state, "deposited");
+  run("update collections set state = 'transferring', updated_at = ?", Date.now() - 8 * 86_400_000);
+  await settle(fake());
+  assert.equal(state().state, "review");
 });
 
 test("once repaid, the subscription ends and the account can be closed", async () => {
