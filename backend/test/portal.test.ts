@@ -144,16 +144,83 @@ test("a month is closed once, from net sales, and the subscription charges it wi
   assert.equal(JSON.parse(calls[0].body).auto_recurring.transaction_amount, 25_000_000); // $25,000 at 1000
 });
 
-test("a month is not closed before its sales were read to the end, or without a rate", () => {
+// The 1st and the 4th of this month, in Buenos Aires: before and after closing day (the 3rd).
+const thisMonth = () => periodOf(Date.now());
+const onDay = (day: number) => Date.parse(`${thisMonth()}-0${day}T15:00:00Z`);
+
+test("a month waits for its sales and rates until the 3rd, then the minimum is due", () => {
   connect();
   mandate();
-  run("update connections set synced_at = ?", Date.parse(`${addMonths(periodOf(Date.now()), -1)}-20T12:00:00Z`));
-  billing.closeMonths(ID);
+  const last = addMonths(thisMonth(), -1);
+  run("update connections set synced_at = ?", Date.parse(`${last}-20T12:00:00Z`)); // not read to the end
+  billing.closeMonths(ID, onDay(1));
   assert.equal(many("select * from installments").length, 0);
+  billing.closeMonths(ID, onDay(4));
+  const i = one<any>("select * from installments");
+  assert.equal(i.amount_cents, 1_100_000);
+  assert.equal(i.sales_cents, null);
+  assert.match(one<any>("select detail from company_events where kind = 'installment'").detail, /could not be read/);
+});
+
+test("sales in a currency without a rate never block the month, and never lower it below the minimum", () => {
+  connect();
+  mandate();
   run("update connections set synced_at = ?", Date.now());
-  run("delete from rates");
-  run("insert into customer_payments values ('mercadopago', 'a', ?, ?, 'paid', 100, 0, 'ARS', '')", ID, Date.parse(`${addMonths(periodOf(Date.now()), -1)}-15T12:00:00Z`));
-  assert.throws(() => billing.closeMonths(ID), /exchange rate/);
+  const at = Date.parse(`${addMonths(thisMonth(), -1)}-15T12:00:00Z`);
+  run("insert into customer_payments values ('mercadopago', 'a', ?, ?, 'paid', 20000000000, 0, 'ARS', '')", ID, at); // $200,000
+  run("insert into customer_payments values ('stripe', 'b', ?, ?, 'paid', 100000, 0, 'EUR', '')", ID, at);
+  billing.closeMonths(ID, onDay(1));
+  assert.equal(many("select * from installments").length, 0);
+  billing.closeMonths(ID, onDay(4));
+  assert.equal(one<any>("select amount_cents from installments").amount_cents, 2_400_000); // 12% of what could be counted
+  assert.match(one<any>("select detail from company_events where kind = 'installment'").detail, /EUR/);
+});
+
+test("a month closed after billing day is due on the next one, not late", () => {
+  connect();
+  mandate();
+  const p = addMonths(thisMonth(), -2);
+  const now = Date.parse(`${addMonths(p, 1)}-10T15:00:00Z`);
+  run("update facilities set starts_on = ? where company_id = ?", p, ID);
+  run("update connections set synced_at = ?", now);
+  billing.closeMonths(ID, now);
+  const i = one<any>("select due_at from installments where period = ?", p);
+  assert.equal(new Date(i.due_at).getUTCDate(), 5);
+  assert.ok(i.due_at > now);
+});
+
+test("the subscription follows the exchange rate, and a charge counts at the day's rate", async () => {
+  connect();
+  mandate(); // $11,000 at 1000 ARS
+  run("insert into installments (company_id, period, amount_cents, due_at) values (?, ?, 1100000, ?)", ID, addMonths(thisMonth(), -1), Date.now() + 86_400_000);
+  const calls = network({ "PUT https://api.mercadopago.com/preapproval/sub1": () => ({}) });
+  await billing.pushAmount(ID);
+  assert.equal(calls.length, 0); // same debt, same rate
+  billing.setRate("ARS", 1005);
+  await billing.pushAmount(ID);
+  assert.equal(calls.length, 0); // moved less than 1%
+  billing.setRate("ARS", 1500);
+  await billing.pushAmount(ID);
+  assert.equal(JSON.parse(calls[0].body).auto_recurring.transaction_amount, 16_500_000);
+  billing.recordCharge(one<any>("select * from mandates where id = (select max(id) from mandates)") ?? one<any>("select * from mandates"),
+    { externalId: "p1", subscriptionId: "sub1", at: Date.now(), currency: "ARS", grossMinor: 1_100_000_000, netMinor: 1_050_000_000 });
+  assert.equal(one<any>("select usd_cents from collections").usd_cents, 733_333); // ARS 11M is $7,333 now, not $11,000
+});
+
+test("once everything owed is collected, the subscription stops charging", async () => {
+  const h = await signedIn();
+  connect();
+  mandate();
+  run("update facilities set total_due_cents = 1100000 where company_id = ?", ID);
+  run("insert into installments (company_id, period, amount_cents, due_at) values (?, ?, 1100000, 1)", ID, addMonths(thisMonth(), -1));
+  billing.recordCharge(one<any>("select * from mandates"), { externalId: "last", subscriptionId: "sub1", at: Date.now(), currency: "ARS", grossMinor: 1_100_000_000, netMinor: 1_050_000_000 });
+  const calls = network({ "PUT https://api.mercadopago.com/preapproval/sub1": () => ({}) });
+  await billing.pushAmount(ID);
+  assert.equal(JSON.parse(calls[0].body).status, "cancelled");
+  assert.equal(one<any>("select status from mandates").status, "completed");
+  const d = await dashboard(h);
+  assert.equal(d.standing, "current"); // collected, on its way to investors
+  assert.equal((await post("/company/close", {}, h)).status, 409); // not repaid until it arrives
 });
 
 // ------------------------------------------------------------ notifications
@@ -294,4 +361,4 @@ test("xReserve: Cardano addresses are encoded as Circle's tutorial does", async 
   assert.throws(() => cardanoRecipient("addr1qxyz"));
 });
 
-test("due dates used by the dashboard match the billing day", () => assert.equal(new Date(dueAt("2026-11")).getUTCDate(), 5));
+test("billing day is the 5th of the next month, at noon UTC", () => assert.equal(dueAt("2026-11"), Date.UTC(2026, 11, 5, 12)));
