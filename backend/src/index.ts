@@ -9,9 +9,12 @@ import { cors } from "hono/cors";
 
 import * as chain from "./chain.js";
 import { HttpError } from "./chain.js";
+import { startCompanyJobs } from "./company/jobs.js";
+import { companyRoutes } from "./company/routes.js";
 import { activity, companies, type CompanyRow, demoPayouts, fillProfiles, users } from "./db.js";
 
 const app = new Hono();
+app.route("/", companyRoutes); // before the open CORS below: it uses cookies
 app.use("*", cors());
 
 app.onError((e, c) => {
@@ -33,10 +36,9 @@ app.get("/health", (c) => c.json({ ok: true, chain: chain.chainReady, onboarding
 // ------------------------------------------------------------------- users
 
 // Onboarding runs one user at a time: every allow-list update spends the same UTxO.
-let queue: Promise<unknown> = Promise.resolve();
 function onboard(address: string, pkh: string) {
   if (!chain.adminReady) return;
-  queue = queue.then(async () => {
+  void chain.asAdmin(async () => {
     try {
       if (!users.get(address)?.funded) {
         await chain.fundWithAda(address);
@@ -71,9 +73,7 @@ app.post("/faucet/ada", async (c) => {
   if ((await chain.balances(address!)).ada >= 20) throw new HttpError(409, "You already have enough test ADA for fees.");
   if (Date.now() - (lastAda.get(address!) ?? 0) < 10 * 60_000) throw new HttpError(409, "Test ADA is on its way. Try again in a few minutes.");
   lastAda.set(address!, Date.now());
-  const run = queue.then(() => chain.fundWithAda(address!)); // the admin wallet sends one tx at a time
-  queue = run.catch(() => undefined);
-  await run;
+  await chain.asAdmin(() => chain.fundWithAda(address!));
   return c.json({ ok: true, ada: 25 });
 });
 
@@ -264,6 +264,8 @@ app.post("/tx/:kind", async (c) => {
   built.set(out.txHash, meta);
   return c.json(out);
 });
+
+startCompanyJobs();
 
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {
