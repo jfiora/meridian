@@ -9,7 +9,7 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { companies } from "../db.js";
 import { acceptInvite, AuthError, canSeal, type CompanyUser, hash, login, logout, seal, SESSION_COOKIE, token, userOf } from "./auth.js";
 import { apply, checkMandate, collectionsOf, createMandate, positionOf, rate, salesByMonth, syncSales } from "./billing.js";
-import { atomic, type CustomerPayment, many, one, record, run } from "./db.js";
+import { atomic, type CustomerPayment, mandateOf, many, one, record, run } from "./db.js";
 import { refreshCompany, simulated } from "./jobs.js";
 import { addMonths, periodOf, solvency } from "./obligation.js";
 import { isRail, rails } from "./rails/index.js";
@@ -94,6 +94,24 @@ companyRoutes.post("/company/login", async (c) => {
 companyRoutes.post("/company/accept-invite", async (c) => {
   const b = await json(c);
   return signIn(c, await acceptInvite(String(b.token ?? ""), String(b.password ?? "")));
+});
+
+// Where Mercado Pago sends the company back after authorizing. Before the sign-in
+// check: it may have been confirmed in a browser that has no session here.
+companyRoutes.get("/company/subscription/return", async (c) => {
+  const user = userOf(getCookie(c, SESSION_COOKIE));
+  if (!user) return c.redirect(portal());
+  let status = mandateOf(user.company_id)?.status;
+  for (let i = 0; i < 4 && status === "pending"; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1_500)); // it can take a moment to show as authorized
+    try {
+      await checkMandate(user.company_id);
+    } catch (e) {
+      console.error("subscription return:", e instanceof Error ? e.message : e);
+    }
+    status = mandateOf(user.company_id)?.status;
+  }
+  return c.redirect(`${portal()}?subscription=${status === "authorized" ? "ok" : "pending"}`);
 });
 
 companyRoutes.use("/company/*", async (c, next) => {
@@ -247,7 +265,7 @@ companyRoutes.post("/company/subscription/:rail", async (c) => {
   const given = String((await json(c)).payerEmail ?? "").trim();
   if (given && (given.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(given))) throw new Refused(400, "That email doesn't look right.");
   const email = given || c.get("user").email;
-  return c.json({ url: await createMandate(p.facility.company_id, rail.id, email, `${APP()}/`) });
+  return c.json({ url: await createMandate(p.facility.company_id, rail.id, email, `${API()}/company/subscription/return`) });
 });
 
 // Reads this company's accounts again, at most once a minute. Settlement runs on its own schedule.
