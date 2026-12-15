@@ -26,7 +26,12 @@ export default defineConfig({
     // through the published app's API, so nobody has to copy keys around.
     proxy: {
       "/api": { target: process.env.MERIDIAN_API ?? "https://app.joinmeridian.xyz", changeOrigin: true },
+      // The company portal's API (backend/) on the same site, so a tunnel can serve both
+      // over https for Mercado Pago's redirects and notifications.
+      "/company": { target: process.env.COMPANY_API_TARGET ?? "http://localhost:8787" },
+      "/webhooks": { target: process.env.COMPANY_API_TARGET ?? "http://localhost:8787" },
     },
+    allowedHosts: [".ngrok-free.app", ".ngrok-free.dev", ".ngrok.app", ".ngrok.dev"],
   },
   build: { target: "esnext", chunkSizeWarningLimit: 8000 },
   optimizeDeps: { esbuildOptions: { target: "esnext" } },

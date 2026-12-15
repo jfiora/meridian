@@ -7,7 +7,7 @@ import { fact, paint, txUrl } from "./views/parts";
 type Standing = "setup" | "current" | "late" | "breach" | "repaid";
 type PaymentStatus = "paid" | "pending" | "failed" | "refunded" | "disputed";
 type Dashboard = {
-  company: { name: string; sector: string; email: string; noteId: string | null };
+  company: { name: string; sector: string; email: string; payerEmail: string; noteId: string | null };
   sample: boolean; simulated: boolean; standing: Standing;
   loan: {
     totalCents: number; paidCents: number; inTransitCents: number; remainingCents: number; shareBps: number; minimumCents: number;
@@ -27,7 +27,9 @@ type Dashboard = {
   events: { at: number; kind: string; detail: string }[];
 };
 
-const API: string | undefined = import.meta.env.VITE_COMPANY_API?.trim().replace(/\/$/, "") || (import.meta.env.DEV ? "http://localhost:8787" : undefined);
+// In development through a tunnel, the dev server forwards /company to the API (vite.config.ts).
+const API: string | undefined = import.meta.env.VITE_COMPANY_API?.trim().replace(/\/$/, "")
+  || (import.meta.env.DEV ? (location.hostname === "localhost" ? "http://localhost:8787" : location.origin) : undefined);
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 let data: Dashboard | null = null;
 let notice = "";
@@ -103,7 +105,7 @@ function setup(d: Dashboard) {
         : `<button type="button" class="button-secondary" data-company="connect" data-rail="${r.id}"${off(r)}>${r.connection === "revoked" ? "Reconnect" : "Connect"} ${r.name}</button>`).join("")}</div></li>
     <li${subscribed ? " data-done" : ""}><h3>Authorize the monthly payment</h3>
       <p class="muted">It is charged on the 5th of each month: ${d.loan.shareBps / 100}% of last month’s sales, at least ${usd(d.loan.minimumCents)}. It runs until the debt is repaid.</p>
-      ${subscribed ? "" : `<label class="field" for="company-payer">Email of the account that will pay<input id="company-payer" type="email" autocomplete="email" value="${esc(d.company.email)}" /></label>
+      ${subscribed ? "" : `<label class="field" for="company-payer">Email of the account that will pay<input id="company-payer" type="email" autocomplete="email" value="${esc(d.company.payerEmail)}" /></label>
       <div class="actions">${d.rails.map(r => `<button type="button" data-company="subscribe" data-rail="${r.id}"${off(r)}>Pay with ${r.name}</button>`).join("")}</div>`}</li>
   </ol>${missing.length ? `<p class="sample">${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set up on this server yet.</p>` : ""}</section>`;
 }
@@ -177,6 +179,11 @@ const CONNECT: Record<string, string> = {
   taken: "That account is already connected to another company.", different: "That is a different account from the one you connected before. Write to Meridian to change it.",
 };
 
+const SUBSCRIBED: Record<string, string> = {
+  ok: "Monthly payment authorized. You’re all set: it will be charged on the 5th of each month.",
+  pending: "The monthly payment is not authorized yet. Press the button again to finish it in Mercado Pago.",
+};
+
 function signedOut() {
   data = null;
   const inviting = !!params().get("invite");
@@ -194,12 +201,14 @@ function say(message: string) {
   const n = $("company-notice");
   n.textContent = message;
   n.hidden = !message;
+  // The button that caused it can be far down the page.
+  if (message) n.scrollIntoView({ block: "center" });
 }
 
 export async function openCompany() {
-  const connect = params().get("connect");
-  if (connect) {
-    say(CONNECT[connect] ?? "");
+  const connect = params().get("connect"), subscription = params().get("subscription");
+  if (connect || subscription) {
+    say((connect ? CONNECT[connect] : SUBSCRIBED[subscription!]) ?? "");
     history.replaceState(null, "", "#/company");
   } else if (notice) say("");
   if (params().get("invite")) return signedOut();
@@ -223,7 +232,9 @@ async function act(button: HTMLButtonElement) {
       await api("/terms", { version: data!.terms.version });
       break;
     case "connect": return go(`/connect/${rail}`);
-    case "subscribe": return go(`/subscription/${rail}`, { payerEmail: $<HTMLInputElement>("company-payer").value });
+    case "subscribe":
+      button.textContent = "Opening Mercado Pago…";
+      return go(`/subscription/${rail}`, { payerEmail: $<HTMLInputElement>("company-payer").value });
     case "refresh":
       if ((await api<{ wait?: boolean }>("/refresh", {})).wait) say("Updated less than a minute ago.");
       break;
@@ -240,11 +251,13 @@ async function act(button: HTMLButtonElement) {
 }
 
 async function busy(button: HTMLButtonElement, fn: () => Promise<void>) {
+  const label = button.textContent;
   say("");
   button.disabled = true;
   try {
     await fn();
   } catch (e) {
+    button.textContent = label;
     say((e as Error).message);
   } finally {
     button.disabled = false;
