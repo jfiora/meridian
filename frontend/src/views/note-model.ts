@@ -27,6 +27,8 @@ export type Note = {
   recovery: number;
   collateral: string;
   pledged: boolean;
+  /** Units outstanding: the note can close only at 0. */
+  sold: bigint;
   vaultAddress: string;
   creationTx?: string;
   isIssuer: boolean;

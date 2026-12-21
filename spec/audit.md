@@ -1,7 +1,7 @@
 # Meridian — Security review
 
 > Scope: `on-chain/validators/meridian.ak`, `on-chain/validators/meridian_units.ak`
-> and `on-chain/lib/meridian/*.ak` (preprod v6, then v7 with the F-01 fix). Reviewed against
+> and `on-chain/lib/meridian/*.ak` (preprod v6, then v7 with the F-01 fix and v8 with F-02). Reviewed against
 > the Cardano Foundation eUTxO checklist (`cardano-foundation/cardano-dev-skills`,
 > `review-contract`: 33 vulnerability classes + 5 design risks).
 > ContractsLibrary v0.2.0 (Settings, Vesting, Smart wallet, CIP-113 core) is a
@@ -14,8 +14,8 @@
 
 | Layer | What | Where | When |
 |---|---|---|---|
-| Unit and adversarial tests | 174 tests: a valid transaction per action, then one broken thing at a time; boundary positives | `validators/*.ak` | every push |
-| Attack catalogue | 36 attack IDs, each mapped to its tests; CI fails if an ID loses its test or a negative test is uncatalogued | [attacks.md](attacks.md), `verification/check-attacks.mjs` | every push |
+| Unit and adversarial tests | 226 tests: a valid transaction per action, then one broken thing at a time; boundary positives | `validators/*.ak` | every push |
+| Attack catalogue | 41 attack IDs, each mapped to its tests; CI fails if an ID loses its test or a negative test is uncatalogued | [attacks.md](attacks.md), `verification/check-attacks.mjs` | every push |
 | Property test | the accumulator never pays more than deposited; rounding dust bounded | `prop_accumulator_never_overpays` | every push |
 | Formal model | Quint state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule; checks conservation, `paid ≤ cap`, units = sold, vault solvency, refunds always possible, snapshots ≤ acc and only allow-listed holders over random traces, plus reachability checks so none of it holds vacuously | `formal/meridian.qnt`, `verification/formal.mjs` | nightly |
 | Mutation testing | every comparison, boolean, condition, bound (±1) and arithmetic operator in the logic is flipped one at a time; the suite must reject each mutant | `verification/mutate.mjs`, `verification/allow.txt` | nightly |
@@ -30,6 +30,7 @@
 | Before this review | 359 | 220 | 139 | 61.3% |
 | After the new tests | 357 | 349 | 8 (all equivalent, explained) | 97.8% (100% of non-equivalent) |
 | After the F-01 fix | 360 | 352 | 8 (the same equivalents) | 97.8% (100% of non-equivalent) |
+| After the F-02 fix | 472 | 464 | 8 (the same equivalents) | 98.3% (100% of non-equivalent). The full run left one more survivor (CreateNote no longer checking where pledge tokens go); the test added for it was then checked against that mutant |
 
 The 139 survivors of the first run were real gaps: no test failed if the
 buyer's signature on `Buy`, the issuer's on `CloseFunding` or the owner's on
@@ -54,8 +55,8 @@ pull, release and seize now take the published reference scripts
 The largest action is `CloseFunding`: about 1.17M mem and 361M cpu, against
 per-transaction limits of 14M mem and 10,000M cpu. That is under 9% of mem.
 These figures also count building the test fixture, so real transactions cost
-somewhat less. `meridian` compiles to 9,072 bytes; the CIP-113 issuance and
-transfer scripts are 1,252 and 2,424 bytes.
+somewhat less. `meridian` compiles to 10,990 bytes; the CIP-113 issuance and
+transfer scripts are 1,369 and 2,540 bytes.
 
 ## 2. Checklist
 
@@ -83,11 +84,11 @@ transfer scripts are 1,252 and 2,424 bytes.
 | 18 | Unvalidated datum transitions | ✓ | Field-by-field equality on every transition (ATK-35). |
 | 19 | Missing UTxO authentication | ✓ | Vault by NFT, holdings by CIP-113 policy and PLB address. |
 | 20 | Off-chain / on-chain mismatch | ✓ | Differential fuzzing of the real builders against the compiled scripts, judged by an independent model (`differential.test.ts`); plus the devnet e2e. A deliberately wrong fee rounding in the builders is caught in the first run. Inside a few seconds of the funding deadline the builders refuse on purpose (they keep a 2 s margin); there either verdict is accepted, but state must still match. |
-| 21 | State thread token mismanagement | ◐ | The NFT can never leave its vault, but it is never burned either. F-02. |
+| 21 | State thread token mismanagement | ✓ | The NFT never leaves its vault and is burned when the vault closes (F-02, fixed). |
 | 22 | Unbounded value (token dust) | ✓ | Vault: ADA, NFT and one stablecoin name only; holdings: ADA and their units only (ATK-40). |
 | 23 | Unpayable address in datum | ✓ | Owner and issuer are key hashes; payouts go to their key address. |
 | 24–26 | Signed authorization (off-chain signatures) | — | Not used. |
-| 27 | Locked value | ◐ | After repayment the vault (NFT, ~2 ADA, rounding dust) and every holding's min-ADA stay locked. F-02. |
+| 27 | Locked value | ✓ | Every UTxO the protocol creates has an exit: holdings close after repayment, the vault closes once empty, counted pledges are released or seized, uncounted ones go back to their sender (F-02, fixed). The reserve's leftover returns to the issuer through the vesting's own `Cancel` after `recovery`. |
 | 28 | Manipulable price source | — | Fixed unit price; no oracle. |
 | 29 | Multipurpose script confusion | ✓ | `else` fails, `Units` minting is disabled, `publish` only registers, `withdraw` needs a vault `PullReserve` (ATK-05, 07, 12). |
 | 30 | Multisig threshold bypass | — | The trustee is a ContractsLibrary Smart wallet (dependency). |
@@ -104,14 +105,14 @@ transfer scripts are 1,252 and 2,424 bytes.
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| F-01 | Medium | **A pledge didn't record who posted it.** `Release` let the issuer send it anywhere, so a third party (a guarantor) who posted collateral would have lost it to the issuer. | **Fixed**, deployed on preprod v7: the `Pledge` datum carries `pledger: Address`; `Release` must pay the whole pledge to exactly that address and is now permissionless (ATK-62). Tests: on-chain (guarantor, issuer theft, short return, mangled stake) and in memory through the real builders. |
-| F-02 | Low | **Value stays locked after the note ends.** No action closes a repaid note. The vault keeps its NFT, ~2 ADA and rounding dust. Each holding keeps its min-ADA, because units can only be burned by `Refund` during `Funding`. `ClosePosition` exists in the types but always fails. | Open. Fix: `ClosePosition` once `paid = cap` and `snapshot = acc` (burn units, release ADA); `CloseVault` once `sold = 0` (burn the NFT, sweep dust to the treasury). This needs a redeploy. |
+| F-01 | Medium | **A pledge didn't record who posted it.** `Release` let the issuer send it anywhere, so a third party (a guarantor) who posted collateral would have lost it to the issuer. | **Fixed**, deployed on preprod v7 (and v8): the `Pledge` datum carries `pledger: Address`; `Release` must pay the whole pledge to exactly that address and is now permissionless (ATK-62). Tests: on-chain (guarantor, issuer theft, short return, mangled stake) and in memory through the real builders. |
+| F-02 | Low | **Value stayed locked after the note ended.** No action closed a repaid note: the vault kept its NFT, ~2 ADA and rounding dust, and each holding its min-ADA (units could only be burned by `Refund` during `Funding`). | **Fixed**, deployed on preprod v8: `ClosePosition` (after repayment: pay what is owed, burn the units, free the holding's min-ADA) and `CloseVault` (no units and no pledges left: burn the NFT, the vault's min-ADA and dust go to the issuer). Pledges are counted with a pledge token so a vault can never close while it backs collateral (ATK-63..65, 70, 71). |
 | F-03 | Low (operational) | **One vault per note serialises activity.** Concurrent buys or claims on the same note compete for the vault UTxO, and the losers must rebuild. | Accepted for the pilot. Mitigation: off-chain retry with fresh UTxOs; later, batching or a claim queue. |
 | F-04 | Low | **The allow-list grows `Buy`'s cost linearly.** | Accepted: capped by min-UTxO and admin rotation. Spec §8 has the scaling plan (MPF root or linked list). |
 | F-05 | Info | **The issuer chooses the vault's stake credential.** It earns staking rewards on ~2 ADA. | Accepted. |
-| F-06 | Info | **Dust sweep.** Rounding dust (below one smallest stablecoin unit per holder per deposit) accrues in the vault for good. | Accepted; recovered by the F-02 fix. |
+| F-06 | Info | **Dust sweep.** Rounding dust (below one smallest stablecoin unit per holder per deposit) accrues in the vault. | Resolved by F-02: it goes to the issuer when the vault closes. |
 
-No critical or high findings. Every rule in spec §5 has a test that fails when
+No critical or high findings; F-01 and F-02 are fixed. Every rule in spec §5 has a test that fails when
 the rule is removed or weakened.
 
 ## 4. Not yet covered

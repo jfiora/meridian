@@ -339,6 +339,44 @@ export function refundParts113(c: Ctx113 & {
   ];
 }
 
+/**
+ * After full repayment: settle what the holding is owed and burn its units,
+ * freeing its min-ADA (F-02). The last holder's close lets the issuer close the vault.
+ */
+export function closePositionParts113(c: Ctx113 & {
+  vaultUtxo: UTxO; vault: VaultDatum; holding: UTxO; position: PositionDatum; ownerAddress: string;
+  settingsUtxo: UTxO; allowlistUtxo: UTxO;
+}): { parts: PartEntry[]; payout: bigint } {
+  const { vault, position } = c;
+  if (vault.stage.kind !== "active" || vault.stage.paid < capOf(vault.terms, vault.stage.raised)) {
+    throw new Error("Positions close once the note is fully repaid.");
+  }
+  const payout = pendingPayout(position, vault);
+  const inStable = valueOf(c.vaultUtxo)[stableUnit(vault.terms)] ?? 0n;
+  const core = c.core.core;
+  return {
+    payout,
+    parts: [
+      spend.plutus({
+        utxo: c.vaultUtxo,
+        script: S(c, c.meridian) as never,
+        redeemer: { data: (tx) => R.closePosition(tx.output("vault")) },
+      }),
+      ...holdingSpend(c, c.holding, [core.issuanceLogic, c.mod.issuance]),
+      ...unitsMint(c, { [unitName(vault.noteId)]: -position.units }),
+      output({
+        label: "vault",
+        address: c.vaultUtxo.output.address,
+        value: withStable(valueOf(c.vaultUtxo), vault.terms, inStable - payout),
+        datum: { type: "inline", data: vaultToData({ ...vault, sold: vault.sold - position.units }) },
+      }),
+      payout > 0n && output({ address: c.ownerAddress, value: { [stableUnit(vault.terms)]: payout } }),
+      guard.pubKey({ keyHash: position.owner }),
+      ...refs(c, c.settingsUtxo, c.allowlistUtxo),
+    ].filter(Boolean) as PartEntry[],
+  };
+}
+
 export { capOf };
 
 // ------------------------------------------------------------------- queries

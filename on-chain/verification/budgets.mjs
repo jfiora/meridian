@@ -29,6 +29,9 @@ const ACTIONS = {
   Release: "release_after_full_repayment",
   Seize: "seize_on_default_into_the_trustee",
   UnitsTransfer: "transfer_to_allowlisted_investors_with_split",
+  AddPledge: "add_pledge_by_a_guarantor",
+  ClosePosition: "close_position_after_repayment",
+  CloseVault: "close_vault_of_a_repaid_note",
 };
 
 function runChecks() {

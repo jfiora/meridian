@@ -25,14 +25,18 @@ import { slotStart } from "@contracts-library/meshjs";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { buyParts113, claimParts113, refundParts113, transferParts113 } from "./cip113/units.js";
-import { output, spend, validity, referenceInput } from "@meshsdk/core";
+import { buyParts113, claimParts113, closePositionParts113, refundParts113, transferParts113 } from "./cip113/units.js";
+import { mint, output, spend, validity, referenceInput } from "@meshsdk/core";
 
 import {
   BPS,
   closeFundingParts,
+  closeVaultParts,
+  maxDeposit,
+  settleParts,
   findPledges,
   meridianScript,
+  nftName,
   pledgeParts,
   R,
   releaseParts,
@@ -83,6 +87,7 @@ type Model = {
   treasury: bigint; // treasury stablecoin
   holdings: Map<string, Holding[]>; // by owner pkh
   wallet: Map<string, bigint>; // stablecoin by owner address
+  closed: boolean; // the vault was closed (F-02): nothing more can happen
 };
 
 const capOf = (m: Model) => (m.raised * m.terms.capBps) / BPS;
@@ -100,6 +105,9 @@ type Action =
   | { kind: "claim"; who: number }
   | { kind: "transfer"; from: number; to: number; units: number }
   | { kind: "refund"; who: number }
+  | { kind: "repay" } // a deposit of exactly what is left up to the cap
+  | { kind: "closePosition"; who: number }
+  | { kind: "closeVault" }
   | { kind: "wait"; ms: number };
 
 // who: 0..2 the KYC'd investors, 3 the outsider.
@@ -137,6 +145,9 @@ const activeArb: fc.Arbitrary<Action> = fc.oneof(
     }),
   },
   { weight: 3, arbitrary: fc.record({ kind: fc.constant("wait" as const), ms: fc.integer({ min: 5_000, max: 200_000 }) }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant("repay" as const) }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("closePosition" as const), who: fc.nat(3) }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant("closeVault" as const) }) },
   { weight: 1, arbitrary: actionArb },
 );
 const scenarioArb = (steps: number): fc.Arbitrary<Action[]> =>
@@ -147,20 +158,29 @@ const scenarioArb = (steps: number): fc.Arbitrary<Action[]> =>
       fc.array(activeArb, { minLength: 1, maxLength: steps }),
       fc.array(fc.record({ kind: fc.constant("refund" as const), who: fc.nat(3) }), { minLength: 1, maxLength: 4 }),
       fc.integer({ min: 20_000, max: 200_000 }),
+      fc.boolean(),
     )
-    .map(([buys, path, tail, refunds, firstWait]) =>
-      path === "close"
+    .map(([buys, path, tail, refunds, firstWait, finish]): Action[] => {
+      // Half the notes run to the end: repaid, every holder closes, the vault closes (F-02).
+      const ending: Action[] = [
+        { kind: "repay" },
+        ...[0, 1, 2, 3].map((who) => ({ kind: "closePosition" as const, who })),
+        ...[0, 1, 2].map((who) => ({ kind: "closePosition" as const, who })),
+        { kind: "closeVault" },
+      ];
+      return path === "close"
         ? // Every closed note lets some time pass and tries a reserve pull early on.
-          [...buys, { kind: "close" as const }, { kind: "wait" as const, ms: firstWait }, { kind: "pull" as const }, ...tail]
-        : // An abandoned raise: every buyer tries a refund, plus random ones.
+          [...buys, { kind: "close" }, { kind: "wait", ms: firstWait }, { kind: "pull" }, ...tail, ...(finish ? ending : [])]
+        : // An abandoned raise: every buyer tries a refund, plus random ones; then the vault closes.
           [
             ...buys,
-            { kind: "wait" as const, ms: 400_000 },
+            { kind: "wait", ms: 400_000 },
             ...buys.map((b) => ({ kind: "refund" as const, who: b.who })),
             ...refunds,
             ...tail.slice(0, 3),
-          ],
-    );
+            { kind: "closeVault" },
+          ];
+    });
 
 const termsArb = fc.record({
   unitPrice: fc.integer({ min: 1, max: 5_000 }),
@@ -240,6 +260,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
     treasury: treasuryStart,
     holdings: new Map(people.map((p) => [p.pkh, []])),
     wallet: new Map(),
+    closed: false,
   };
   for (const p of [w.issuer, ...people]) m.wallet.set(p.address, await w.stableOf(p.address));
   let reserveStart = 0;
@@ -250,7 +271,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
     const nearDeadline = Math.abs(t0 - terms.fundingDeadline) < SLACK_MS;
     let expected: boolean | "either";
     let result: { ok: boolean; error?: string };
-    const v = await w.vault(noteId);
+    const v = m.closed ? (undefined as never) : await w.vault(noteId);
     const refs = await w.refs();
     const kycd = (i: number) => i < w.investors.length;
 
@@ -258,7 +279,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
       case "buy": {
         const who = people[a.who];
         const u = BigInt(a.units);
-        const valid = m.stage === "funding" && kycd(a.who) && m.sold + u <= terms.maxUnits && t0 < terms.fundingDeadline;
+        const valid = !m.closed && m.stage === "funding" && kycd(a.who) && m.sold + u <= terms.maxUnits && t0 < terms.fundingDeadline;
         expected = valid && nearDeadline ? "either" : valid;
         result = await attempt(who, () => buyParts113({ ...w.c, vaultUtxo: v.utxo, vault: v.datum, units: u, owner: who.pkh, ...refs }));
         if (result.ok) {
@@ -271,7 +292,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
         break;
       }
       case "close": {
-        const valid = m.stage === "funding" && m.sold > 0n && t0 < terms.fundingDeadline;
+        const valid = !m.closed && m.stage === "funding" && m.sold > 0n && t0 < terms.fundingDeadline;
         expected = valid && nearDeadline ? "either" : valid;
         const validFrom = slotStart(w.builder, t0 - 1_000);
         result = await attempt(w.issuer, async () => closeFundingParts({
@@ -292,11 +313,13 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
         }
         break;
       }
+      case "repay":
       case "deposit": {
-        const amount = BigInt(a.amount);
+        const amount =
+          a.kind === "deposit" ? BigInt(a.amount) : !m.closed && m.stage === "active" ? maxDeposit(v.datum, w.dep.settings) : 1n;
         const fee = (amount * 50n) / BPS;
         const net = amount - fee;
-        const valid = m.stage === "active" && net > 0n && m.paid + net <= capOf(m);
+        const valid = !m.closed && m.stage === "active" && net > 0n && m.paid + net <= capOf(m);
         expected = valid;
         result = await attempt(w.issuer, async () => depositParts({
           dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, vault: v.datum, amount, settings: w.dep.settings,
@@ -323,7 +346,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
         const releasable = m.reserve - (total - vested);
         const room = capOf(m) - m.paid;
         const pulled = releasable < room ? releasable : room;
-        const valid = m.stage === "active" && m.reserve > 0n && pulled > 0n;
+        const valid = !m.closed && m.stage === "active" && m.reserve > 0n && pulled > 0n;
         expected = valid;
         let reported = 0n;
         result = await attempt(w.investors[0], async () => {
@@ -344,8 +367,8 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
       }
       case "claim": {
         const who = people[a.who];
-        const hs = await holdingsOf(noteId, who.pkh);
-        const valid = m.stage === "active" && hs.length > 0;
+        const hs = m.closed ? [] : await holdingsOf(noteId, who.pkh);
+        const valid = !m.closed && m.stage === "active" && hs.length > 0;
         expected = valid;
         result = hs.length ? { ok: true } : { ok: false, error: "no holding" };
         for (const h of hs) {
@@ -369,9 +392,9 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
       case "transfer": {
         const from = people[a.from];
         const to = people[a.to];
-        const [h] = await holdingsOf(noteId, from.pkh);
+        const [h] = m.closed ? [] : await holdingsOf(noteId, from.pkh);
         const u = BigInt(a.units);
-        const valid = !!h && u <= h.datum.units && kycd(a.to);
+        const valid = !m.closed && !!h && u <= h.datum.units && kycd(a.to);
         expected = valid;
         result = h
           ? await attempt(from, () => transferParts113({ ...w.c, holding: h.utxo, position: h.datum, units: u, to: to.pkh, ...refs }))
@@ -387,8 +410,8 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
       }
       case "refund": {
         const who = people[a.who];
-        const [h] = await holdingsOf(noteId, who.pkh);
-        const valid = m.stage === "funding" && !!h && t0 >= terms.fundingDeadline;
+        const [h] = m.closed ? [] : await holdingsOf(noteId, who.pkh);
+        const valid = !m.closed && m.stage === "funding" && !!h && t0 >= terms.fundingDeadline;
         expected = valid && nearDeadline ? "either" : valid;
         result = h
           ? await attempt(who, () => refundParts113({
@@ -403,6 +426,45 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
           m.wallet.set(who.address, m.wallet.get(who.address)! + back);
           const list = m.holdings.get(who.pkh)!;
           list.splice(list.findIndex((x) => x.units === h.datum.units && x.snapshot === h.datum.snapshot), 1);
+        }
+        break;
+      }
+      case "closePosition": {
+        const who = people[a.who];
+        const [h] = m.closed ? [] : await holdingsOf(noteId, who.pkh);
+        const valid = !m.closed && m.stage === "active" && m.paid >= capOf(m) && !!h;
+        expected = valid;
+        let payout = -1n;
+        result = h
+          ? await attempt(who, () => {
+              const built = closePositionParts113({ ...w.c, vaultUtxo: v.utxo, vault: v.datum, holding: h.utxo, position: h.datum, ownerAddress: who.address, ...refs });
+              payout = built.payout;
+              return built.parts;
+            })
+          : { ok: false, error: "no holding" };
+        if (result.ok) {
+          const want = (h.datum.units * (m.acc - h.datum.snapshot)) / SCALE;
+          expect(payout, "builder payout = model payout").toBe(want);
+          m.sold -= h.datum.units;
+          m.vault -= want;
+          m.wallet.set(who.address, m.wallet.get(who.address)! + want);
+          const list = m.holdings.get(who.pkh)!;
+          list.splice(list.findIndex((x) => x.units === h.datum.units && x.snapshot === h.datum.snapshot), 1);
+        }
+        break;
+      }
+      case "closeVault": {
+        const ended = (m.stage === "active" && m.paid >= capOf(m)) || (m.stage === "funding" && t0 >= terms.fundingDeadline);
+        const valid = !m.closed && m.sold === 0n && ended;
+        expected = valid && m.stage === "funding" && nearDeadline ? "either" : valid;
+        result = await attempt(w.issuer, async () =>
+          closeVaultParts({ dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, settingsUtxo: refs.settingsUtxo, validFrom: slotStart(w.builder, t0 - 1_000) }),
+        );
+        if (result.ok) {
+          // The rounding dust goes back to the issuer with the vault's ADA.
+          m.wallet.set(w.issuer.address, m.wallet.get(w.issuer.address)! + m.vault);
+          m.vault = 0n;
+          m.closed = true;
         }
         break;
       }
@@ -423,8 +485,16 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
     }
 
     // State: chain = model.
-    const s = await snapshotChain(noteId, people);
     const where = `\n${log.join("\n")}`;
+    if (m.closed) {
+      // F-02: the vault and its NFT are gone; nothing is left locked.
+      await expect(w.vault(noteId), `vault still there${where}`).rejects.toThrow();
+      for (const p of people) expect(await holdingsOf(noteId, p.pkh), `holding left${where}`).toHaveLength(0);
+      for (const [addr, bal] of m.wallet) expect(await w.stableOf(addr), `wallet ${addr.slice(0, 20)}${where}`).toBe(bal);
+      expect(await totalStable(), `supply${where}`).toBe(supply);
+      continue;
+    }
+    const s = await snapshotChain(noteId, people);
     expect(s.v.sold, `sold${where}`).toBe(m.sold);
     expect(s.v.stage.kind, `stage${where}`).toBe(m.stage);
     if (s.v.stage.kind === "active") {
@@ -464,7 +534,7 @@ describe("differential: off-chain builders vs compiled scripts", () => {
         [...stats].map(([k, v]) => `  ${k.padEnd(9)} ${String(v.accepted).padStart(5)} accepted ${String(v.rejected).padStart(5)} rejected`).join("\n"),
     );
     // The search must reach the interesting paths, or the agreement means little.
-    for (const k of ["buy", "close", "deposit", "pull", "claim", "transfer", "refund"]) {
+    for (const k of ["buy", "close", "deposit", "pull", "claim", "transfer", "refund", "repay", "closePosition", "closeVault"]) {
       expect(stats.get(k)?.accepted ?? 0, `no accepted ${k} in the whole search`).toBeGreaterThan(0);
     }
   }, 1_800_000);
@@ -590,7 +660,7 @@ describe("differential: the scripts reject what a lying builder produces", () =>
     expect(r2.error).toMatch(SCRIPT_FAILURE);
   }, 120_000);
 
-  it("F-01: a guarantor's collateral goes back to the guarantor, never to the issuer", async () => {
+  it("F-01/F-02: a guarantor's collateral goes back to the guarantor, and the note closes only after", async () => {
     const now = Date.now();
     const terms: NoteTerms = {
       issuer: w.issuer.pkh, stablePolicy: w.stablePolicy, stableName: w.stableName,
@@ -600,18 +670,33 @@ describe("differential: the scripts reject what a lying builder produces", () =>
     const { parts, noteId } = createNoteParts({ dep: w.dep, refScripts: w.c.refScripts, seed: await seedOf(w.issuer.ctx), terms, validFrom: slotStart(w.builder, now - 2_000) });
     await run(w.issuer.ctx, parts);
     const guarantor = w.investors[2];
-    await run(guarantor.ctx, pledgeParts({ dep: w.dep, noteId, assets: { [w.stable]: 5_000n }, pledger: guarantor.address }));
+    let v = await w.vault(noteId);
+    await run(guarantor.ctx, pledgeParts({
+      dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, vault: v.datum, settingsUtxo: await w.settingsUtxo(),
+      assets: { [w.stable]: 5_000n }, pledger: guarantor.address,
+    }));
+    expect((await w.vault(noteId)).datum.pledges).toBe(1n);
     advance(120_000); // the raise failed: nothing was sold by the deadline
-    const [pledge] = await findPledges(w.chain, w.dep, noteId);
-    const v = await w.vault(noteId);
     const validFrom = slotStart(w.builder, Date.now() - 1_000);
+    const [pledge] = await findPledges(w.chain, w.dep, noteId);
+    v = await w.vault(noteId);
 
-    // The issuer tries to keep it: the scripts refuse.
-    const steal = await attempt(w.issuer, async () => [
-      spend.plutus({ utxo: pledge, script: meridianScript(w.dep), redeemer: { data: R.release() } }),
-      referenceInput({ utxo: v.utxo }),
+    // F-02: the issuer cannot close the vault while the pledge is outstanding.
+    const early = await attempt(w.issuer, async () => [
+      spend.plutus({ utxo: v.utxo, script: meridianScript(w.dep), redeemer: { data: R.closeVault() } }),
+      mint.plutus({ script: meridianScript(w.dep), redeemer: { data: R.manage() }, assets: { [nftName(noteId)]: -1n } }),
       referenceInput({ utxo: await w.settingsUtxo() }),
-      output({ address: w.issuer.address, value: valueOf(pledge) }),
+      validity({ from: validFrom }),
+    ]);
+    expect(early.ok).toBe(false);
+    expect(early.error).toMatch(SCRIPT_FAILURE);
+
+    // F-01: the issuer tries to keep the collateral: the scripts refuse.
+    const steal = await attempt(w.issuer, async () => [
+      spend.plutus({ utxo: pledge, script: meridianScript(w.dep), redeemer: { data: (tx) => R.release(tx.output("vault")) } }),
+      ...settleParts(w.dep, v.utxo, noteId, R.release),
+      referenceInput({ utxo: await w.settingsUtxo() }),
+      output({ address: w.issuer.address, value: { [w.stable]: 5_000n, lovelace: 3_000_000n } }),
       validity({ from: validFrom }),
     ]);
     expect(steal.ok).toBe(false);
@@ -622,5 +707,11 @@ describe("differential: the scripts reject what a lying builder produces", () =>
     await run(w.issuer.ctx, releaseParts({ dep: w.dep, refScripts: w.c.refScripts, pledgeUtxo: pledge, vaultUtxo: v.utxo, settingsUtxo: await w.settingsUtxo(), validFrom }));
     expect(await w.stableOf(guarantor.address)).toBe(before + 5_000n);
     expect(await findPledges(w.chain, w.dep, noteId)).toHaveLength(0);
+    expect((await w.vault(noteId)).datum.pledges).toBe(0n);
+
+    // Now the failed note closes; nothing of it is left on chain.
+    v = await w.vault(noteId);
+    await run(w.issuer.ctx, closeVaultParts({ dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, settingsUtxo: await w.settingsUtxo(), validFrom: slotStart(w.builder, Date.now() - 1_000) }));
+    await expect(w.vault(noteId)).rejects.toThrow();
   }, 120_000);
 });

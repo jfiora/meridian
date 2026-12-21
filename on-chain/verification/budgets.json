@@ -2,49 +2,61 @@
   "tolerance": 0.05,
   "actions": {
     "CreateNote": {
-      "cpu": 129040661,
-      "mem": 374881
+      "cpu": 139965400,
+      "mem": 415614
     },
     "Buy": {
-      "cpu": 285694925,
-      "mem": 915811
+      "cpu": 288285849,
+      "mem": 925859
     },
     "CloseFunding": {
-      "cpu": 360944380,
-      "mem": 1166358
+      "cpu": 363567304,
+      "mem": 1176606
     },
     "Deposit": {
-      "cpu": 283426718,
-      "mem": 939118
+      "cpu": 286017642,
+      "mem": 949166
     },
     "PullReserve": {
-      "cpu": 259621730,
-      "mem": 827766
+      "cpu": 262180654,
+      "mem": 837614
     },
     "Claim": {
-      "cpu": 338185404,
-      "mem": 1058809
+      "cpu": 340744328,
+      "mem": 1068657
     },
     "Refund": {
-      "cpu": 291222353,
-      "mem": 927425
+      "cpu": 293749277,
+      "mem": 937073
     },
     "Release": {
-      "cpu": 178939133,
-      "mem": 604624
+      "cpu": 226193333,
+      "mem": 757879
     },
     "Seize": {
-      "cpu": 263246772,
-      "mem": 888154
+      "cpu": 321290031,
+      "mem": 1083273
     },
     "UnitsTransfer": {
       "cpu": 214205170,
       "mem": 673944
+    },
+    "AddPledge": {
+      "cpu": 231532376,
+      "mem": 754144
+    },
+    "ClosePosition": {
+      "cpu": 290795186,
+      "mem": 931542
+    },
+    "CloseVault": {
+      "cpu": 131571636,
+      "mem": 443940
     }
   },
   "sizes": {
-    "meridian.meridian": 9072,
-    "meridian_units.units_issuance": 1252,
-    "meridian_units.units_transfer": 2424
+    "meridian.meridian": 10990,
+    "meridian_units.units_issuance": 1369,
+    "meridian_units.units_transfer": 2540
   }
 }

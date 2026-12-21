@@ -56,7 +56,9 @@ function terms(note: Note) {
 function holding(note: Note) {
   if (note.units <= 0n) return "";
   const collect = (note.claimable > 0n ? button(note, "claim", `Collect ${money(note.claimable)}`, "", false) : "")
-    + (note.status === "refundable" ? button(note, "refund", `Get ${money(note.invested)} back`, "", false) : "");
+    + (note.status === "refundable" ? button(note, "refund", `Get ${money(note.invested)} back`, "", false) : "")
+    // Paid back in full: collect what is left and close the position, freeing its deposit.
+    + (note.status === "repaid" ? button(note, "closePosition", note.claimable > 0n ? `Collect ${money(note.claimable)} and close` : "Close position", "", false) : "");
   return `<section class="panel holding"><h2>Your investment</h2>
     <dl class="facts">${fact("Invested", money(note.invested))}${fact("You get back up to", money(note.back))}${fact("Ready to collect", money(note.claimable), note.claimable > 0n ? "is-gold" : "")}</dl>
     ${collect ? `<div class="actions">${collect}</div>` : ""}
@@ -75,7 +77,9 @@ function operations(note: Note, investor: Investor) {
     note.isIssuer && note.status === "funding" && note.raised > 0n ? button(note, "close", "Close the raise", "", false) : "",
     active ? `<label class="field">Amount in dollars<input id="d-${note.id}" value="1000" inputmode="decimal" autocomplete="off" /></label>${button(note, "deposit", "Make a payment", "d", !note.isIssuer)}` : "",
     active || note.status === "repaid" ? button(note, "pull", "Release available reserve") : "",
-    note.pledged && note.isIssuer && (note.status === "repaid" || note.status === "refundable") ? button(note, "release", "Release collateral") : "",
+    note.pledged && (note.status === "repaid" || note.status === "refundable") ? button(note, "release", "Return collateral to its owner") : "",
+    note.isIssuer && note.sold === 0n && !note.pledged && (note.status === "repaid" || note.status === "refundable")
+      ? button(note, "closeVault", "Close the note", "", false) : "",
     note.pledged && note.status === "default" ? button(note, "seize", "Send collateral to the trustee") : "",
   ].filter(Boolean);
   if (!items.length) return "";

@@ -57,7 +57,15 @@ pub type Stage {
 }
 
 pub type MeridianDatum {
-  Vault { note_id: ByteArray, terms: NoteTerms, sold: Int, stage: Stage }
+  /// `pledges`: collateral pledges outstanding (each holds one pledge token);
+  /// the vault can only be closed once none is left.
+  Vault {
+    note_id: ByteArray,
+    terms: NoteTerms,
+    sold: Int,
+    stage: Stage,
+    pledges: Int,
+  }
   Position {
     note_id: ByteArray,
     owner: VerificationKeyHash,
@@ -77,7 +85,9 @@ pub type SpendAction {
   Deposit { amount: Int, vault_out: Int }
   PullReserve { vault_out: Int }
   Claim { vault_out: Int, position_out: Int }
-  ClosePosition
+  /// After full repayment: pay what is owed and burn the holding's units,
+  /// freeing its min-ADA (F-02).
+  ClosePosition { vault_out: Int }
   Refund { vault_out: Int, position_out: Int }
   /// Move `units` of a position to `to` (an allow-listed investor). The rest,
   /// if any, stays with the owner at `keep_out`.
@@ -88,14 +98,23 @@ pub type SpendAction {
     keep_out: Option<Int>,
   }
   /// Pledge: back to its pledger after full repayment (or a raise that failed).
-  Release
+  /// The vault is spent alongside (`vault_out`), its pledge count decremented.
+  Release { vault_out: Int }
   /// Pledge: into the trustee after `recovery` with the cap unpaid (default).
-  Seize
+  Seize { vault_out: Int }
+  /// Vault: add a counted pledge (mints its pledge token).
+  AddPledge { vault_out: Int, pledge_out: Int }
+  /// Vault: a finished note with no units and no pledges left; burns the NFT
+  /// and frees the vault's min-ADA and rounding dust to the issuer (F-02).
+  CloseVault
 }
 
 pub type MintAction {
   CreateNote { seed: OutputReference, vault_out: Int }
   Units
+  /// Mint or burn pledge tokens, or burn a note NFT: only alongside a spend of
+  /// a Meridian UTxO, whose validator fixes the exact `meridian` mint.
+  Manage
 }
 
 /// Redeemer of Meridian's CIP-113 issuance logic (withdraw-0).
@@ -114,6 +133,12 @@ pub fn nft_name(note_id: ByteArray) -> AssetName {
 /// Asset name of a note's fungible units: 0x01 ‖ note_id.
 pub fn unit_name(note_id: ByteArray) -> AssetName {
   bytearray.push(note_id, 1)
+}
+
+/// Asset name of a note's pledge token: 0x02 ‖ note_id. One in each counted
+/// pledge, so the vault knows how many are outstanding.
+pub fn pledge_name(note_id: ByteArray) -> AssetName {
+  bytearray.push(note_id, 2)
 }
 
 /// Investors' repayment target.
