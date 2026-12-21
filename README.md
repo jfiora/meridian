@@ -24,13 +24,16 @@ Built for the Cardano DevX Hackathon (Dec 2026) on **cardano-init** and
 | **Pitch deck** | [joinmeridian.xyz/deck](https://joinmeridian.xyz/deck/) |
 | **Economic paper** | [PDF](https://joinmeridian.xyz/meridian-paper.pdf) · [LaTeX](paper/meridian.tex) |
 | **Protocol spec** (source of truth) | [`spec/meridian.md`](spec/meridian.md) · [`spec/cip113.md`](spec/cip113.md) |
+| **Verification** | [Attack catalogue](spec/attacks.md) · [Security review](spec/audit.md) · [how it is checked](#verification) |
 | **Preprod addresses and policy IDs** | [below](#preprod-deployment) |
 
 > [!WARNING]
-> Testnet only (Cardano preprod, test stablecoin). The contracts are not audited.
+> Testnet only (Cardano preprod, test stablecoin). The contracts have an internal
+> [security review](spec/audit.md) but no independent audit.
 
 **Contents:** [Try it](#try-it-in-two-minutes) · [How a note works](#how-a-note-works) ·
 [Architecture](#architecture) · [Security model](#security-model) ·
+[Verification](#verification) ·
 [What is simulated](#what-is-simulated) ·
 [Hackathon requirements](#hackathon-requirements) · [Build and test](#build-and-test) ·
 [Run it yourself](#run-it-yourself) · [Preprod deployment](#preprod-deployment) ·
@@ -237,6 +240,46 @@ no transaction per investor.
 | Fee evasion, over-repayment | Treasury delta checked against Settings on every close and deposit; `paid ≤ cap` |
 | Leaked provider key | The hosted app reaches Blockfrost through a server-side proxy that only allows reads and tx submit/evaluate |
 
+Every on-chain defence is tested; the full list of 35 attacks and their tests is in
+[`spec/attacks.md`](spec/attacks.md).
+
+---
+
+## Verification
+
+Tests show the contracts accept the right transactions. These layers check that a
+missing or weakened rule would be noticed, and that the protocol stays sound over any
+sequence of actions.
+
+| Layer | What it checks | Where | Runs |
+|---|---|---|---|
+| **Adversarial tests** | 170 on-chain tests. Each action has a valid transaction; the negative tests break exactly one thing in it (signature, amount, address, datum field, mint, time bound, extra input) and must be rejected. Positive tests sit exactly on each boundary (`>=` vs `>`) | `on-chain/validators/*.ak` | every push |
+| **Attack catalogue** | 35 attacks (forged notes, double satisfaction, withdraw-zero, datum hijacking, fee evasion, junk tokens, time-range abuse, collateral theft…), each mapped to the rule that stops it and its tests. CI fails if an attack loses its test or a negative test is uncatalogued | [`spec/attacks.md`](spec/attacks.md) · `verification/check-attacks.mjs` | every push |
+| **Mutation testing** | Every comparison, boolean, condition, ±1 bound and arithmetic operator in the validator logic is flipped one at a time (357 mutants); the test suite must reject each. **349 killed, 8 equivalent** (each explained in `allow.txt`): every mutant that can be distinguished is caught. Started at 61.3% | `verification/mutate.mjs` · `verification/allow.txt` | nightly |
+| **Formal model** | A [Quint](https://quint-lang.org) state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule. Over thousands of random traces: value is conserved, `paid ≤ cap`, units = sold, the vault can always pay what it owes, an unclosed raise can always be refunded, snapshots never pass the accumulator, only allow-listed investors hold units. Reachability checks (a repaid note, a claim, a reserve pull) prove none of this holds vacuously | `on-chain/formal/meridian.qnt` · `verification/formal.mjs` | nightly |
+| **Budget snapshot** | cpu/mem per action and script size, ±5%. The heaviest action (`CloseFunding`) uses ~1.17M of the 14M mem per-transaction limit | `verification/budgets.mjs` · `budgets.json` | every push |
+| **Blueprint check** | The committed `plutus.json` matches the sources | `.github/workflows/ci.yml` | every push |
+| **Security review** | The 33 classes of the Cardano Foundation eUTxO checklist plus 5 design risks, each marked handled/partial/N/A with its tests; findings with severity and status | [`spec/audit.md`](spec/audit.md) | — |
+
+```bash
+cd on-chain
+just verify        # tests + attack catalogue + budgets (seconds)
+just verify-deep   # Quint model + mutation testing (~40 min)
+```
+
+**Review findings** (no critical or high; details in [`spec/audit.md`](spec/audit.md)):
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| F-01 | Medium | A pledge does not record who posted it, so `Release` lets the issuer take a third-party guarantor's collateral | Open: add `pledger` to the datum. Until then only the issuer should post collateral |
+| F-02 | Low | After repayment the vault (NFT, ~2 ADA, rounding dust) and each holding's min-ADA stay locked | Open: `ClosePosition` / `CloseVault` (needs a redeploy) |
+| F-03 | Low | One vault UTxO per note serialises buys and claims | Accepted for the pilot |
+| F-04 | Low | `Buy` cost grows with the allow-list | Accepted; scaling plan in spec §8 |
+| F-05, F-06 | Info | Issuer picks the vault's stake credential; rounding dust stays in the vault | Accepted |
+
+Removing dead code (`position_value_ok`) and adding tests left the compiled scripts
+byte-for-byte unchanged, so the preprod v6 deployment below is what was verified.
+
 ---
 
 ## What is simulated
@@ -276,13 +319,14 @@ just build   # on-chain + off-chain
 just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a fresh Yaci devnet
 ```
 
-- **On-chain: 68 tests.** 56 for the Meridian validator (happy paths for every action and
+- **On-chain: 170 tests.** 156 for the Meridian validator (happy paths for every action and
   adversarial cases: forged notes, wrong or extra units, double satisfaction, unsigned
   claims, cap overflow, junk tokens, foreign reserves, non-allow-listed buyers, forged
   allow-lists, buys and closes after the deadline, refund abuse, early collateral release,
   seizure before `recovery` or short to the trustee, two pledges in one tx), including a
-  property test of the accumulator (never overpays, dust < 3 base units); 12 for the
-  CIP-113 issuance and transfer logic.
+  property test of the accumulator (never overpays, dust < 3 base units), plus the
+  mutation-driven tests (`m_*`, see [Verification](#verification)); 14 for the CIP-113
+  issuance and transfer logic.
 - **E2E (devnet):** deploy the CIP-113 core and Meridian → create a note pledging two
   tokenized trucks → two investors buy (units minted as CIP-113 tokens) → close funding →
   deposit → both claim pro-rata → reserve streams into the vault → claim again → Bob sells
@@ -383,13 +427,14 @@ Demo note on preprod: `ebaf410927058d8b1a24fe086573c3429caab518b804bf83ce7c724c`
 
 ```
 on-chain/    Aiken: validators/meridian.ak (Meridian), validators/meridian_units.ak (CIP-113 issuance and transfer logic), lib/meridian/
+             formal/ (Quint model), verification/ (mutation testing, attack checker, budgets)
 off-chain/   MeshJS: src/meridian.ts (builders and queries), src/cip113/ (CIP-113 core and units), deploy.ts, demo.ts, e2e test
 frontend/    Web app (Vite, TypeScript, CIP-30 wallets) + Vercel functions in api/ (Blockfrost proxy, testnet KYC)
 landing/     Marketing site (Vite, React, Three.js)
 mobile/      iOS investor app (Expo, React Native)
 backend/     API for the mobile app (Hono, SQLite)
 devnet/      Yaci DevKit: ephemeral devnet for `just test`
-spec/        Protocol specification (source of truth)
+spec/        Protocol specification (source of truth), attack catalogue, security review
 blueprint/   CIP-57 blueprint (built from on-chain)
 deck/        Pitch deck (serve the repo root and open /deck/)
 brand/       Brand kit: logos, design tokens, templates (see brand/README.md; never retype the wordmark)
@@ -399,6 +444,9 @@ brand/       Brand kit: logos, design tokens, templates (see brand/README.md; ne
 
 ## Roadmap
 
+- Fix review findings F-01 (record the pledger) and F-02 (close repaid positions and vaults).
+- Differential fuzzing of the off-chain builders against the compiled scripts, and an
+  independent audit before mainnet.
 - Signed KYC attestations instead of the on-chain list (no size limit, instant onboarding).
 - Collateral itself as CIP-113 tokens (a tokenized fleet whose third-party logic is the
   trustee), so seizure needs no escrow UTxO.
