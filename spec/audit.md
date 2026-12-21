@@ -1,7 +1,7 @@
 # Meridian — Security review
 
 > Scope: `on-chain/validators/meridian.ak`, `on-chain/validators/meridian_units.ak`
-> and `on-chain/lib/meridian/*.ak` as deployed on preprod (v6). Reviewed against
+> and `on-chain/lib/meridian/*.ak` (preprod v6, then v7 with the F-01 fix). Reviewed against
 > the Cardano Foundation eUTxO checklist (`cardano-foundation/cardano-dev-skills`,
 > `review-contract`: 33 vulnerability classes + 5 design risks).
 > ContractsLibrary v0.2.0 (Settings, Vesting, Smart wallet, CIP-113 core) is a
@@ -14,8 +14,8 @@
 
 | Layer | What | Where | When |
 |---|---|---|---|
-| Unit and adversarial tests | 170 tests: a valid transaction per action, then one broken thing at a time; boundary positives | `validators/*.ak` | every push |
-| Attack catalogue | 35 attack IDs, each mapped to its tests; CI fails if an ID loses its test or a negative test is uncatalogued | [attacks.md](attacks.md), `verification/check-attacks.mjs` | every push |
+| Unit and adversarial tests | 174 tests: a valid transaction per action, then one broken thing at a time; boundary positives | `validators/*.ak` | every push |
+| Attack catalogue | 36 attack IDs, each mapped to its tests; CI fails if an ID loses its test or a negative test is uncatalogued | [attacks.md](attacks.md), `verification/check-attacks.mjs` | every push |
 | Property test | the accumulator never pays more than deposited; rounding dust bounded | `prop_accumulator_never_overpays` | every push |
 | Formal model | Quint state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule; checks conservation, `paid ≤ cap`, units = sold, vault solvency, refunds always possible, snapshots ≤ acc and only allow-listed holders over random traces, plus reachability checks so none of it holds vacuously | `formal/meridian.qnt`, `verification/formal.mjs` | nightly |
 | Mutation testing | every comparison, boolean, condition, bound (±1) and arithmetic operator in the logic is flipped one at a time; the suite must reject each mutant | `verification/mutate.mjs`, `verification/allow.txt` | nightly |
@@ -29,6 +29,7 @@
 |---|---|---|---|---|
 | Before this review | 359 | 220 | 139 | 61.3% |
 | After the new tests | 357 | 349 | 8 (all equivalent, explained) | 97.8% (100% of non-equivalent) |
+| After the F-01 fix | 360 | 352 | 8 (the same equivalents) | 97.8% (100% of non-equivalent) |
 
 The 139 survivors of the first run were real gaps: no test failed if the
 buyer's signature on `Buy`, the issuer's on `CloseFunding` or the owner's on
@@ -39,12 +40,21 @@ mutants cannot be told apart from the original by any transaction (for example
 `maturity > now` is implied by `now < funding_deadline ≤ maturity`); each is
 listed with its reason in `allow.txt`.
 
+### Found by the differential tests
+
+After the F-01 fix the Meridian script grew to 9,072 bytes, and a `CloseFunding`
+built with the script attached inline came to 16,400 bytes, over the 16,384-byte
+transaction limit: the issuer could not have closed a raise. The differential
+tests caught it on their first run. The builders for create, close, deposit,
+pull, release and seize now take the published reference scripts
+(`refScripts`), as the CIP-113 builders already did.
+
 ### Budgets (happy path, from the tests)
 
 The largest action is `CloseFunding`: about 1.17M mem and 361M cpu, against
 per-transaction limits of 14M mem and 10,000M cpu. That is under 9% of mem.
 These figures also count building the test fixture, so real transactions cost
-somewhat less. `meridian` compiles to 8,757 bytes; the CIP-113 issuance and
+somewhat less. `meridian` compiles to 9,072 bytes; the CIP-113 issuance and
 transfer scripts are 1,252 and 2,424 bytes.
 
 ## 2. Checklist
@@ -85,7 +95,7 @@ transfer scripts are 1,252 and 2,424 bytes.
 | 32 | Min-ADA accounting | ✓ | Continuing outputs may add ADA but never lose it, so a rising floor can always be topped up; no action pays out a min-ADA deposit that someone else funded (ATK-43). The min-ADA bug YieldLoan's review found (outputs that cannot be recreated) does not apply. |
 | 33 | Unbounded inputs | ✓ | Every action fixes its input counts; lookups are by NFT. |
 | D1 | Hardcoded addresses | ✓ | Validators are parameterised; protocol addresses live in Settings. |
-| D2 | Collateral and failure modes | ◐ | A pledge does not record who posted it. F-01. |
+| D2 | Collateral and failure modes | ✓ | A pledge records its pledger and can only be returned to it (F-01, fixed). |
 | D3 | Script hash mismatch | ✓ | CI rebuilds and compares `plutus.json`. |
 | D4 | Plutus version | ✓ | Plutus V3 throughout. |
 | D5 | Redeemer size | ✓ | Small, fixed-shape redeemers. |
@@ -94,7 +104,7 @@ transfer scripts are 1,252 and 2,424 bytes.
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| F-01 | Medium | **A pledge doesn't record who posted it.** `Release` lets the issuer send it anywhere. If a third party (a guarantor) posts collateral, the issuer gets it back, not the guarantor. | Open. Fix: add `pledger` to the `Pledge` datum and pay `Release` to it. Until then, only the issuer should post collateral. |
+| F-01 | Medium | **A pledge didn't record who posted it.** `Release` let the issuer send it anywhere, so a third party (a guarantor) who posted collateral would have lost it to the issuer. | **Fixed**, deployed on preprod v7: the `Pledge` datum carries `pledger: Address`; `Release` must pay the whole pledge to exactly that address and is now permissionless (ATK-62). Tests: on-chain (guarantor, issuer theft, short return, mangled stake) and in memory through the real builders. |
 | F-02 | Low | **Value stays locked after the note ends.** No action closes a repaid note. The vault keeps its NFT, ~2 ADA and rounding dust. Each holding keeps its min-ADA, because units can only be burned by `Refund` during `Funding`. `ClosePosition` exists in the types but always fails. | Open. Fix: `ClosePosition` once `paid = cap` and `snapshot = acc` (burn units, release ADA); `CloseVault` once `sold = 0` (burn the NFT, sweep dust to the treasury). This needs a redeploy. |
 | F-03 | Low (operational) | **One vault per note serialises activity.** Concurrent buys or claims on the same note compete for the vault UTxO, and the losers must rebuild. | Accepted for the pilot. Mitigation: off-chain retry with fresh UTxOs; later, batching or a claim queue. |
 | F-04 | Low | **The allow-list grows `Buy`'s cost linearly.** | Accepted: capped by min-UTxO and admin rotation. Spec §8 has the scaling plan (MPF root or linked list). |

@@ -181,6 +181,7 @@ async function runStory(resumeId?: string) {
       validFrom: slotStart(builder, now - 60_000),
       // Pledged with the note: back to Acme once repaid, to the trustee on default.
       collateral: { [stablePolicy + TRUCK]: 2n },
+      pledger: await issuer.ctx.wallet.getChangeAddress(),
       company: {
         name: "Acme Route Optimizer",
         sector: "B2B SaaS · Logistics",
@@ -210,7 +211,7 @@ async function runStory(resumeId?: string) {
     await step(`Issuer closes the raise: $250k in, ${reserve}% reserve → Vesting, 0.75% fee → treasury`, issuer.ctx, async () => {
       const v = await findVault(provider, dep, noteId);
       return closeFundingParts({
-        dep, vaultUtxo: v.utxo, vault: v.datum, settings: dep.settings,
+        dep, refScripts: c.refScripts, vaultUtxo: v.utxo, vault: v.datum, settings: dep.settings,
         settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
         validFrom: slotStart(builder, Date.now() - 60_000),
       });
@@ -224,7 +225,7 @@ async function runStory(resumeId?: string) {
     await step(`Month 1 revenue: 12% of $250k MRR = ${fmt(usd(30_000))} into the vault`, issuer.ctx, async () => {
       const vv = await findVault(provider, dep, noteId);
       return depositParts({
-        dep, vaultUtxo: vv.utxo, vault: vv.datum, amount: usd(30_000), settings: dep.settings,
+        dep, refScripts: c.refScripts, vaultUtxo: vv.utxo, vault: vv.datum, amount: usd(30_000), settings: dep.settings,
         settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
       });
     });
@@ -255,7 +256,7 @@ async function runStory(resumeId?: string) {
     const vv = await findVault(provider, dep, noteId);
     const reserve = await findReserve(provider, dep, noteId);
     if (!reserve) throw new Error("reserve not found yet");
-    const pull = pullReserveParts({ dep, vaultUtxo: vv.utxo, vault: vv.datum, vestingUtxo: reserve, settingsUtxo: await findSettings(provider, dep), validFrom: slotStart(builder, Date.now() - 60_000) });
+    const pull = pullReserveParts({ dep, refScripts: c.refScripts, vaultUtxo: vv.utxo, vault: vv.datum, vestingUtxo: reserve, settingsUtxo: await findSettings(provider, dep), validFrom: slotStart(builder, Date.now() - 60_000) });
     pulled = pull.pulled;
     return pull.parts;
   });

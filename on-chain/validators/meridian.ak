@@ -10,7 +10,7 @@ use aiken/collection/list
 use aiken/crypto.{ScriptHash, blake2b_224}
 use aiken/fuzz
 use aiken/interval
-use cardano/address.{Credential, Script, VerificationKey}
+use cardano/address.{Address, Credential, Script, VerificationKey}
 use cardano/assets.{AssetName, PolicyId, lovelace_of, quantity_of}
 use cardano/certificate.{Certificate, RegisterCredential}
 use cardano/transaction.{
@@ -20,8 +20,8 @@ use contracts_library/settings/types as settings_types
 use contracts_library/vesting/types.{VestedAsset, VestingDatum} as vesting_types
 use meridian/checks.{
   allowlisted, continuing, holding_ok, now, own_mint, pays_owner, read_settings,
-  script_inputs, signed, stable_of, treasury_receives, trustee_receives,
-  unit_inputs, units_mint, valid_before, vault_value_ok,
+  returned_to, script_inputs, signed, stable_of, treasury_receives,
+  trustee_receives, unit_inputs, units_mint, valid_before, vault_value_ok,
 }
 use meridian/types.{
   Active, Buy, Claim, CloseFunding, ClosePosition, CreateNote, Deposit, Funding,
@@ -71,13 +71,14 @@ validator meridian(
         )
       // Stage 2: holdings live at the CIP-113 Programmable Logic Base.
       Position { .. } -> False
-      Pledge { note_id } ->
+      Pledge { note_id, pledger } ->
         validate_pledge(
           settings_policy,
           settings_name,
           own,
           own_input,
           note_id,
+          pledger,
           redeemer,
           tx,
         )
@@ -405,15 +406,17 @@ fn validate_vault(
 // --------------------------------------------------------------- Collateral
 
 /// A pledge follows its note's vault, read as a reference input (the vault NFT
-/// is unique and never leaves the vault): released to the issuer once the cap
-/// is repaid or the raise failed; seized into the trustee after `recovery`
-/// while the cap is unpaid. One pledge per tx, so no double satisfaction.
+/// is unique and never leaves the vault): returned in full to its pledger once
+/// the cap is repaid or the raise failed; seized into the trustee after
+/// `recovery` while the cap is unpaid. One pledge per tx, so no double
+/// satisfaction.
 fn validate_pledge(
   settings_policy: PolicyId,
   settings_name: AssetName,
   own: PolicyId,
   own_input: Input,
   note_id: ByteArray,
+  pledger: Address,
   redeemer: SpendAction,
   tx: Transaction,
 ) -> Bool {
@@ -431,8 +434,9 @@ fn validate_pledge(
     // Collateral never moves the unit supply.
     units_mint(tx, settings) == [],
     when redeemer is {
+      // Permissionless: the whole pledge goes back to whoever posted it.
       Release -> and {
-          signed(tx, terms.issuer),
+          returned_to(tx, pledger, own_input.output.value),
           when stage is {
             Active { paid, raised, .. } -> paid >= cap_of(terms, raised)
             Funding -> now(tx) >= terms.funding_deadline
@@ -1419,7 +1423,11 @@ fn t_pledge_value() -> assets.Assets {
 fn t_pledge_in(i: Int) -> Input {
   t_in(
     t_ref(i),
-    t_out(t_script(), t_pledge_value(), InlineDatum(Pledge { note_id: t_nid })),
+    t_out(
+      t_script(),
+      t_pledge_value(),
+      InlineDatum(Pledge { note_id: t_nid, pledger: t_key(t_issuer) }),
+    ),
   )
 }
 
@@ -1443,7 +1451,12 @@ fn t_pledge_tx(
 }
 
 fn t_pledge(redeemer: SpendAction, tx: Transaction) -> Bool {
-  t_spend(Pledge { note_id: t_nid }, redeemer, t_ref(30), tx)
+  t_spend(
+    Pledge { note_id: t_nid, pledger: t_key(t_issuer) },
+    redeemer,
+    t_ref(30),
+    tx,
+  )
 }
 
 fn t_trustee_gets(extra: assets.Assets) -> transaction.Output {
@@ -1451,6 +1464,72 @@ fn t_trustee_gets(extra: assets.Assets) -> transaction.Output {
     address.from_script(t_treasury),
     t_treasury_value(0) |> assets.merge(extra),
     transaction.NoDatum,
+  )
+}
+
+/// The whole pledge, back at the issuer's key address.
+fn t_release_out() -> transaction.Output {
+  t_out(t_key(t_issuer), t_pledge_value(), transaction.NoDatum)
+}
+
+/// Bob's base address: payment and stake key.
+fn t_bob_base() -> address.Address {
+  address.Address {
+    payment_credential: VerificationKey(t_bob),
+    stake_credential: Some(address.Inline(VerificationKey(t_bob))),
+  }
+}
+
+/// A pledge posted by a third-party guarantor (Bob), spent as the own input.
+fn t_guarantor_release(out: transaction.Output) -> Bool {
+  let pledge = t_in(
+    t_ref(30),
+    t_out(
+      t_script(),
+      t_pledge_value(),
+      InlineDatum(Pledge { note_id: t_nid, pledger: t_bob_base() }),
+    ),
+  )
+  t_spend(
+    Pledge { note_id: t_nid, pledger: t_bob_base() },
+    Release,
+    t_ref(30),
+    t_pledge_tx(t_active(0, 11000), [pledge], [out], [], t_now),
+  )
+}
+
+test release_returns_a_guarantors_pledge_to_the_guarantor() {
+  t_guarantor_release(
+    t_out(t_bob_base(), t_pledge_value(), transaction.NoDatum),
+  )
+}
+
+test m_release_fails_paying_the_issuer_a_guarantors_pledge() fail {
+  // F-01: the issuer must not walk away with a guarantor's collateral.
+  t_guarantor_release(t_release_out())
+}
+
+test m_release_fails_returning_less_than_pledged() fail {
+  t_guarantor_release(
+    t_out(
+      t_bob_base(),
+      t_ada(5000000) |> assets.merge(assets.from_asset(t_stable, t_truck, 1)),
+      transaction.NoDatum,
+    ),
+  )
+}
+
+test m_release_fails_with_another_stake_credential() fail {
+  // Bob's payment key but Alice's stake key: a mangled address.
+  t_guarantor_release(
+    t_out(
+      address.Address {
+        payment_credential: VerificationKey(t_bob),
+        stake_credential: Some(address.Inline(VerificationKey(t_alice))),
+      },
+      t_pledge_value(),
+      transaction.NoDatum,
+    ),
   )
 }
 
@@ -1470,28 +1549,41 @@ test release_after_full_repayment() {
 test release_needs_the_cap_repaid() {
   !t_pledge(
     Release,
-    t_pledge_tx(t_active(0, 10999), [t_pledge_in(30)], [], [t_issuer], t_now),
+    t_pledge_tx(
+      t_active(0, 10999),
+      [t_pledge_in(30)],
+      [t_release_out()],
+      [t_issuer],
+      t_now,
+    ),
   )
 }
 
-test release_needs_the_issuer() {
-  !t_pledge(
+test release_is_permissionless() {
+  // Anyone may trigger it: the pledge can only go back to its pledger.
+  t_pledge(
     Release,
-    t_pledge_tx(t_active(0, 11000), [t_pledge_in(30)], [], [t_alice], t_now),
+    t_pledge_tx(
+      t_active(0, 11000),
+      [t_pledge_in(30)],
+      [t_release_out()],
+      [t_alice],
+      t_now,
+    ),
   )
 }
 
 test release_after_a_failed_raise() {
   t_pledge(
     Release,
-    t_pledge_tx(Funding, [t_pledge_in(30)], [], [t_issuer], 700),
+    t_pledge_tx(Funding, [t_pledge_in(30)], [t_release_out()], [t_issuer], 700),
   )
 }
 
 test release_not_during_the_raise() {
   !t_pledge(
     Release,
-    t_pledge_tx(Funding, [t_pledge_in(30)], [], [t_issuer], 500),
+    t_pledge_tx(Funding, [t_pledge_in(30)], [t_release_out()], [t_issuer], 500),
   )
 }
 
@@ -1509,7 +1601,13 @@ test seize_on_default_into_the_trustee() {
 }
 
 test release_fails_moving_the_unit_supply() {
-  let tx = t_pledge_tx(Funding, [t_pledge_in(30)], [], [t_issuer], 700)
+  let tx = t_pledge_tx(
+    Funding,
+    [t_pledge_in(30)],
+    [t_release_out()],
+    [t_issuer],
+    700,
+  )
   let with_mint = fn(n) {
     Transaction { ..tx, mint: assets.from_asset(t_units, unit_name(t_nid), n) }
   }
@@ -1591,14 +1689,20 @@ test seize_one_pledge_per_tx() {
 }
 
 test pledge_needs_its_vault() fail {
-  let tx = t_tx([t_pledge_in(30)], [], assets.zero, [t_issuer])
+  let tx = t_tx([t_pledge_in(30)], [t_release_out()], assets.zero, [t_issuer])
   t_pledge(Release, tx)
 }
 
 test vault_actions_not_on_a_pledge() {
   !t_pledge(
     Claim { vault_out: 0, position_out: 1 },
-    t_pledge_tx(t_active(0, 11000), [t_pledge_in(30)], [], [t_issuer], t_now),
+    t_pledge_tx(
+      t_active(0, 11000),
+      [t_pledge_in(30)],
+      [t_release_out()],
+      [t_issuer],
+      t_now,
+    ),
   )
 }
 
@@ -2506,7 +2610,7 @@ test m_refund_fails_recreating_a_position() fail {
 test m_release_at_the_funding_deadline() {
   t_pledge(
     Release,
-    t_pledge_tx(Funding, [t_pledge_in(30)], [], [t_issuer], 600),
+    t_pledge_tx(Funding, [t_pledge_in(30)], [t_release_out()], [t_issuer], 600),
   )
 }
 
@@ -2528,7 +2632,7 @@ test m_pledge_fails_against_another_notes_vault_datum() fail {
   let tx = t_pledge_tx(
     t_active(0, 11000),
     [t_pledge_in(30)],
-    [],
+    [t_release_out()],
     [t_issuer],
     t_now,
   )
@@ -2560,7 +2664,13 @@ test m_pledge_fails_minting_own_tokens() fail {
   t_pledge(
     Release,
     m_own_mint(
-      t_pledge_tx(t_active(0, 11000), [t_pledge_in(30)], [], [t_issuer], t_now),
+      t_pledge_tx(
+        t_active(0, 11000),
+        [t_pledge_in(30)],
+        [t_release_out()],
+        [t_issuer],
+        t_now,
+      ),
     ),
   )
 }

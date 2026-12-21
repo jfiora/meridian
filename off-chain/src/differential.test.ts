@@ -26,9 +26,17 @@ import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { buyParts113, claimParts113, refundParts113, transferParts113 } from "./cip113/units.js";
+import { output, spend, validity, referenceInput } from "@meshsdk/core";
+
 import {
   BPS,
   closeFundingParts,
+  findPledges,
+  meridianScript,
+  pledgeParts,
+  R,
+  releaseParts,
+  valueOf,
   createNoteParts,
   depositParts,
   findReserve,
@@ -218,7 +226,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
     recovery: now + t.fundingMs + 2 * t.termMs,
   };
   const { parts, noteId } = createNoteParts({
-    dep: w.dep,
+    dep: w.dep, refScripts: w.c.refScripts,
     seed: await seedOf(w.issuer.ctx),
     terms,
     validFrom: slotStart(w.builder, now - 2_000),
@@ -267,7 +275,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
         expected = valid && nearDeadline ? "either" : valid;
         const validFrom = slotStart(w.builder, t0 - 1_000);
         result = await attempt(w.issuer, async () => closeFundingParts({
-          dep: w.dep, vaultUtxo: v.utxo, vault: v.datum, settings: w.dep.settings,
+          dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, vault: v.datum, settings: w.dep.settings,
           settingsUtxo: refs.settingsUtxo, treasuryUtxo: await w.treasuryUtxo(), validFrom,
         }));
         if (result.ok) {
@@ -291,7 +299,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
         const valid = m.stage === "active" && net > 0n && m.paid + net <= capOf(m);
         expected = valid;
         result = await attempt(w.issuer, async () => depositParts({
-          dep: w.dep, vaultUtxo: v.utxo, vault: v.datum, amount, settings: w.dep.settings,
+          dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, vault: v.datum, amount, settings: w.dep.settings,
           settingsUtxo: refs.settingsUtxo, treasuryUtxo: await w.treasuryUtxo(),
         }));
         if (result.ok) {
@@ -321,7 +329,7 @@ async function scenario(t: fc.Infer<typeof termsArb>, actions: Action[]) {
         result = await attempt(w.investors[0], async () => {
           const vesting = await findReserve(w.chain, w.dep, noteId);
           if (!vesting) throw new Error("no reserve");
-          const r = pullReserveParts({ dep: w.dep, vaultUtxo: v.utxo, vault: v.datum, vestingUtxo: vesting, settingsUtxo: refs.settingsUtxo, validFrom });
+          const r = pullReserveParts({ dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, vault: v.datum, vestingUtxo: vesting, settingsUtxo: refs.settingsUtxo, validFrom });
           reported = r.pulled;
           return r.parts;
         });
@@ -476,7 +484,7 @@ describe("differential: the scripts reject what a lying builder produces", () =>
       fundingDeadline: now + 120_000, maturity: now + 600_000, recovery: now + 900_000,
     };
     const { parts, noteId } = createNoteParts({
-      dep: w.dep,
+      dep: w.dep, refScripts: w.c.refScripts,
       seed: await seedOf(w.issuer.ctx),
       terms, validFrom: slotStart(w.builder, now - 2_000),
     });
@@ -487,12 +495,12 @@ describe("differential: the scripts reject what a lying builder produces", () =>
     }
     const v = await w.vault(noteId);
     await run(w.issuer.ctx, closeFundingParts({
-      dep: w.dep, vaultUtxo: v.utxo, vault: v.datum, settings: w.dep.settings, settingsUtxo: await w.settingsUtxo(),
+      dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, vault: v.datum, settings: w.dep.settings, settingsUtxo: await w.settingsUtxo(),
       treasuryUtxo: await w.treasuryUtxo(), validFrom: slotStart(w.builder, Date.now() - 1_000),
     }));
     const v2 = await w.vault(noteId);
     await run(w.issuer.ctx, depositParts({
-      dep: w.dep, vaultUtxo: v2.utxo, vault: v2.datum, amount: 2_000n, settings: w.dep.settings,
+      dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v2.utxo, vault: v2.datum, amount: 2_000n, settings: w.dep.settings,
       settingsUtxo: await w.settingsUtxo(), treasuryUtxo: await w.treasuryUtxo(),
     }));
     return { noteId, terms };
@@ -523,7 +531,7 @@ describe("differential: the scripts reject what a lying builder produces", () =>
     // The chain says 1,990 paid; the builder is told 0, so it allows 11,000 more.
     const lie: VaultDatum = { ...v.datum, stage: { ...active(v.datum), paid: 0n } };
     const r = await attempt(w.issuer, async () => depositParts({
-      dep: w.dep, vaultUtxo: v.utxo, vault: lie, amount: 11_000n, settings: w.dep.settings,
+      dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, vault: lie, amount: 11_000n, settings: w.dep.settings,
       settingsUtxo: await w.settingsUtxo(), treasuryUtxo: await w.treasuryUtxo(),
     }));
     expect(r.ok).toBe(false);
@@ -534,7 +542,7 @@ describe("differential: the scripts reject what a lying builder produces", () =>
     const { noteId } = await activeNote();
     const v = await w.vault(noteId);
     const r = await attempt(w.issuer, async () => depositParts({
-      dep: w.dep, vaultUtxo: v.utxo, vault: v.datum, amount: 2_000n,
+      dep: w.dep, refScripts: w.c.refScripts, vaultUtxo: v.utxo, vault: v.datum, amount: 2_000n,
       settings: { ...w.dep.settings, payoutFeeBps: 0n },
       settingsUtxo: await w.settingsUtxo(), treasuryUtxo: await w.treasuryUtxo(),
     }));
@@ -550,7 +558,7 @@ describe("differential: the scripts reject what a lying builder produces", () =>
       fundingDeadline: now + 120_000, maturity: now + 600_000, recovery: now + 900_000,
     };
     const { parts, noteId } = createNoteParts({
-      dep: w.dep, seed: await seedOf(w.issuer.ctx),
+      dep: w.dep, refScripts: w.c.refScripts, seed: await seedOf(w.issuer.ctx),
       terms, validFrom: slotStart(w.builder, now - 2_000),
     });
     await run(w.issuer.ctx, parts);
@@ -580,5 +588,39 @@ describe("differential: the scripts reject what a lying builder produces", () =>
     );
     expect(r2.ok).toBe(false);
     expect(r2.error).toMatch(SCRIPT_FAILURE);
+  }, 120_000);
+
+  it("F-01: a guarantor's collateral goes back to the guarantor, never to the issuer", async () => {
+    const now = Date.now();
+    const terms: NoteTerms = {
+      issuer: w.issuer.pkh, stablePolicy: w.stablePolicy, stableName: w.stableName,
+      unitPrice: 1_000n, maxUnits: 50n, capBps: 11_000n, reserveBps: 0n,
+      fundingDeadline: now + 60_000, maturity: now + 600_000, recovery: now + 900_000,
+    };
+    const { parts, noteId } = createNoteParts({ dep: w.dep, refScripts: w.c.refScripts, seed: await seedOf(w.issuer.ctx), terms, validFrom: slotStart(w.builder, now - 2_000) });
+    await run(w.issuer.ctx, parts);
+    const guarantor = w.investors[2];
+    await run(guarantor.ctx, pledgeParts({ dep: w.dep, noteId, assets: { [w.stable]: 5_000n }, pledger: guarantor.address }));
+    advance(120_000); // the raise failed: nothing was sold by the deadline
+    const [pledge] = await findPledges(w.chain, w.dep, noteId);
+    const v = await w.vault(noteId);
+    const validFrom = slotStart(w.builder, Date.now() - 1_000);
+
+    // The issuer tries to keep it: the scripts refuse.
+    const steal = await attempt(w.issuer, async () => [
+      spend.plutus({ utxo: pledge, script: meridianScript(w.dep), redeemer: { data: R.release() } }),
+      referenceInput({ utxo: v.utxo }),
+      referenceInput({ utxo: await w.settingsUtxo() }),
+      output({ address: w.issuer.address, value: valueOf(pledge) }),
+      validity({ from: validFrom }),
+    ]);
+    expect(steal.ok).toBe(false);
+    expect(steal.error).toMatch(SCRIPT_FAILURE);
+
+    // Anyone (here the issuer) can release it, and it lands with the guarantor.
+    const before = await w.stableOf(guarantor.address);
+    await run(w.issuer.ctx, releaseParts({ dep: w.dep, refScripts: w.c.refScripts, pledgeUtxo: pledge, vaultUtxo: v.utxo, settingsUtxo: await w.settingsUtxo(), validFrom }));
+    expect(await w.stableOf(guarantor.address)).toBe(before + 5_000n);
+    expect(await findPledges(w.chain, w.dep, noteId)).toHaveLength(0);
   }, 120_000);
 });

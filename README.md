@@ -48,7 +48,6 @@ Built for the Cardano DevX Hackathon (Dec 2026) on **cardano-init** and
 
 The example story: Acme sells **12% of revenue until investors get 1.10×** what they put in
 ($250k raised → $275k repaid), with a 7.5% reserve and two tokenized trucks as collateral.
-The Acme note already on preprod was issued earlier, with a 5% reserve.
 
 ---
 
@@ -233,14 +232,15 @@ no transaction per investor.
 | Units sold to a non-KYC'd wallet | CIP-113 transfer logic: every move of units must land with an allow-listed key, snapshot unchanged |
 | Funds stuck in an abandoned raise | `funding_deadline`: buy and close only before it, `Refund` after it |
 | Issuer stops paying | Reserve streams to investors until maturity; after `recovery` the pledged collateral is seized into the M-of-N trustee, permissionlessly |
-| Issuer takes the collateral back early | `Release` only with the cap repaid (or a failed raise) and the issuer's signature |
+| Issuer takes the collateral back early | `Release` only with the cap repaid (or a failed raise) |
+| Issuer keeps a guarantor's collateral | A pledge records its `pledger`; `Release` pays the whole pledge back to exactly that address (permissionless) |
 | Collateral diverted on seizure | `Seize` checks that the trustee's NFT-identified output gains the whole pledge; one pledge per tx |
 | Claiming the same revenue twice | Snapshot only moves forward; transfers copy it verbatim |
 | Forged notes or units, double satisfaction, foreign reserves | One-shot NFT, exact mint checks, exact script-input counts, reserve bound to the note by a tagged address |
 | Fee evasion, over-repayment | Treasury delta checked against Settings on every close and deposit; `paid ≤ cap` |
 | Leaked provider key | The hosted app reaches Blockfrost through a server-side proxy that only allows reads and tx submit/evaluate |
 
-Every on-chain defence is tested; the full list of 35 attacks and their tests is in
+Every on-chain defence is tested; the full list of 36 attacks and their tests is in
 [`spec/attacks.md`](spec/attacks.md).
 
 ---
@@ -253,9 +253,9 @@ sequence of actions.
 
 | Layer | What it checks | Where | Runs |
 |---|---|---|---|
-| **Adversarial tests** | 170 on-chain tests. Each action has a valid transaction; the negative tests break exactly one thing in it (signature, amount, address, datum field, mint, time bound, extra input) and must be rejected. Positive tests sit exactly on each boundary (`>=` vs `>`) | `on-chain/validators/*.ak` | every push |
-| **Attack catalogue** | 35 attacks (forged notes, double satisfaction, withdraw-zero, datum hijacking, fee evasion, junk tokens, time-range abuse, collateral theft…), each mapped to the rule that stops it and its tests. CI fails if an attack loses its test or a negative test is uncatalogued | [`spec/attacks.md`](spec/attacks.md) · `verification/check-attacks.mjs` | every push |
-| **Mutation testing** | Every comparison, boolean, condition, ±1 bound and arithmetic operator in the validator logic is flipped one at a time (357 mutants); the test suite must reject each. **349 killed, 8 equivalent** (each explained in `allow.txt`): every mutant that can be distinguished is caught. Started at 61.3% | `verification/mutate.mjs` · `verification/allow.txt` | nightly |
+| **Adversarial tests** | 174 on-chain tests. Each action has a valid transaction; the negative tests break exactly one thing in it (signature, amount, address, datum field, mint, time bound, extra input) and must be rejected. Positive tests sit exactly on each boundary (`>=` vs `>`) | `on-chain/validators/*.ak` | every push |
+| **Attack catalogue** | 36 attacks (forged notes, double satisfaction, withdraw-zero, datum hijacking, fee evasion, junk tokens, time-range abuse, collateral theft…), each mapped to the rule that stops it and its tests. CI fails if an attack loses its test or a negative test is uncatalogued | [`spec/attacks.md`](spec/attacks.md) · `verification/check-attacks.mjs` | every push |
+| **Mutation testing** | Every comparison, boolean, condition, ±1 bound and arithmetic operator in the validator logic is flipped one at a time (360 mutants); the test suite must reject each. **352 killed, 8 equivalent** (each explained in `allow.txt`): every mutant that can be distinguished is caught. Started at 61.3% | `verification/mutate.mjs` · `verification/allow.txt` | nightly |
 | **Formal model** | A [Quint](https://quint-lang.org) state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule. Over thousands of random traces: value is conserved, `paid ≤ cap`, units = sold, the vault can always pay what it owes, an unclosed raise can always be refunded, snapshots never pass the accumulator, only allow-listed investors hold units. Reachability checks (a repaid note, a claim, a reserve pull) prove none of this holds vacuously | `on-chain/formal/meridian.qnt` · `verification/formal.mjs` | nightly |
 | **Differential fuzzing** | The real off-chain builders against the compiled scripts. fast-check generates random notes and action sequences (buys, close, deposits, reserve pulls, claims, transfers, refunds, time passing), valid and invalid. An independent model says what must happen; the builders build it; an in-memory ledger runs the real scripts on it (inputs, validity interval, signatures, Plutus evaluation). Verdicts and the whole state (vault, holdings, reserve, treasury, every wallet) must agree, and stablecoin supply is conserved. A second suite lies to the builders (forged price, inflated accumulator, stale `paid`, no fee, reset snapshot) and checks the scripts reject it. A deliberate rounding bug in the fee is caught in the first run | `off-chain/src/differential.test.ts` · `src/testing/memory-chain.ts` | every push (20 runs), nightly (300 × 30) |
 | **Budget snapshot** | cpu/mem per action and script size, ±5%. The heaviest action (`CloseFunding`) uses ~1.17M of the 14M mem per-transaction limit | `verification/budgets.mjs` · `budgets.json` | every push |
@@ -275,14 +275,14 @@ DIFF_RUNS=300 DIFF_STEPS=30 npx vitest run src/differential.test.ts   # nightly 
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| F-01 | Medium | A pledge does not record who posted it, so `Release` lets the issuer take a third-party guarantor's collateral | Open: add `pledger` to the datum. Until then only the issuer should post collateral |
+| F-01 | Medium | A pledge did not record who posted it, so `Release` let the issuer take a third-party guarantor's collateral | **Fixed**: `Pledge { note_id, pledger }`, `Release` pays the pledger. Live on preprod (v7) |
 | F-02 | Low | After repayment the vault (NFT, ~2 ADA, rounding dust) and each holding's min-ADA stay locked | Open: `ClosePosition` / `CloseVault` (needs a redeploy) |
 | F-03 | Low | One vault UTxO per note serialises buys and claims | Accepted for the pilot |
 | F-04 | Low | `Buy` cost grows with the allow-list | Accepted; scaling plan in spec §8 |
 | F-05, F-06 | Info | Issuer picks the vault's stake credential; rounding dust stays in the vault | Accepted |
 
-Removing dead code (`position_value_ok`) and adding tests left the compiled scripts
-byte-for-byte unchanged, so the preprod v6 deployment below is what was verified.
+The F-01 fix changed the Meridian validator (new script hash); it is deployed on
+preprod as v7, the addresses below.
 
 ---
 
@@ -323,7 +323,7 @@ just build   # on-chain + off-chain
 just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a fresh Yaci devnet
 ```
 
-- **On-chain: 170 tests.** 156 for the Meridian validator (happy paths for every action and
+- **On-chain: 174 tests.** 160 for the Meridian validator (happy paths for every action and
   adversarial cases: forged notes, wrong or extra units, double satisfaction, unsigned
   claims, cap overflow, junk tokens, foreign reserves, non-allow-listed buyers, forged
   allow-lists, buys and closes after the deadline, refund abuse, early collateral release,
@@ -394,39 +394,45 @@ self-serve KYC.
 
 | | |
 |---|---|
-| Meridian script hash = **note NFT policy id** | `91a315daae101159e34ebf4f7a1694c92e260efcb41b996de999796e` |
-| Meridian address (vaults & collateral pledges) | `addr_test1wzg6x9w64cgpzk0rf6l577skjnyjufswlj6phxtdaxvhjmsfgpwcq` |
+| Meridian script hash = **note NFT policy id** | `107a60bb730e16652ef70f2b54fda54e4a6af80c0425be136f30a1e1` |
+| Meridian address (vaults & collateral pledges) | `addr_test1wqg85c9mwv8pvefw7u8jk48a548y56hcpszzt0snduc2rcg4cm2jl` |
 | Vesting script hash (ContractsLibrary v0.2.0) | `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
-| Settings policy id / token name | `47f023aac382e4e67fe43f8ddc57e58832aaf04093cde18caf7fc037` / `73657474696e6773` |
-| Settings address | `addr_test1wprlqga2cwpwfenluslcmhzhukyr92hsgzfumcvv4aluqdc42l6j2` |
-| Treasury / trustee (Smart wallet) policy id / token name | `58aee05b137995003cfef9d6fc55166a72bed73cf7767afc2b97ed90` / `7472656173757279` |
-| Treasury / trustee address | `addr_test1wpv2aczmzdue2qpulmuadlz4ze4890kh8nmhv7hu9wt7myqsyp8u8` |
-| Investor allow-list (Settings) policy id / token name | `9d67e3bfbaa5587b4afb33bce65e2934788feab8c6d3285326e780ed` / `73657474696e6773` |
-| Investor allow-list address | `addr_test1wzwk0calh2j4s762lvemeej79y683rl2hrrdx2znymncpmgvhuea6` |
-| **Note units policy id (CIP-113 programmable token)** | `f709793ede31a85e35da90c664c51e83f19230bfd5feb1537ce6a045` |
-| CIP-113 Programmable Logic Base (holdings) | `f4bb46df2868c2fdb08168de848b0d9a543a87b4a5dbaa23657e1963` |
-| CIP-113 registry node policy | `605a9d10111eb893f1334f1bb1d40dfd23f701439786bd868a7b1be5` |
-| CIP-113 protocol params policy | `405f712cdfe0270099632b46a5744edbbdb390abddd33ece9d2ac22d` |
-| Meridian units issuance / transfer logic | `5e80961d1c9f2617a5879fff2f8abf721002d173526648d6f204df1a` / `d8a0476e9cc4c177e09e27d85ab12d94be3ef41cffd36d322f08cdb4` |
+| Settings policy id / token name | `2935410b06bb0ff089f3d805d72b9fb367fb297c0956ab1b5b1a9d1b` / `73657474696e6773` |
+| Settings address | `addr_test1wq5n2sgtq6asluyf70vqt4etn7ek07ef0sy4d2cmtvdf6xc4vweah` |
+| Treasury / trustee (Smart wallet) policy id / token name | `4ed934aaf739fa6ff1440b914bb6a62c47c093c88de736c15d4a6df8` / `7472656173757279` |
+| Treasury / trustee address | `addr_test1wp8djd927uul5ml3gs9ezjak5cky0synezx7wdkpt49xm7qa8qqks` |
+| Investor allow-list (Settings) policy id / token name | `eab42bda4ae13684ff3522cb37f89fa391130d36413fee6e432c9d41` / `73657474696e6773` |
+| Investor allow-list address | `addr_test1wr4tg276ftsndp8lx53vkdlcn73ezycdxeqnlmnwgvkf6sgfj2m2z` |
+| **Note units policy id (CIP-113 programmable token)** | `63debef18a86222657c4ad8cadc67a167cc6cc7c9e787bcb1728bbe1` |
+| CIP-113 Programmable Logic Base (holdings) | `2c6956b2f9e06a67b1dc51ea58b63ee5bf358efa9d5a618290308421` |
+| CIP-113 registry node policy | `96ed9b45e1ab6edff3e4259a365b4df47225208073b238e1ce287eca` |
+| CIP-113 protocol params policy | `69dde7333d9e4d7b45a267449dafb03140a916f03520eaa885726817` |
+| Meridian units issuance / transfer logic | `c3d7b8a2079292349a3ae00b1da254ffb2869ab38c10ada0a0b16820` / `22f34d73aba4a74bae7624ecbe5c7cc3208435412609f1ac183d6faf` |
 | Fees | issue 150 bps (½ at close, ½ at repayment) · payout 50 bps |
 | Test USDCx policy id (demo) | `2495f84e83f9194282688bcd1293197c40dbd962cdbb85e340ed3e2d` |
 
 Full deployment record: [`off-chain/deployment.preprod.json`](off-chain/deployment.preprod.json)
 (regenerate this table with `npx tsx src/ids.ts preprod`).
 
-Demo note on preprod: `ebaf410927058d8b1a24fe086573c3429caab518b804bf83ce7c724c` ("Acme Route Optimizer"; company profile in the creation tx metadata):
+Demo note on preprod: `d528317d59a2bc8d01f9253537d064d40bad5df5777df35a31485b66` ("Acme Route Optimizer"; company profile in the creation tx metadata):
 
-- [Issuer creates note ebaf41092705… pledging 2 tokenized trucks as collateral](https://preprod.cardanoscan.io/transaction/c4e7b236fcbc37f0f09bc0a051887f3d73fc604123ed7f23ca8c0ea16c9e2589)
-- [Alice buys 1000 units (100,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/e43655abd94996db88d8dc7c0b85dfbc3c2759e81ba7601c6a90020538fd986e)
-- [Bob buys 1500 units (150,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/ba0c884040ac322d33c9852f78ef87dde9980a5629ae3830c75f4a7632eaab0e)
-- [Issuer closes the raise: $250k in, 5% reserve → Vesting, 0.75% fee → treasury](https://preprod.cardanoscan.io/transaction/e4fd3062ab7c02407230df173ee72cdf51423e7227bbb4b94cd1fefbe9036cf9)
-- [Month 1 revenue: 12% of $250k MRR = 30,000 USDCx into the vault](https://preprod.cardanoscan.io/transaction/5241adcb936c5459f31a10365a881d0fcedceb63f7216aeb06c594150ad659f8)
-- [Alice claims](https://preprod.cardanoscan.io/transaction/4ff92b322105d50106fcc214fa70eb1ff39a273c4fcbc29730ac2c49c68bba87)
-- [Bob claims](https://preprod.cardanoscan.io/transaction/26d8c47eca3d66ae487ba67027131f06c3541325964e0be0fdb5f4111a8d32ac)
-- [Anyone streams the vested reserve into the vault](https://preprod.cardanoscan.io/transaction/0f0a2fe347c653043659bf25c776ed2bced4c308ad03e6f7501fb2c8f9850d9a)
-- [Bob sells 500 units to Alice (both KYC'd; the transfer logic checks the allow-list)](https://preprod.cardanoscan.io/transaction/c3ebaab8659b0b5bc47a41648fb96981647b3482e191397ff27a0772293fac13)
+- [Issuer creates note d528317d59a2… pledging 2 tokenized trucks as collateral](https://preprod.cardanoscan.io/transaction/b633b30e28a23341988058cd4fee3f948cbf35377694db3edc533f0e4311d859)
+- [Alice buys 1000 units (100,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/bb49701167c8d66af9740dd683e42c285ca2d2b4b3ba913324c4771876810f85)
+- [Bob buys 1500 units (150,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/6199939857bd6c4ca75c5b60778230055877932531e997bcd0c2d2553ff37889)
+- [Issuer closes the raise: $250k in, 7.5% reserve → Vesting, 0.75% fee → treasury](https://preprod.cardanoscan.io/transaction/44b07adaa0d714b2f85a757c36b6f9cccdd3c1cdf40e413fe4f8f4e1d3074125)
+- [Month 1 revenue: 12% of $250k MRR = 30,000 USDCx into the vault](https://preprod.cardanoscan.io/transaction/acc3e8b0e9f94b1e3c6bf38aaab3821fe7e48cff84d25139956bfa681f7dd0c2)
+- [Alice claims](https://preprod.cardanoscan.io/transaction/b9a4ab2d29330706438a2c4f0cb8f007a1903079e6260a0ab65cd0dcb7c7295e)
+- [Bob claims](https://preprod.cardanoscan.io/transaction/8763c4f68297f36f64d0cc22e9bc5d0da776a5e4b268b0608854a3938e99a0d0)
+- [Anyone streams the vested reserve into the vault](https://preprod.cardanoscan.io/transaction/9bf7032c9b1f3bd70699133b4affb16638d5a25c9157a9f8af6cce8d8e192e71)
+- [Bob sells 500 units to Alice (both KYC'd; the transfer logic checks the allow-list)](https://preprod.cardanoscan.io/transaction/87c007f4d52254f69f13593dd60dacbd6b3f6e6471c1293bc958e148c9209636)
 
-`npx tsx src/company.ts ebaf41092705` reads the profile back from chain.
+`npx tsx src/company.ts d528317d59a2` reads the profile back from chain.
+
+F-01 on preprod (a guarantor's collateral goes back to the guarantor): note
+`2c1a05706bbed238bb06d5dd8feec0876dd363f4cf2000b5458090e2`, whose raise was left to fail.
+
+- [Bob pledges 5,000 USDCx as guarantor](https://preprod.cardanoscan.io/transaction/faffa0901d54cb4e53f2b22813c22da50a2e3c433a50b769ca8c854228a598e4)
+- [The issuer triggers `Release`; the scripts only let it pay Bob, who gets his 5,000 USDCx back](https://preprod.cardanoscan.io/transaction/577d51c8dff4fd87b7994af7902f2893938b05af4d2fe7b955c71edbd28341c3)
 
 ---
 
@@ -452,7 +458,7 @@ brand/       Brand kit: logos, design tokens, templates (see brand/README.md; ne
 
 ## Roadmap
 
-- Fix review findings F-01 (record the pledger) and F-02 (close repaid positions and vaults).
+- Fix review finding F-02 (close repaid positions and vaults).
 - An independent audit before mainnet.
 - Signed KYC attestations instead of the on-chain list (no size limit, instant onboarding).
 - Collateral itself as CIP-113 tokens (a tokenized fleet whose third-party logic is the

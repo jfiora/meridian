@@ -87,9 +87,12 @@ Value: min-ADA + exactly `units` of `units_policy ‖ 0x01 ‖ note_id`.
 
 ### 4.4 Pledge datum (collateral)
 
-`Pledge { note_id }` at the Meridian address. Value: any assets the issuer
-pledges (tokenized vehicles, stablecoin, ADA). Anyone may add a pledge; it is
-only ever released to the issuer or seized into the trustee.
+`Pledge { note_id, pledger }` at the Meridian address, where `pledger` is the
+full `Address` (payment and stake credential) the collateral goes back to.
+Value: any assets pledged (tokenized vehicles, stablecoin, ADA). Anyone may
+pledge (the issuer or a third-party guarantor); a pledge is only ever returned
+in full to its `pledger` or seized into the trustee. The off-chain builders
+only write key addresses as `pledger`, so the collateral can always be received.
 
 ## 5. Actions
 
@@ -105,7 +108,7 @@ only ever released to the issuer or seized into the trustee.
 | **Claim** `{vault_out, position_out}` | vault + exactly one position | Owner signs; `payout = units × (acc − snapshot) / SCALE`; vault stable `−= payout`; position continues with `snapshot = acc`; owner's key address receives `≥ payout`. |
 | **Refund** `{vault_out, position_out = -1}` | vault + exactly one position | Stage still `Funding` and `now ≥ funding_deadline` (never closed); owner signs; burns exactly the position's `units`; vault pays `units × unit_price` to the owner's key, `sold −= units`. No funds can be stuck in an abandoned raise. |
 | **Transfer** `{units, to, new_out, keep_out}` | position only | Owner signs; `0 < units ≤ position.units`; **`to` is on the allow-list**; new position `{note_id, to, units, snapshot}` (same snapshot: unclaimed revenue travels with the units); the rest, if any, stays with the owner at `keep_out`; no mint. Compliant secondary market. |
-| **Release** | exactly one pledge | Vault of `note_id` as reference input (found by its NFT); issuer signs; vault `Active` with `paid ≥ cap`, or still `Funding` with `now ≥ funding_deadline` (failed raise). No note units minted or burned. |
+| **Release** | exactly one pledge | Vault of `note_id` as reference input (found by its NFT); vault `Active` with `paid ≥ cap`, or still `Funding` with `now ≥ funding_deadline` (failed raise); an output at exactly the pledge's `pledger` address holds at least every asset of the pledge. No note units minted or burned. Permissionless: the collateral can only go back to whoever posted it. |
 | **Seize** | exactly one pledge | Vault as reference input is `Active`, `paid < cap` and `now ≥ recovery` (default); the trustee Smart wallet's continuing output gains at least the pledge's whole value (every asset). No note units minted or burned. Permissionless: anyone can trigger it, nobody can divert it. |
 
 Every action fixes the exact number of `meridian` script inputs and the exact
@@ -136,7 +139,8 @@ Every action fixes the exact number of `meridian` script inputs and the exact
 | Selling units to a non-KYC'd wallet, or resetting a snapshot to claim twice | Transfer requires the recipient on the allow-list and copies the snapshot verbatim. |
 | Junk tokens to bloat the vault | Vault output may only hold ADA, the NFT and the note's stablecoin. |
 | Issuer stops paying | Reserve keeps streaming to investors until maturity; after `recovery` with the cap unpaid the collateral is seized into the trustee. |
-| Issuer pulls collateral early | Release only with the cap repaid or after a failed raise, and only with the issuer's signature. |
+| Issuer pulls collateral early | Release only with the cap repaid or after a failed raise. |
+| Issuer keeps a guarantor's collateral | Release pays the whole pledge to the `pledger` recorded in its datum, nobody else. |
 | Seize into an attacker's wallet, or one treasury top-up covering two pledges | Seize checks the trustee's NFT-identified output gains the full pledge; one pledge per tx. |
 
 ## 8. Out of scope / future
