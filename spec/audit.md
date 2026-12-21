@@ -19,6 +19,7 @@
 | Property test | the accumulator never pays more than deposited; rounding dust bounded | `prop_accumulator_never_overpays` | every push |
 | Formal model | Quint state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule; checks conservation, `paid ≤ cap`, units = sold, vault solvency, refunds always possible, snapshots ≤ acc and only allow-listed holders over random traces, plus reachability checks so none of it holds vacuously | `formal/meridian.qnt`, `verification/formal.mjs` | nightly |
 | Mutation testing | every comparison, boolean, condition, bound (±1) and arithmetic operator in the logic is flipped one at a time; the suite must reject each mutant | `verification/mutate.mjs`, `verification/allow.txt` | nightly |
+| Differential fuzzing | fast-check generates random notes and action sequences (valid and invalid: non-KYC buyers and recipients, past-cap deposits, late buys, early refunds). Each is judged by an independent model, built by the real off-chain code and run through the compiled scripts on an in-memory ledger; verdicts and the whole resulting state must agree, stablecoin supply is conserved. A second suite lies to the builders (forged price, inflated accumulator, stale `paid`, zero fee, reset snapshot) and checks the scripts reject the result | `off-chain/src/differential.test.ts`, `off-chain/src/testing/memory-chain.ts` | every push (20 runs); nightly (300 runs × 30 steps) |
 | Budget snapshot | cpu/mem per action and validator size, ±5% | `verification/budgets.mjs`, `verification/budgets.json` | every push |
 | Blueprint check | compiled `plutus.json` matches the sources | `.github/workflows/ci.yml` | every push |
 
@@ -71,7 +72,7 @@ transfer scripts are 1,252 and 2,424 bytes.
 | 17 | Output ordering assumptions | ✓ | Indices are explicit; change outputs are ignored by the transfer logic (ATK-45). |
 | 18 | Unvalidated datum transitions | ✓ | Field-by-field equality on every transition (ATK-35). |
 | 19 | Missing UTxO authentication | ✓ | Vault by NFT, holdings by CIP-113 policy and PLB address. |
-| 20 | Off-chain / on-chain mismatch | ◐ | Off-chain builders are covered by integration runs on Yaci and preprod, not yet by differential fuzzing. Planned: fast-check against the compiled scripts with Mesh's offline evaluator. |
+| 20 | Off-chain / on-chain mismatch | ✓ | Differential fuzzing of the real builders against the compiled scripts, judged by an independent model (`differential.test.ts`); plus the devnet e2e. A deliberately wrong fee rounding in the builders is caught in the first run. Inside a few seconds of the funding deadline the builders refuse on purpose (they keep a 2 s margin); there either verdict is accepted, but state must still match. |
 | 21 | State thread token mismanagement | ◐ | The NFT can never leave its vault, but it is never burned either. F-02. |
 | 22 | Unbounded value (token dust) | ✓ | Vault: ADA, NFT and one stablecoin name only; holdings: ADA and their units only (ATK-40). |
 | 23 | Unpayable address in datum | ✓ | Owner and issuer are key hashes; payouts go to their key address. |
@@ -105,8 +106,6 @@ the rule is removed or weakened.
 
 ## 4. Not yet covered
 
-- Differential fuzzing of the off-chain builders against the compiled scripts
-  (checklist #20).
 - Exhaustive model checking (Apalache, bounded) of the Quint model; today it
   is checked by random simulation only.
 - An external audit.
