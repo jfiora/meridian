@@ -1,0 +1,34 @@
+name: Verification (deep)
+
+# Mutation testing is too slow for every push (each mutant re-runs the whole
+# on-chain suite), so it runs nightly and on demand. A surviving mutant that is
+# not explained in on-chain/verification/allow.txt fails the run.
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g @aiken-lang/aiken@1.1.24
+      - name: Quint model (safety + reachability)
+        run: node verification/formal.mjs --samples 20000
+        working-directory: on-chain
+      - name: Mutation testing of the validators
+        run: node verification/mutate.mjs --jobs 4 --json mutation-report.json
+        working-directory: on-chain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: on-chain/mutation-report.json

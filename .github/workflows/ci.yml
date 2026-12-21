@@ -18,6 +18,12 @@ jobs:
       - run: npm install -g @aiken-lang/aiken@1.1.24
       - run: aiken check
         working-directory: on-chain
+      - name: Every attack in spec/attacks.md has a test
+        run: node verification/check-attacks.mjs
+        working-directory: on-chain
+      - name: Execution budgets within 5% of the snapshot
+        run: node verification/budgets.mjs
+        working-directory: on-chain
       - name: The committed blueprint matches the validators
         run: |
           (cd on-chain && aiken build)

@@ -1,0 +1,10 @@
+# Surviving mutants that are equivalent: no transaction can tell them apart
+# from the original rule. Format: <mutant key> -- <why it is equivalent>.
+validators/meridian.ak cond: terms.maturity > t => True -- implied by funding_deadline > t and funding_deadline <= maturity
+validators/meridian.ak cmp: terms.maturity > t, :: > => >= -- implied by funding_deadline > t and funding_deadline <= maturity
+validators/meridian.ak cmp: units > 0, :: > => >= -- units == 0 cannot pass: units_mint must equal [Pair(name, 0)], and a mint map never holds a zero quantity
+validators/meridian.ak cond: amount > 0 => True -- net > 0 implies amount > 0 while payout_fee_bps <= bps (Settings invariant)
+validators/meridian.ak cmp: amount > 0, :: > => >= -- amount == 0 gives net == 0, rejected by net > 0
+validators/meridian.ak cond: net > 0 => True -- amount > 0 implies net > 0 while payout_fee_bps < bps (Settings invariant)
+validators/meridian.ak cmp: net > 0, :: > => >= -- net == 0 only when amount == 0 (fee < 100%), rejected by amount > 0
+validators/meridian.ak cond: pout.address == pin.output.address => True -- both holdings pass holding_ok with the same owner, which fixes payment (PLB) and stake (owner key) credentials: the full address

@@ -452,3 +452,50 @@ test transfer_defers_to_a_vault_claim() {
   )
   u_transfer(Transaction { ..tx, redeemers: [Pair(Spend(u_ref(0)), claim)] })
 }
+
+// ------------------------------------------------------- mutation killers
+
+test m_transfer_with_a_plain_change_output() {
+  // Outputs without units (change) are not holdings and need no datum.
+  u_transfer(
+    u_tx(
+      [u_in(1, u_holding(u_note, u_alice, 4, 7))],
+      [
+        u_holding(u_note, u_alice, 4, 7),
+        u_out(
+          address.from_verification_key(u_alice),
+          assets.from_lovelace(1000000),
+          transaction.NoDatum,
+        ),
+      ],
+      [u_alice],
+    ),
+  )
+}
+
+test m_transfer_fails_relabelling_the_note() fail {
+  // Same tokens, but the holding's datum claims another note.
+  u_transfer(
+    u_tx(
+      [u_in(1, u_holding(u_note, u_alice, 4, 7))],
+      [
+        u_out(
+          u_plb_address(u_alice),
+          assets.from_lovelace(2000000)
+            |> assets.merge(
+                assets.from_asset(u_units, types.unit_name(u_note), 4),
+              ),
+          InlineDatum(
+            Position {
+              note_id: u_other_note,
+              owner: u_alice,
+              units: 4,
+              snapshot: 7,
+            },
+          ),
+        ),
+      ],
+      [u_alice],
+    ),
+  )
+}

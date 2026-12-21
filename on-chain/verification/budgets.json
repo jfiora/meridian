@@ -1,0 +1,50 @@
+{
+  "tolerance": 0.05,
+  "actions": {
+    "CreateNote": {
+      "cpu": 129040661,
+      "mem": 374881
+    },
+    "Buy": {
+      "cpu": 285598925,
+      "mem": 915211
+    },
+    "CloseFunding": {
+      "cpu": 360848380,
+      "mem": 1165758
+    },
+    "Deposit": {
+      "cpu": 283330718,
+      "mem": 938518
+    },
+    "PullReserve": {
+      "cpu": 259525730,
+      "mem": 827166
+    },
+    "Claim": {
+      "cpu": 337993404,
+      "mem": 1057609
+    },
+    "Refund": {
+      "cpu": 291030353,
+      "mem": 926225
+    },
+    "Release": {
+      "cpu": 154032880,
+      "mem": 523237
+    },
+    "Seize": {
+      "cpu": 260556554,
+      "mem": 877750
+    },
+    "UnitsTransfer": {
+      "cpu": 214205170,
+      "mem": 673944
+    }
+  },
+  "sizes": {
+    "meridian.meridian": 8757,
+    "meridian_units.units_issuance": 1252,
+    "meridian_units.units_transfer": 2424
+  }
+}
