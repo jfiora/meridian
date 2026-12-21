@@ -33,6 +33,7 @@ jobs:
         env:
           DIFF_RUNS: "300"
           DIFF_STEPS: "30"
+          DIFF_RANDOM: "1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

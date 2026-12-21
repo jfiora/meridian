@@ -138,18 +138,27 @@ const scenarioArb = (steps: number): fc.Arbitrary<Action[]> =>
       fc.oneof({ weight: 4, arbitrary: fc.constant("close" as const) }, { weight: 1, arbitrary: fc.constant("abandon" as const) }),
       fc.array(activeArb, { minLength: 1, maxLength: steps }),
       fc.array(fc.record({ kind: fc.constant("refund" as const), who: fc.nat(3) }), { minLength: 1, maxLength: 4 }),
+      fc.integer({ min: 20_000, max: 200_000 }),
     )
-    .map(([buys, path, tail, refunds]) =>
+    .map(([buys, path, tail, refunds, firstWait]) =>
       path === "close"
-        ? [...buys, { kind: "close" as const }, ...tail]
-        : [...buys, { kind: "wait" as const, ms: 400_000 }, ...refunds, ...tail.slice(0, 3)],
+        ? // Every closed note lets some time pass and tries a reserve pull early on.
+          [...buys, { kind: "close" as const }, { kind: "wait" as const, ms: firstWait }, { kind: "pull" as const }, ...tail]
+        : // An abandoned raise: every buyer tries a refund, plus random ones.
+          [
+            ...buys,
+            { kind: "wait" as const, ms: 400_000 },
+            ...buys.map((b) => ({ kind: "refund" as const, who: b.who })),
+            ...refunds,
+            ...tail.slice(0, 3),
+          ],
     );
 
 const termsArb = fc.record({
   unitPrice: fc.integer({ min: 1, max: 5_000 }),
   maxUnits: fc.integer({ min: 1, max: 80 }),
   capBps: fc.integer({ min: 10_000, max: 15_000 }),
-  reserveBps: fc.integer({ min: 0, max: 3_000 }),
+  reserveBps: fc.oneof({ weight: 1, arbitrary: fc.constant(0) }, { weight: 4, arbitrary: fc.integer({ min: 100, max: 3_000 }) }),
   fundingMs: fc.integer({ min: 60_000, max: 300_000 }),
   termMs: fc.integer({ min: 60_000, max: 600_000 }),
 });
@@ -439,7 +448,8 @@ describe("differential: off-chain builders vs compiled scripts", () => {
       fc.asyncProperty(termsArb, scenarioArb(STEPS), async (t, actions) => {
         await scenario(t, actions);
       }),
-      { numRuns: RUNS, seed: process.env.DIFF_SEED ? Number(process.env.DIFF_SEED) : undefined },
+      // Fixed seed on every push (reproducible CI); DIFF_RANDOM=1 (nightly) explores new ground.
+      { numRuns: RUNS, seed: process.env.DIFF_SEED ? Number(process.env.DIFF_SEED) : process.env.DIFF_RANDOM ? undefined : 20261221 },
     );
     console.log(
       "actions over all runs:\n" +
