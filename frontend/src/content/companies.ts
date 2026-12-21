@@ -79,7 +79,7 @@ export const COMPANIES: Record<string, CompanyProfile> = {
     sales: trend(8, [0.75, 0.75, 0.75, 0.88, 0.88, 0.88, 0.88, 0.88, 1, 1, 1, 1]),
   },
   // Acme Route Optimizer
-  ebaf410927058d8b1a24fe086573c3429caab518b804bf83ce7c724c: {
+  d528317d59a2bc8d01f9253537d064d40bad5df5777df35a31485b66: {
     city: "Mexico City, Mexico", customers: "140 delivery fleets", founded: 2020, people: 28,
     share: 12, months: 9, expectedLoss: 3,
     funds: [{ label: "Sales team in Mexico", percent: 70 }, { label: "Product", percent: 30 }],

@@ -1,7 +1,7 @@
 # Meridian — Security review
 
 > Scope: `on-chain/validators/meridian.ak`, `on-chain/validators/meridian_units.ak`
-> and `on-chain/lib/meridian/*.ak` as deployed on preprod (v6). Reviewed against
+> and `on-chain/lib/meridian/*.ak` (preprod v6, then v7 with the F-01 fix). Reviewed against
 > the Cardano Foundation eUTxO checklist (`cardano-foundation/cardano-dev-skills`,
 > `review-contract`: 33 vulnerability classes + 5 design risks).
 > ContractsLibrary v0.2.0 (Settings, Vesting, Smart wallet, CIP-113 core) is a
@@ -104,7 +104,7 @@ transfer scripts are 1,252 and 2,424 bytes.
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| F-01 | Medium | **A pledge didn't record who posted it.** `Release` let the issuer send it anywhere, so a third party (a guarantor) who posted collateral would have lost it to the issuer. | **Fixed** (pending the preprod redeploy): the `Pledge` datum carries `pledger: Address`; `Release` must pay the whole pledge to exactly that address and is now permissionless (ATK-62). Tests: on-chain (guarantor, issuer theft, short return, mangled stake) and in memory through the real builders. |
+| F-01 | Medium | **A pledge didn't record who posted it.** `Release` let the issuer send it anywhere, so a third party (a guarantor) who posted collateral would have lost it to the issuer. | **Fixed**, deployed on preprod v7: the `Pledge` datum carries `pledger: Address`; `Release` must pay the whole pledge to exactly that address and is now permissionless (ATK-62). Tests: on-chain (guarantor, issuer theft, short return, mangled stake) and in memory through the real builders. |
 | F-02 | Low | **Value stays locked after the note ends.** No action closes a repaid note. The vault keeps its NFT, ~2 ADA and rounding dust. Each holding keeps its min-ADA, because units can only be burned by `Refund` during `Funding`. `ClosePosition` exists in the types but always fails. | Open. Fix: `ClosePosition` once `paid = cap` and `snapshot = acc` (burn units, release ADA); `CloseVault` once `sold = 0` (burn the NFT, sweep dust to the treasury). This needs a redeploy. |
 | F-03 | Low (operational) | **One vault per note serialises activity.** Concurrent buys or claims on the same note compete for the vault UTxO, and the losers must rebuild. | Accepted for the pilot. Mitigation: off-chain retry with fresh UTxOs; later, batching or a claim queue. |
 | F-04 | Low | **The allow-list grows `Buy`'s cost linearly.** | Accepted: capped by min-UTxO and admin rotation. Spec §8 has the scaling plan (MPF root or linked list). |
