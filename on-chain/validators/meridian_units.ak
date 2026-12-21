@@ -17,8 +17,8 @@ use meridian/checks.{
   allowlisted, holding_ok, read_settings, signed, unit_inputs,
 }
 use meridian/types.{
-  Admin, Buy, Claim, IssuanceAction, MeridianDatum, MintBurn, Position, Refund,
-  SpendAction,
+  Admin, Buy, Claim, ClosePosition, IssuanceAction, MeridianDatum, MintBurn,
+  Position, Refund, SpendAction,
 }
 
 /// Issuance / lifecycle authority of the units policy.
@@ -114,18 +114,18 @@ validator units_transfer(
   }
 }
 
-/// The vault actions that mint (Buy) or burn (Refund) note units.
+/// The vault actions that mint (Buy) or burn (Refund, ClosePosition) note units.
 fn changes_supply(action: SpendAction) -> Bool {
   when action is {
-    Buy { .. } | Refund { .. } -> True
+    Buy { .. } | Refund { .. } | ClosePosition { .. } -> True
     _ -> False
   }
 }
 
-/// The vault actions that settle a holding: Claim or Refund.
+/// The vault actions that settle a holding: Claim, Refund or ClosePosition.
 fn settles_holding(action: SpendAction) -> Bool {
   when action is {
-    Claim { .. } | Refund { .. } -> True
+    Claim { .. } | Refund { .. } | ClosePosition { .. } -> True
     _ -> False
   }
 }
@@ -336,8 +336,10 @@ test issuance_mint_burn_needs_a_meridian_action() {
 test issuance_mint_burn_not_alongside_other_actions() {
   let rejected = fn(action) { !u_issue(MintBurn, u_vault_tx(action)) }
   and {
-    rejected(types.Release),
-    rejected(types.Seize),
+    rejected(types.Release { vault_out: 0 }),
+    rejected(types.Seize { vault_out: 0 }),
+    rejected(types.AddPledge { vault_out: 0, pledge_out: 1 }),
+    rejected(types.CloseVault),
     rejected(types.CloseFunding { vault_out: 0, reserve_out: 1 }),
     rejected(types.Deposit { amount: 1, vault_out: 0 }),
     rejected(types.PullReserve { vault_out: 0 }),

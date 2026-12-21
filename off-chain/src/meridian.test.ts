@@ -27,6 +27,7 @@ const vault: VaultDatum = {
   },
   sold: 10n,
   stage: { kind: "active", acc: 199n * SCALE, paid: 1990n, raised: 10000n },
+  pledges: 0n,
 };
 
 describe("meridian bindings", () => {

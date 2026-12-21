@@ -234,13 +234,14 @@ no transaction per investor.
 | Issuer stops paying | Reserve streams to investors until maturity; after `recovery` the pledged collateral is seized into the M-of-N trustee, permissionlessly |
 | Issuer takes the collateral back early | `Release` only with the cap repaid (or a failed raise) |
 | Issuer keeps a guarantor's collateral | A pledge records its `pledger`; `Release` pays the whole pledge back to exactly that address (permissionless) |
+| Value locked after the note ends | Holders close their positions after repayment (`ClosePosition`); the issuer closes the empty vault (`CloseVault`), which is impossible while any pledge is outstanding |
 | Collateral diverted on seizure | `Seize` checks that the trustee's NFT-identified output gains the whole pledge; one pledge per tx |
 | Claiming the same revenue twice | Snapshot only moves forward; transfers copy it verbatim |
 | Forged notes or units, double satisfaction, foreign reserves | One-shot NFT, exact mint checks, exact script-input counts, reserve bound to the note by a tagged address |
 | Fee evasion, over-repayment | Treasury delta checked against Settings on every close and deposit; `paid ≤ cap` |
 | Leaked provider key | The hosted app reaches Blockfrost through a server-side proxy that only allows reads and tx submit/evaluate |
 
-Every on-chain defence is tested; the full list of 36 attacks and their tests is in
+Every on-chain defence is tested; the full list of 41 attacks and their tests is in
 [`spec/attacks.md`](spec/attacks.md).
 
 ---
@@ -253,8 +254,8 @@ sequence of actions.
 
 | Layer | What it checks | Where | Runs |
 |---|---|---|---|
-| **Adversarial tests** | 174 on-chain tests. Each action has a valid transaction; the negative tests break exactly one thing in it (signature, amount, address, datum field, mint, time bound, extra input) and must be rejected. Positive tests sit exactly on each boundary (`>=` vs `>`) | `on-chain/validators/*.ak` | every push |
-| **Attack catalogue** | 36 attacks (forged notes, double satisfaction, withdraw-zero, datum hijacking, fee evasion, junk tokens, time-range abuse, collateral theft…), each mapped to the rule that stops it and its tests. CI fails if an attack loses its test or a negative test is uncatalogued | [`spec/attacks.md`](spec/attacks.md) · `verification/check-attacks.mjs` | every push |
+| **Adversarial tests** | 225 on-chain tests. Each action has a valid transaction; the negative tests break exactly one thing in it (signature, amount, address, datum field, mint, time bound, extra input) and must be rejected. Positive tests sit exactly on each boundary (`>=` vs `>`) | `on-chain/validators/*.ak` | every push |
+| **Attack catalogue** | 41 attacks (forged notes, double satisfaction, withdraw-zero, datum hijacking, fee evasion, junk tokens, time-range abuse, collateral theft…), each mapped to the rule that stops it and its tests. CI fails if an attack loses its test or a negative test is uncatalogued | [`spec/attacks.md`](spec/attacks.md) · `verification/check-attacks.mjs` | every push |
 | **Mutation testing** | Every comparison, boolean, condition, ±1 bound and arithmetic operator in the validator logic is flipped one at a time (360 mutants); the test suite must reject each. **352 killed, 8 equivalent** (each explained in `allow.txt`): every mutant that can be distinguished is caught. Started at 61.3% | `verification/mutate.mjs` · `verification/allow.txt` | nightly |
 | **Formal model** | A [Quint](https://quint-lang.org) state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule. Over thousands of random traces: value is conserved, `paid ≤ cap`, units = sold, the vault can always pay what it owes, an unclosed raise can always be refunded, snapshots never pass the accumulator, only allow-listed investors hold units. Reachability checks (a repaid note, a claim, a reserve pull) prove none of this holds vacuously | `on-chain/formal/meridian.qnt` · `verification/formal.mjs` | nightly |
 | **Differential fuzzing** | The real off-chain builders against the compiled scripts. fast-check generates random notes and action sequences (buys, close, deposits, reserve pulls, claims, transfers, refunds, time passing), valid and invalid. An independent model says what must happen; the builders build it; an in-memory ledger runs the real scripts on it (inputs, validity interval, signatures, Plutus evaluation). Verdicts and the whole state (vault, holdings, reserve, treasury, every wallet) must agree, and stablecoin supply is conserved. A second suite lies to the builders (forged price, inflated accumulator, stale `paid`, no fee, reset snapshot) and checks the scripts reject it. A deliberate rounding bug in the fee is caught in the first run | `off-chain/src/differential.test.ts` · `src/testing/memory-chain.ts` | every push (20 runs), nightly (300 × 30) |
@@ -276,10 +277,10 @@ DIFF_RUNS=300 DIFF_STEPS=30 npx vitest run src/differential.test.ts   # nightly 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
 | F-01 | Medium | A pledge did not record who posted it, so `Release` let the issuer take a third-party guarantor's collateral | **Fixed**: `Pledge { note_id, pledger }`, `Release` pays the pledger. Live on preprod (v7) |
-| F-02 | Low | After repayment the vault (NFT, ~2 ADA, rounding dust) and each holding's min-ADA stay locked | Open: `ClosePosition` / `CloseVault` (needs a redeploy) |
+| F-02 | Low | After repayment the vault (NFT, ~2 ADA, rounding dust) and each holding's min-ADA stayed locked | **Fixed**: `ClosePosition` and `CloseVault`, with counted pledges so a vault never closes while it backs collateral. Live on preprod (v8) |
 | F-03 | Low | One vault UTxO per note serialises buys and claims | Accepted for the pilot |
 | F-04 | Low | `Buy` cost grows with the allow-list | Accepted; scaling plan in spec §8 |
-| F-05, F-06 | Info | Issuer picks the vault's stake credential; rounding dust stays in the vault | Accepted |
+| F-05, F-06 | Info | Issuer picks the vault's stake credential; rounding dust stayed in the vault | F-05 accepted; F-06 resolved by F-02 |
 
 The F-01 fix changed the Meridian validator (new script hash); it is deployed on
 preprod as v7, the addresses below.
@@ -323,7 +324,7 @@ just build   # on-chain + off-chain
 just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a fresh Yaci devnet
 ```
 
-- **On-chain: 174 tests.** 160 for the Meridian validator (happy paths for every action and
+- **On-chain: 225 tests.** 211 for the Meridian validator (happy paths for every action and
   adversarial cases: forged notes, wrong or extra units, double satisfaction, unsigned
   claims, cap overflow, junk tokens, foreign reserves, non-allow-listed buyers, forged
   allow-lists, buys and closes after the deadline, refund abuse, early collateral release,
@@ -458,7 +459,6 @@ brand/       Brand kit: logos, design tokens, templates (see brand/README.md; ne
 
 ## Roadmap
 
-- Fix review finding F-02 (close repaid positions and vaults).
 - An independent audit before mainnet.
 - Signed KYC attestations instead of the on-chain list (no size limit, instant onboarding).
 - Collateral itself as CIP-113 tokens (a tokenized fleet whose third-party logic is the

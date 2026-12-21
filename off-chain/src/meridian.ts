@@ -77,7 +77,8 @@ export type Stage =
   | { kind: "funding" }
   | { kind: "active"; acc: bigint; paid: bigint; raised: bigint };
 
-export type VaultDatum = { noteId: string; terms: NoteTerms; sold: bigint; stage: Stage };
+/** `pledges`: counted collateral pledges outstanding (the vault closes only at 0). */
+export type VaultDatum = { noteId: string; terms: NoteTerms; sold: bigint; stage: Stage; pledges: bigint };
 export type PositionDatum = { noteId: string; owner: string; units: bigint; snapshot: bigint };
 
 export type ProtocolSettings = {
@@ -147,7 +148,7 @@ export function stageToData(s: Stage): Data {
 }
 
 export function vaultToData(v: VaultDatum): Data {
-  return mConStr0([v.noteId, termsToData(v.terms), v.sold, stageToData(v.stage)]);
+  return mConStr0([v.noteId, termsToData(v.terms), v.sold, stageToData(v.stage), v.pledges]);
 }
 
 export function positionToData(p: PositionDatum): Data {
@@ -179,14 +180,18 @@ export const R = {
   deposit: (amount: bigint, vaultOut: number) => mConStr(2, [amount, vaultOut]),
   pullReserve: (vaultOut: number) => mConStr(3, [vaultOut]),
   claim: (vaultOut: number, positionOut: number) => mConStr(4, [vaultOut, positionOut]),
-  closePosition: () => mConStr(5, []),
+  closePosition: (vaultOut: number) => mConStr(5, [vaultOut]),
   refund: (vaultOut: number) => mConStr(6, [vaultOut, -1]),
   transfer: (units: bigint, to: string, newOut: number, keepOut: number | null) =>
     mConStr(7, [units, to, newOut, keepOut === null ? none : some(keepOut)]),
-  release: () => mConStr(8, []),
-  seize: () => mConStr(9, []),
+  release: (vaultOut: number) => mConStr(8, [vaultOut]),
+  seize: (vaultOut: number) => mConStr(9, [vaultOut]),
+  addPledge: (vaultOut: number, pledgeOut: number) => mConStr(10, [vaultOut, pledgeOut]),
+  closeVault: () => mConStr(11, []),
   createNote: (seed: OutRef, vaultOut: number) => mConStr0([outRefToData(seed), vaultOut]),
   units: () => mConStr1([]),
+  /** Mint redeemer: pledge tokens and NFT burns, beside a Meridian spend. */
+  manage: () => mConStr(2, []),
 };
 
 // ------------------------------------------------------------------ decoders
@@ -265,7 +270,7 @@ export function decodeMeridianDatum(
   if (con(d) === 0) {
     return {
       kind: "vault",
-      datum: { noteId: bytes(f[0]), terms: decodeTerms(f[1]), sold: int(f[2]), stage: decodeStage(f[3]) },
+      datum: { noteId: bytes(f[0]), terms: decodeTerms(f[1]), sold: int(f[2]), stage: decodeStage(f[3]), pledges: int(f[4]) },
     };
   }
   return {
@@ -337,6 +342,8 @@ export function noteIdOf(seed: OutRef): string {
 }
 
 export const nftName = (noteId: string) => "00" + noteId;
+/** One in each counted collateral pledge: 0x02 ‖ note_id. */
+export const pledgeName = (noteId: string) => "02" + noteId;
 export const unitName = (noteId: string) => "01" + noteId;
 
 // ------------------------------------------------------------------- scripts
@@ -478,7 +485,7 @@ export function createNoteParts(p: {
   const script = meridianScript(p.dep);
   const policy = scriptHashOf(script);
   const noteId = noteIdOf(outRef(p.seed));
-  const vault: VaultDatum = { noteId, terms: p.terms, sold: 0n, stage: { kind: "funding" } };
+  const vault: VaultDatum = { noteId, terms: p.terms, sold: 0n, stage: { kind: "funding" }, pledges: p.collateral ? 1n : 0n };
   return {
     noteId,
     parts: [
@@ -486,7 +493,7 @@ export function createNoteParts(p: {
       mint.plutus({
         script: witness(script, p.refScripts),
         redeemer: { data: (tx) => R.createNote(outRef(p.seed), tx.output("vault")) },
-        assets: { [nftName(noteId)]: 1n },
+        assets: { [nftName(noteId)]: 1n, ...(p.collateral ? { [pledgeName(noteId)]: 1n } : {}) },
       }),
       output({
         label: "vault",
@@ -525,27 +532,55 @@ function pledgeOutput(dep: Deployment, noteId: string, assets: Record<string, bi
   const d = deserializeAddress(pledger);
   if (!d.pubKeyHash) throw new Error("Pledge collateral from a key address: a script address may not be able to receive it back.");
   const lovelace = (assets.lovelace ?? 0n) > PLEDGE_LOVELACE ? assets.lovelace : PLEDGE_LOVELACE;
+  const token = scriptHashOf(meridianScript(dep)) + pledgeName(noteId);
   return output({
     label: "pledge",
     address: meridianAddress(dep),
-    value: { ...assets, lovelace },
+    value: { ...assets, lovelace, [token]: 1n },
     datum: { type: "inline", data: pledgeToData(noteId, pledger) },
   });
 }
 
 /**
  * Pledge (more) collateral for a note. Anyone may pledge (the issuer or a
- * guarantor); it goes back to `pledger` (their address) once the note is
- * repaid or its raise failed, or to the trustee on default.
+ * guarantor); the vault counts it (one pledge token each), so the note cannot
+ * close while it is outstanding. It goes back to `pledger` (their address) once
+ * the note is repaid or its raise failed, or to the trustee on default.
  */
-export function pledgeParts(p: { dep: Deployment; noteId: string; assets: Record<string, bigint>; pledger: string }): PartEntry[] {
-  return [pledgeOutput(p.dep, p.noteId, p.assets, p.pledger)];
+export function pledgeParts(p: {
+  dep: Deployment;
+  vaultUtxo: UTxO;
+  vault: VaultDatum;
+  settingsUtxo: UTxO;
+  assets: Record<string, bigint>;
+  pledger: string;
+  refScripts?: RefScripts;
+}): PartEntry[] {
+  const script = meridianScript(p.dep);
+  const noteId = p.vault.noteId;
+  return [
+    spend.plutus({
+      utxo: p.vaultUtxo,
+      script: witness(script, p.refScripts),
+      redeemer: { data: (tx) => R.addPledge(tx.output("vault"), tx.output("pledge")) },
+    }),
+    mint.plutus({ script: witness(script, p.refScripts), redeemer: { data: R.manage() }, assets: { [pledgeName(noteId)]: 1n } }),
+    output({
+      label: "vault",
+      address: p.vaultUtxo.output.address,
+      value: valueOf(p.vaultUtxo),
+      datum: { type: "inline", data: vaultToData({ ...p.vault, pledges: p.vault.pledges + 1n }) },
+    }),
+    pledgeOutput(p.dep, noteId, p.assets, p.pledger),
+    referenceInput({ utxo: p.settingsUtxo }),
+  ];
 }
 
 /** Pledge UTxOs of a note at the Meridian address. */
 export async function findPledges(fetcher: Fetcher, dep: Deployment, noteId: string): Promise<UTxO[]> {
+  const token = scriptHashOf(meridianScript(dep)) + pledgeName(noteId);
   return (await fetcher.fetchAddressUTxOs(meridianAddress(dep))).filter((u) => {
-    if (!u.output.plutusData) return false;
+    if (!u.output.plutusData || !u.output.amount.some((a) => a.unit === token)) return false;
     try {
       const d = decodeMeridianDatum(u.output.plutusData);
       return d.kind === "pledge" && d.datum.noteId === noteId;
@@ -555,9 +590,33 @@ export async function findPledges(fetcher: Fetcher, dep: Deployment, noteId: str
   });
 }
 
+/** A pledge's value without its pledge token (burned when it is settled). */
+function collateralValue(dep: Deployment, pledgeUtxo: UTxO): ValueRecord {
+  const policy = scriptHashOf(meridianScript(dep));
+  return Object.fromEntries(Object.entries(valueOf(pledgeUtxo)).filter(([unit]) => !unit.startsWith(policy)));
+}
+
+/** Spend the vault beside a pledge: it counts the pledge out and burns its token. */
+export function settleParts(dep: Deployment, vaultUtxo: UTxO, noteId: string, redeemer: (vaultOut: number) => Data, refScripts?: RefScripts): PartEntry[] {
+  const d = decodeMeridianDatum(vaultUtxo.output.plutusData!);
+  if (d.kind !== "vault") throw new Error("Not a vault.");
+  const script = meridianScript(dep);
+  return [
+    spend.plutus({ utxo: vaultUtxo, script: witness(script, refScripts), redeemer: { data: (tx) => redeemer(tx.output("vault")) } }),
+    mint.plutus({ script: witness(script, refScripts), redeemer: { data: R.manage() }, assets: { [pledgeName(noteId)]: -1n } }),
+    output({
+      label: "vault",
+      address: vaultUtxo.output.address,
+      value: valueOf(vaultUtxo),
+      datum: { type: "inline", data: vaultToData({ ...d.datum, pledges: d.datum.pledges - 1n }) },
+    }),
+  ];
+}
+
 /**
  * The collateral goes back to whoever pledged it: the cap is repaid, or the
  * raise failed. Anyone may submit it; the scripts only let it reach the pledger.
+ * A pledge sent without its token (never counted) goes back the same way, any time.
  */
 export function releaseParts(p: {
   dep: Deployment;
@@ -565,16 +624,21 @@ export function releaseParts(p: {
   vaultUtxo: UTxO;
   settingsUtxo: UTxO;
   validFrom: number;
-  /** Reference-script UTxOs by script hash (`ctx113(...).refScripts`). */
   refScripts?: RefScripts;
 }): PartEntry[] {
   const d = decodeMeridianDatum(p.pledgeUtxo.output.plutusData!);
   if (d.kind !== "pledge") throw new Error("Not a pledge.");
+  const script = meridianScript(p.dep);
+  const counted = p.pledgeUtxo.output.amount.some((a) => a.unit === scriptHashOf(script) + pledgeName(d.datum.noteId));
   return [
-    spend.plutus({ utxo: p.pledgeUtxo, script: witness(meridianScript(p.dep), p.refScripts), redeemer: { data: R.release() } }),
-    referenceInput({ utxo: p.vaultUtxo }),
+    spend.plutus({
+      utxo: p.pledgeUtxo,
+      script: witness(script, p.refScripts),
+      redeemer: { data: counted ? (tx) => R.release(tx.output("vault")) : R.release(0) },
+    }),
+    ...(counted ? settleParts(p.dep, p.vaultUtxo, d.datum.noteId, R.release, p.refScripts) : []),
     referenceInput({ utxo: p.settingsUtxo }),
-    output({ address: addressOfParts(d.datum.pledger, p.dep.networkId), value: valueOf(p.pledgeUtxo) }),
+    output({ address: addressOfParts(d.datum.pledger, p.dep.networkId), value: collateralValue(p.dep, p.pledgeUtxo) }),
     validity({ from: p.validFrom }),
   ];
 }
@@ -591,15 +655,46 @@ export function seizeParts(p: {
   settingsUtxo: UTxO;
   treasuryUtxo: UTxO;
   validFrom: number;
-  /** Reference-script UTxOs by script hash (`ctx113(...).refScripts`). */
   refScripts?: RefScripts;
 }): PartEntry[] {
-  const deposit = Object.entries(valueOf(p.pledgeUtxo)).map(([unit, q]) => ({ unit, quantity: q.toString() }));
+  const d = decodeMeridianDatum(p.pledgeUtxo.output.plutusData!);
+  if (d.kind !== "pledge") throw new Error("Not a pledge.");
+  const deposit = Object.entries(collateralValue(p.dep, p.pledgeUtxo)).map(([unit, q]) => ({ unit, quantity: q.toString() }));
   return [
-    spend.plutus({ utxo: p.pledgeUtxo, script: witness(meridianScript(p.dep), p.refScripts), redeemer: { data: R.seize() } }),
-    referenceInput({ utxo: p.vaultUtxo }),
+    spend.plutus({
+      utxo: p.pledgeUtxo,
+      script: witness(meridianScript(p.dep), p.refScripts),
+      redeemer: { data: (tx) => R.seize(tx.output("vault")) },
+    }),
+    ...settleParts(p.dep, p.vaultUtxo, d.datum.noteId, R.seize, p.refScripts),
     referenceInput({ utxo: p.settingsUtxo }),
     ...walletDepositParts({ script: p.dep.treasury.script, walletUtxo: p.treasuryUtxo, datum: p.dep.treasury.datum, deposit }),
+    validity({ from: p.validFrom }),
+  ];
+}
+
+/**
+ * Close a finished note (F-02): no units and no pledges left, and the note is
+ * repaid or its raise failed. Burns the NFT; the issuer, who signs, gets the
+ * vault's min-ADA and rounding dust back as change.
+ */
+export function closeVaultParts(p: {
+  dep: Deployment;
+  vaultUtxo: UTxO;
+  settingsUtxo: UTxO;
+  validFrom: number;
+  refScripts?: RefScripts;
+}): PartEntry[] {
+  const d = decodeMeridianDatum(p.vaultUtxo.output.plutusData!);
+  if (d.kind !== "vault") throw new Error("Not a vault.");
+  if (d.datum.sold > 0n) throw new Error("Units are still outstanding: every holder must close their position first.");
+  if (d.datum.pledges > 0n) throw new Error("Collateral is still pledged: release it first.");
+  const script = meridianScript(p.dep);
+  return [
+    spend.plutus({ utxo: p.vaultUtxo, script: witness(script, p.refScripts), redeemer: { data: R.closeVault() } }),
+    mint.plutus({ script: witness(script, p.refScripts), redeemer: { data: R.manage() }, assets: { [nftName(d.datum.noteId)]: -1n } }),
+    referenceInput({ utxo: p.settingsUtxo }),
+    guard.pubKey({ keyHash: d.datum.terms.issuer }),
     validity({ from: p.validFrom }),
   ];
 }
@@ -954,25 +1049,6 @@ export function transferPositionParts(p: {
     referenceInput({ utxo: p.allowlistUtxo }),
     guard.pubKey({ keyHash: position.owner }),
   ].filter(Boolean) as PartEntry[];
-}
-
-export function closePositionParts(p: {
-  dep: Deployment;
-  vaultUtxo: UTxO;
-  positionUtxo: UTxO;
-  position: PositionDatum;
-}): PartEntry[] {
-  const script = meridianScript(p.dep);
-  return [
-    spend.plutus({ utxo: p.positionUtxo, script, redeemer: { data: R.closePosition() } }),
-    mint.plutus({
-      script,
-      redeemer: { data: R.units() },
-      assets: { [unitName(p.position.noteId)]: -p.position.units },
-    }),
-    referenceInput({ utxo: p.vaultUtxo }),
-    guard.pubKey({ keyHash: p.position.owner }),
-  ];
 }
 
 // ------------------------------------------------------------------- queries

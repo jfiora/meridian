@@ -24,9 +24,11 @@ import {
   buyParts113,
   capOf,
   claimParts113,
+  closePositionParts113,
   ctx113,
   type Ctx113,
   closeFundingParts,
+  closeVaultParts,
   createNoteParts,
   decodeAllowlist,
   depositParts,
@@ -558,6 +560,28 @@ function act(noteId: string, action: string, input?: string, quote?: { unitPrice
           validFrom: slotStart(builder, Date.now() - 60_000),
         });
       });
+    case "closePosition": {
+      let closeAmount: string | undefined;
+      return send("Close position", async () => {
+        const v = await vaultOf(noteId);
+        const [pos] = await holdingsOf(noteId, me.pkh);
+        if (!pos) throw new Error("No position to close.");
+        const built = closePositionParts113({
+          ...(await units113()), vaultUtxo: v.utxo, vault: v.datum, holding: pos.utxo, position: pos.datum,
+          ownerAddress: me.address, ...(await refs()),
+        });
+        closeAmount = built.payout > 0n ? formatAsset(built.payout) + " tUSDCx" : undefined;
+        return built.parts;
+      }, () => closeAmount);
+    }
+    case "closeVault":
+      return send("Close the note", async () => {
+        const v = await vaultOf(noteId);
+        return closeVaultParts({
+          dep, refScripts: (await units113()).refScripts, vaultUtxo: v.utxo, settingsUtxo: await findSettings(provider, dep),
+          validFrom: slotStart(builder, Date.now() - 60_000),
+        });
+      });
     case "seize":
       return send("Seize collateral (default)", async () => {
         const v = await vaultOf(noteId);
@@ -747,6 +771,7 @@ async function refresh() {
         recovery: terms.recovery,
         collateral: collateralText(pledges),
         pledged: pledges.length > 0,
+        sold,
         vaultAddress: utxo.output.address,
         isIssuer: Boolean(me.pkh) && me.pkh === terms.issuer,
         units,

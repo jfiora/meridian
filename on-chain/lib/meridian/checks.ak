@@ -75,7 +75,7 @@ pub fn vault_value_ok(
   }
 }
 
-fn own_tokens_are(
+pub fn own_tokens_are(
   value: Assets,
   own: PolicyId,
   name: AssetName,
@@ -230,7 +230,7 @@ pub fn pays_owner(
 pub fn trustee_receives(
   tx: Transaction,
   settings: ProtocolSettings,
-  pledged: Assets,
+  pledged: List<(PolicyId, AssetName, Int)>,
 ) -> Bool {
   let holds_nft = fn(v) {
     quantity_of(v, settings.treasury_policy, settings.treasury_name) == 1
@@ -243,7 +243,7 @@ pub fn trustee_receives(
   and {
     after.address == before.output.address,
     list.all(
-      assets.flatten(pledged),
+      pledged,
       fn(asset) {
         let (p, n, q) = asset
         quantity_of(after.value, p, n) - quantity_of(before.output.value, p, n) >= q
@@ -252,14 +252,33 @@ pub fn trustee_receives(
   }
 }
 
+/// The assets of a pledge other than Meridian's own tokens (its pledge token
+/// is burned when the pledge is settled).
+pub fn collateral_of(
+  value: Assets,
+  own: PolicyId,
+) -> List<(PolicyId, AssetName, Int)> {
+  list.filter(
+    assets.flatten(value),
+    fn(asset) {
+      let (p, _, _) = asset
+      p != own
+    },
+  )
+}
+
 /// Some output at exactly `to` (payment and stake credential) holds at least
-/// every asset of `value`, ADA included.
-pub fn returned_to(tx: Transaction, to: Address, value: Assets) -> Bool {
+/// every asset of `items`, ADA included.
+pub fn returned_to(
+  tx: Transaction,
+  to: Address,
+  items: List<(PolicyId, AssetName, Int)>,
+) -> Bool {
   list.any(
     tx.outputs,
     fn(o) {
       o.address == to && list.all(
-        assets.flatten(value),
+        items,
         fn(asset) {
           let (p, n, q) = asset
           quantity_of(o.value, p, n) >= q

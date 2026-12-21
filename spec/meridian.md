@@ -88,7 +88,12 @@ Value: min-ADA + exactly `units` of `units_policy ‖ 0x01 ‖ note_id`.
 ### 4.4 Pledge datum (collateral)
 
 `Pledge { note_id, pledger }` at the Meridian address, where `pledger` is the
-full `Address` (payment and stake credential) the collateral goes back to.
+full `Address` (payment and stake credential) the collateral goes back to. A
+counted pledge also holds one **pledge token** `0x02 ‖ note_id` of the Meridian
+policy, minted when the vault counts it (`CreateNote` or `AddPledge`) and burned
+when it is released or seized; the vault datum's `pledges` is the number
+outstanding, so the vault cannot close while any is (F-02). A UTxO with a
+`Pledge` datum but no token was never counted: it only goes back to its pledger.
 Value: any assets pledged (tokenized vehicles, stablecoin, ADA). Anyone may
 pledge (the issuer or a third-party guarantor); a pledge is only ever returned
 in full to its `pledger` or seized into the trustee. The off-chain builders
@@ -108,8 +113,11 @@ only write key addresses as `pledger`, so the collateral can always be received.
 | **Claim** `{vault_out, position_out}` | vault + exactly one position | Owner signs; `payout = units × (acc − snapshot) / SCALE`; vault stable `−= payout`; position continues with `snapshot = acc`; owner's key address receives `≥ payout`. |
 | **Refund** `{vault_out, position_out = -1}` | vault + exactly one position | Stage still `Funding` and `now ≥ funding_deadline` (never closed); owner signs; burns exactly the position's `units`; vault pays `units × unit_price` to the owner's key, `sold −= units`. No funds can be stuck in an abandoned raise. |
 | **Transfer** `{units, to, new_out, keep_out}` | position only | Owner signs; `0 < units ≤ position.units`; **`to` is on the allow-list**; new position `{note_id, to, units, snapshot}` (same snapshot: unclaimed revenue travels with the units); the rest, if any, stays with the owner at `keep_out`; no mint. Compliant secondary market. |
-| **Release** | exactly one pledge | Vault of `note_id` as reference input (found by its NFT); vault `Active` with `paid ≥ cap`, or still `Funding` with `now ≥ funding_deadline` (failed raise); an output at exactly the pledge's `pledger` address holds at least every asset of the pledge. No note units minted or burned. Permissionless: the collateral can only go back to whoever posted it. |
-| **Seize** | exactly one pledge | Vault as reference input is `Active`, `paid < cap` and `now ≥ recovery` (default); the trustee Smart wallet's continuing output gains at least the pledge's whole value (every asset). No note units minted or burned. Permissionless: anyone can trigger it, nobody can divert it. |
+| **AddPledge** `{vault_out, pledge_out}` | vault only | Anyone. Vault continues unchanged except `pledges + 1`; mints exactly one pledge token into a counted pledge output next to the vault (this note, key-address pledger, no reference script). |
+| **ClosePosition** `{vault_out}` | vault + exactly one holding | Stage `Active` with `paid ≥ cap`; owner signs; pays `units × (acc − snapshot) / SCALE` to the owner's key; burns exactly the holding's units; `sold −= units`. Frees the holding's min-ADA (F-02). |
+| **CloseVault** | vault only | `sold = 0`, `pledges = 0`, and `Active` with `paid ≥ cap` or `Funding` with `now ≥ funding_deadline`; issuer signs; burns the NFT. The vault's min-ADA and rounding dust go to the issuer (F-02). |
+| **Release** `{vault_out}` | exactly one pledge (+ its vault) | Vault of `note_id` spent alongside (found by its NFT), continuing with `pledges − 1` while the pledge token is burned; vault `Active` with `paid ≥ cap`, or still `Funding` with `now ≥ funding_deadline` (failed raise); an output at exactly the pledge's `pledger` address holds at least every asset of the pledge. No note units minted or burned. Permissionless: the collateral can only go back to whoever posted it. |
+| **Seize** `{vault_out}` | exactly one pledge (+ its vault) | Vault as reference input is `Active`, `paid < cap` and `now ≥ recovery` (default); the trustee Smart wallet's continuing output gains at least the pledge's whole value (every asset). No note units minted or burned. Permissionless: anyone can trigger it, nobody can divert it. |
 
 Every action fixes the exact number of `meridian` script inputs and the exact
 `meridian` mint, so no two validations can be satisfied by the same output.
