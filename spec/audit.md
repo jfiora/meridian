@@ -1,7 +1,7 @@
 # Meridian — Security review
 
 > Scope: `on-chain/validators/meridian.ak`, `on-chain/validators/meridian_units.ak`
-> and `on-chain/lib/meridian/*.ak` (preprod v6, then v7 with the F-01 fix). Reviewed against
+> and `on-chain/lib/meridian/*.ak` (preprod v6, then v7 with the F-01 fix and v8 with F-02). Reviewed against
 > the Cardano Foundation eUTxO checklist (`cardano-foundation/cardano-dev-skills`,
 > `review-contract`: 33 vulnerability classes + 5 design risks).
 > ContractsLibrary v0.2.0 (Settings, Vesting, Smart wallet, CIP-113 core) is a
@@ -14,7 +14,7 @@
 
 | Layer | What | Where | When |
 |---|---|---|---|
-| Unit and adversarial tests | 225 tests: a valid transaction per action, then one broken thing at a time; boundary positives | `validators/*.ak` | every push |
+| Unit and adversarial tests | 226 tests: a valid transaction per action, then one broken thing at a time; boundary positives | `validators/*.ak` | every push |
 | Attack catalogue | 41 attack IDs, each mapped to its tests; CI fails if an ID loses its test or a negative test is uncatalogued | [attacks.md](attacks.md), `verification/check-attacks.mjs` | every push |
 | Property test | the accumulator never pays more than deposited; rounding dust bounded | `prop_accumulator_never_overpays` | every push |
 | Formal model | Quint state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule; checks conservation, `paid ≤ cap`, units = sold, vault solvency, refunds always possible, snapshots ≤ acc and only allow-listed holders over random traces, plus reachability checks so none of it holds vacuously | `formal/meridian.qnt`, `verification/formal.mjs` | nightly |
@@ -30,6 +30,7 @@
 | Before this review | 359 | 220 | 139 | 61.3% |
 | After the new tests | 357 | 349 | 8 (all equivalent, explained) | 97.8% (100% of non-equivalent) |
 | After the F-01 fix | 360 | 352 | 8 (the same equivalents) | 97.8% (100% of non-equivalent) |
+| After the F-02 fix | 472 | 464 | 8 (the same equivalents) | 98.3% (100% of non-equivalent). The full run left one more survivor (CreateNote no longer checking where pledge tokens go); the test added for it was then checked against that mutant |
 
 The 139 survivors of the first run were real gaps: no test failed if the
 buyer's signature on `Buy`, the issuer's on `CloseFunding` or the owner's on
@@ -104,7 +105,7 @@ transfer scripts are 1,369 and 2,540 bytes.
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| F-01 | Medium | **A pledge didn't record who posted it.** `Release` let the issuer send it anywhere, so a third party (a guarantor) who posted collateral would have lost it to the issuer. | **Fixed**, deployed on preprod v7: the `Pledge` datum carries `pledger: Address`; `Release` must pay the whole pledge to exactly that address and is now permissionless (ATK-62). Tests: on-chain (guarantor, issuer theft, short return, mangled stake) and in memory through the real builders. |
+| F-01 | Medium | **A pledge didn't record who posted it.** `Release` let the issuer send it anywhere, so a third party (a guarantor) who posted collateral would have lost it to the issuer. | **Fixed**, deployed on preprod v7 (and v8): the `Pledge` datum carries `pledger: Address`; `Release` must pay the whole pledge to exactly that address and is now permissionless (ATK-62). Tests: on-chain (guarantor, issuer theft, short return, mangled stake) and in memory through the real builders. |
 | F-02 | Low | **Value stayed locked after the note ended.** No action closed a repaid note: the vault kept its NFT, ~2 ADA and rounding dust, and each holding its min-ADA (units could only be burned by `Refund` during `Funding`). | **Fixed**, deployed on preprod v8: `ClosePosition` (after repayment: pay what is owed, burn the units, free the holding's min-ADA) and `CloseVault` (no units and no pledges left: burn the NFT, the vault's min-ADA and dust go to the issuer). Pledges are counted with a pledge token so a vault can never close while it backs collateral (ATK-63..65, 70, 71). |
 | F-03 | Low (operational) | **One vault per note serialises activity.** Concurrent buys or claims on the same note compete for the vault UTxO, and the losers must rebuild. | Accepted for the pilot. Mitigation: off-chain retry with fresh UTxOs; later, batching or a claim queue. |
 | F-04 | Low | **The allow-list grows `Buy`'s cost linearly.** | Accepted: capped by min-UTxO and admin rotation. Spec §8 has the scaling plan (MPF root or linked list). |

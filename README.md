@@ -254,9 +254,9 @@ sequence of actions.
 
 | Layer | What it checks | Where | Runs |
 |---|---|---|---|
-| **Adversarial tests** | 225 on-chain tests. Each action has a valid transaction; the negative tests break exactly one thing in it (signature, amount, address, datum field, mint, time bound, extra input) and must be rejected. Positive tests sit exactly on each boundary (`>=` vs `>`) | `on-chain/validators/*.ak` | every push |
+| **Adversarial tests** | 226 on-chain tests. Each action has a valid transaction; the negative tests break exactly one thing in it (signature, amount, address, datum field, mint, time bound, extra input) and must be rejected. Positive tests sit exactly on each boundary (`>=` vs `>`) | `on-chain/validators/*.ak` | every push |
 | **Attack catalogue** | 41 attacks (forged notes, double satisfaction, withdraw-zero, datum hijacking, fee evasion, junk tokens, time-range abuse, collateral theft…), each mapped to the rule that stops it and its tests. CI fails if an attack loses its test or a negative test is uncatalogued | [`spec/attacks.md`](spec/attacks.md) · `verification/check-attacks.mjs` | every push |
-| **Mutation testing** | Every comparison, boolean, condition, ±1 bound and arithmetic operator in the validator logic is flipped one at a time (360 mutants); the test suite must reject each. **352 killed, 8 equivalent** (each explained in `allow.txt`): every mutant that can be distinguished is caught. Started at 61.3% | `verification/mutate.mjs` · `verification/allow.txt` | nightly |
+| **Mutation testing** | Every comparison, boolean, condition, ±1 bound and arithmetic operator in the validator logic is flipped one at a time (472 mutants); the test suite must reject each. **464 killed, 8 equivalent** (each explained in `allow.txt`): every mutant that can be distinguished is caught. Started at 61.3% | `verification/mutate.mjs` · `verification/allow.txt` | nightly |
 | **Formal model** | A [Quint](https://quint-lang.org) state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule. Over thousands of random traces: value is conserved, `paid ≤ cap`, units = sold, the vault can always pay what it owes, an unclosed raise can always be refunded, snapshots never pass the accumulator, only allow-listed investors hold units. Reachability checks (a repaid note, a claim, a reserve pull) prove none of this holds vacuously | `on-chain/formal/meridian.qnt` · `verification/formal.mjs` | nightly |
 | **Differential fuzzing** | The real off-chain builders against the compiled scripts. fast-check generates random notes and action sequences (buys, close, deposits, reserve pulls, claims, transfers, refunds, time passing), valid and invalid. An independent model says what must happen; the builders build it; an in-memory ledger runs the real scripts on it (inputs, validity interval, signatures, Plutus evaluation). Verdicts and the whole state (vault, holdings, reserve, treasury, every wallet) must agree, and stablecoin supply is conserved. A second suite lies to the builders (forged price, inflated accumulator, stale `paid`, no fee, reset snapshot) and checks the scripts reject it. A deliberate rounding bug in the fee is caught in the first run | `off-chain/src/differential.test.ts` · `src/testing/memory-chain.ts` | every push (20 runs), nightly (300 × 30) |
 | **Budget snapshot** | cpu/mem per action and script size, ±5%. The heaviest action (`CloseFunding`) uses ~1.17M of the 14M mem per-transaction limit | `verification/budgets.mjs` · `budgets.json` | every push |
@@ -276,14 +276,14 @@ DIFF_RUNS=300 DIFF_STEPS=30 npx vitest run src/differential.test.ts   # nightly 
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| F-01 | Medium | A pledge did not record who posted it, so `Release` let the issuer take a third-party guarantor's collateral | **Fixed**: `Pledge { note_id, pledger }`, `Release` pays the pledger. Live on preprod (v7) |
+| F-01 | Medium | A pledge did not record who posted it, so `Release` let the issuer take a third-party guarantor's collateral | **Fixed**: `Pledge { note_id, pledger }`, `Release` pays the pledger. Live on preprod (v8) |
 | F-02 | Low | After repayment the vault (NFT, ~2 ADA, rounding dust) and each holding's min-ADA stayed locked | **Fixed**: `ClosePosition` and `CloseVault`, with counted pledges so a vault never closes while it backs collateral. Live on preprod (v8) |
 | F-03 | Low | One vault UTxO per note serialises buys and claims | Accepted for the pilot |
 | F-04 | Low | `Buy` cost grows with the allow-list | Accepted; scaling plan in spec §8 |
 | F-05, F-06 | Info | Issuer picks the vault's stake credential; rounding dust stayed in the vault | F-05 accepted; F-06 resolved by F-02 |
 
-The F-01 fix changed the Meridian validator (new script hash); it is deployed on
-preprod as v7, the addresses below.
+The F-01 and F-02 fixes changed the Meridian validator (new script hash); it is
+deployed on preprod as v8, the addresses below.
 
 ---
 
@@ -324,7 +324,7 @@ just build   # on-chain + off-chain
 just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a fresh Yaci devnet
 ```
 
-- **On-chain: 225 tests.** 211 for the Meridian validator (happy paths for every action and
+- **On-chain: 226 tests.** 212 for the Meridian validator (happy paths for every action and
   adversarial cases: forged notes, wrong or extra units, double satisfaction, unsigned
   claims, cap overflow, junk tokens, foreign reserves, non-allow-listed buyers, forged
   allow-lists, buys and closes after the deadline, refund abuse, early collateral release,
@@ -395,45 +395,49 @@ self-serve KYC.
 
 | | |
 |---|---|
-| Meridian script hash = **note NFT policy id** | `107a60bb730e16652ef70f2b54fda54e4a6af80c0425be136f30a1e1` |
-| Meridian address (vaults & collateral pledges) | `addr_test1wqg85c9mwv8pvefw7u8jk48a548y56hcpszzt0snduc2rcg4cm2jl` |
+| Meridian script hash = **note NFT policy id** | `34e5ced753c338a42426692b060a33f692ae6257ed21f47b06dc962e` |
+| Meridian address (vaults & collateral pledges) | `addr_test1wq6wtnkh20pn3fpyye5jkps2x0mf9tnz2lkjrarmqmwfvtsvlxw8w` |
 | Vesting script hash (ContractsLibrary v0.2.0) | `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
-| Settings policy id / token name | `2935410b06bb0ff089f3d805d72b9fb367fb297c0956ab1b5b1a9d1b` / `73657474696e6773` |
-| Settings address | `addr_test1wq5n2sgtq6asluyf70vqt4etn7ek07ef0sy4d2cmtvdf6xc4vweah` |
-| Treasury / trustee (Smart wallet) policy id / token name | `4ed934aaf739fa6ff1440b914bb6a62c47c093c88de736c15d4a6df8` / `7472656173757279` |
-| Treasury / trustee address | `addr_test1wp8djd927uul5ml3gs9ezjak5cky0synezx7wdkpt49xm7qa8qqks` |
-| Investor allow-list (Settings) policy id / token name | `eab42bda4ae13684ff3522cb37f89fa391130d36413fee6e432c9d41` / `73657474696e6773` |
-| Investor allow-list address | `addr_test1wr4tg276ftsndp8lx53vkdlcn73ezycdxeqnlmnwgvkf6sgfj2m2z` |
-| **Note units policy id (CIP-113 programmable token)** | `63debef18a86222657c4ad8cadc67a167cc6cc7c9e787bcb1728bbe1` |
-| CIP-113 Programmable Logic Base (holdings) | `2c6956b2f9e06a67b1dc51ea58b63ee5bf358efa9d5a618290308421` |
-| CIP-113 registry node policy | `96ed9b45e1ab6edff3e4259a365b4df47225208073b238e1ce287eca` |
-| CIP-113 protocol params policy | `69dde7333d9e4d7b45a267449dafb03140a916f03520eaa885726817` |
-| Meridian units issuance / transfer logic | `c3d7b8a2079292349a3ae00b1da254ffb2869ab38c10ada0a0b16820` / `22f34d73aba4a74bae7624ecbe5c7cc3208435412609f1ac183d6faf` |
+| Settings policy id / token name | `68edafe3d1cb59c979ab76281913860820a9605f72af631cf5673136` / `73657474696e6773` |
+| Settings address | `addr_test1wp5wmtlr6894njte4dmzsxgnscyzp2tqtae27ccu74nnzdsmsquv4` |
+| Treasury / trustee (Smart wallet) policy id / token name | `84688ac755706ea6026e36fda4e7190eee0217b49e56f0e0f9efd2f2` / `7472656173757279` |
+| Treasury / trustee address | `addr_test1wzzx3zk824cxafszdcm0mf88ry8wuqshkj09du8ql8ha9uspe63l8` |
+| Investor allow-list (Settings) policy id / token name | `2345378235daebbc504ddd7c0be6dd6b0f55cca9b21d3a1e25920b46` / `73657474696e6773` |
+| Investor allow-list address | `addr_test1wq352duzxhdwh0zsfhwhczlxm44s74wv4xep6ws7ykfqk3saztppm` |
+| **Note units policy id (CIP-113 programmable token)** | `7333b314b89fd916dd03c08bb4403891f0c039788ebeaf9fe39d57cb` |
+| CIP-113 Programmable Logic Base (holdings) | `2a5673bdc97111cb77ac2f4597fbb2e9729388036b48a39cb92fb8f1` |
+| CIP-113 registry node policy | `6f4e1ecce22b995c3b2c79df0e4c4e3de6c549a15d50f98c1812ba4e` |
+| CIP-113 protocol params policy | `f972529077fa8b30bc65e2be97dd61a37c4e0abf4f6d0744713b389e` |
+| Meridian units issuance / transfer logic | `8ad88de40a1721c62cecdb0ce054498e5e13337758ac3e937058dbee` / `4c22e059223550060899ef976b4ef0cc33027dfb61f8edb2486ea5e5` |
 | Fees | issue 150 bps (½ at close, ½ at repayment) · payout 50 bps |
 | Test USDCx policy id (demo) | `2495f84e83f9194282688bcd1293197c40dbd962cdbb85e340ed3e2d` |
 
 Full deployment record: [`off-chain/deployment.preprod.json`](off-chain/deployment.preprod.json)
 (regenerate this table with `npx tsx src/ids.ts preprod`).
 
-Demo note on preprod: `d528317d59a2bc8d01f9253537d064d40bad5df5777df35a31485b66` ("Acme Route Optimizer"; company profile in the creation tx metadata):
+Demo note on preprod: `c2a65c06a212485ef371f563238b874fd25f99e1cce205fe35d1b107` ("Acme Route Optimizer"; company profile in the creation tx metadata):
 
-- [Issuer creates note d528317d59a2… pledging 2 tokenized trucks as collateral](https://preprod.cardanoscan.io/transaction/b633b30e28a23341988058cd4fee3f948cbf35377694db3edc533f0e4311d859)
-- [Alice buys 1000 units (100,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/bb49701167c8d66af9740dd683e42c285ca2d2b4b3ba913324c4771876810f85)
-- [Bob buys 1500 units (150,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/6199939857bd6c4ca75c5b60778230055877932531e997bcd0c2d2553ff37889)
-- [Issuer closes the raise: $250k in, 7.5% reserve → Vesting, 0.75% fee → treasury](https://preprod.cardanoscan.io/transaction/44b07adaa0d714b2f85a757c36b6f9cccdd3c1cdf40e413fe4f8f4e1d3074125)
-- [Month 1 revenue: 12% of $250k MRR = 30,000 USDCx into the vault](https://preprod.cardanoscan.io/transaction/acc3e8b0e9f94b1e3c6bf38aaab3821fe7e48cff84d25139956bfa681f7dd0c2)
-- [Alice claims](https://preprod.cardanoscan.io/transaction/b9a4ab2d29330706438a2c4f0cb8f007a1903079e6260a0ab65cd0dcb7c7295e)
-- [Bob claims](https://preprod.cardanoscan.io/transaction/8763c4f68297f36f64d0cc22e9bc5d0da776a5e4b268b0608854a3938e99a0d0)
-- [Anyone streams the vested reserve into the vault](https://preprod.cardanoscan.io/transaction/9bf7032c9b1f3bd70699133b4affb16638d5a25c9157a9f8af6cce8d8e192e71)
-- [Bob sells 500 units to Alice (both KYC'd; the transfer logic checks the allow-list)](https://preprod.cardanoscan.io/transaction/87c007f4d52254f69f13593dd60dacbd6b3f6e6471c1293bc958e148c9209636)
+- [Issuer creates note c2a65c06a212… pledging 2 tokenized trucks as collateral](https://preprod.cardanoscan.io/transaction/b2664025ff83961e29b36bd167d3b2e6f10c26ad6d5f65fd0fc2c8717d99a74f)
+- [Alice buys 1000 units (100,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/e5f74d41f50021fc39460675f7c0d5c9543c616eb6b7f583b54781e925d06291)
+- [Bob buys 1500 units (150,000 USDCx), minted as CIP-113 tokens](https://preprod.cardanoscan.io/transaction/0563c9b22f7236a3f880d46203f3367b956ab55c05eaa47ff31627f7ba78b108)
+- [Issuer closes the raise: $250k in, 7.5% reserve → Vesting, 0.75% fee → treasury](https://preprod.cardanoscan.io/transaction/57dfbe7bfc4d1c7d7fc5d8ca52dd398be94ee5a16cf2e99d245e89dde095c8c9)
+- [Month 1 revenue: 12% of $250k MRR = 30,000 USDCx into the vault](https://preprod.cardanoscan.io/transaction/2a0d0b2f4ec74d643a2154e9f240958e6ccb860a4c17c05ed1cb778539489aa3)
+- [Alice claims](https://preprod.cardanoscan.io/transaction/16596346cae67a63d1c5d3fd0d2a6c03b2889547760d3f4ddffc19da0f636f7d)
+- [Bob claims](https://preprod.cardanoscan.io/transaction/d2b6d4f1a0fcd77e55c24f2dff4869d690b3cb8e4f83d7e547dd93331b2c1f84)
+- [Anyone streams the vested reserve into the vault](https://preprod.cardanoscan.io/transaction/4b40dcda1b00896b4bfa407db9760f1bd1d720f89d1b74dd79b08b24c5813959)
+- [Bob sells 500 units to Alice (both KYC'd; the transfer logic checks the allow-list)](https://preprod.cardanoscan.io/transaction/95c3aa17a3e567c082b4631362e7bd1b7bb8573ae392bd7da2d41849f11f8675)
 
-`npx tsx src/company.ts d528317d59a2` reads the profile back from chain.
+`npx tsx src/company.ts c2a65c06a212` reads the profile back from chain.
 
-F-01 on preprod (a guarantor's collateral goes back to the guarantor): note
-`2c1a05706bbed238bb06d5dd8feec0876dd363f4cf2000b5458090e2`, whose raise was left to fail.
+F-01 and F-02 on preprod, a whole note from creation to an empty chain: note
+`b233324f3f01e97fc94164dd10d5bcc6c292631aa9219b830955522a`, backed by a guarantor.
 
-- [Bob pledges 5,000 USDCx as guarantor](https://preprod.cardanoscan.io/transaction/faffa0901d54cb4e53f2b22813c22da50a2e3c433a50b769ca8c854228a598e4)
-- [The issuer triggers `Release`; the scripts only let it pay Bob, who gets his 5,000 USDCx back](https://preprod.cardanoscan.io/transaction/577d51c8dff4fd87b7994af7902f2893938b05af4d2fe7b955c71edbd28341c3)
+- [The issuer creates the note](https://preprod.cardanoscan.io/transaction/43b490bbca1fcc59921aecceec1a39714eeed65bf48e88627167861eef4cfeea)
+- [Bob pledges 2,000 USDCx as guarantor; the vault counts the pledge](https://preprod.cardanoscan.io/transaction/7d27b6e134a7082835e55cf0f38c36992a698ecc231ce2b8659c013dd27ef750)
+- [Alice buys 10 units](https://preprod.cardanoscan.io/transaction/d9ec7b93bf1ff0e85b6114db784b2048ee7b67031104fd1ef472f16863cdec4c) · [the issuer closes the raise](https://preprod.cardanoscan.io/transaction/5e201bbdc397adc01a0980927428db2a6011733d73968ecddc635c475d23768b) · [and repays it in full, to the 1.10x cap](https://preprod.cardanoscan.io/transaction/01772f42cce0f8633c5a1d15707b5e61ec26166226eed4f03340fec3c71751bf)
+- [Alice collects what is owed and closes her position: units burned, deposit freed](https://preprod.cardanoscan.io/transaction/d632b34fa108fef71e66bc21b4ffb6f2a977cc9013ab6629443043bed58effa7)
+- [The pledge goes back to Bob (the scripts only let it reach him); the vault counts it out](https://preprod.cardanoscan.io/transaction/60c02e0de224149cd18a0e41d164a8e057c05798f9f36dda276bcedc75a0f72a)
+- [The issuer closes the empty vault: NFT burned, its ADA back](https://preprod.cardanoscan.io/transaction/67beca5ccee5a8d3cf4e52e7dd7f4278013a8ea51f0558f2ffd7813ab511806d)
 
 ---
 
