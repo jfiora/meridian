@@ -257,6 +257,7 @@ sequence of actions.
 | **Attack catalogue** | 35 attacks (forged notes, double satisfaction, withdraw-zero, datum hijacking, fee evasion, junk tokens, time-range abuse, collateral theft…), each mapped to the rule that stops it and its tests. CI fails if an attack loses its test or a negative test is uncatalogued | [`spec/attacks.md`](spec/attacks.md) · `verification/check-attacks.mjs` | every push |
 | **Mutation testing** | Every comparison, boolean, condition, ±1 bound and arithmetic operator in the validator logic is flipped one at a time (357 mutants); the test suite must reject each. **349 killed, 8 equivalent** (each explained in `allow.txt`): every mutant that can be distinguished is caught. Started at 61.3% | `verification/mutate.mjs` · `verification/allow.txt` | nightly |
 | **Formal model** | A [Quint](https://quint-lang.org) state machine of a note (vault, reserve, treasury, investors), each action guarded like its validator rule. Over thousands of random traces: value is conserved, `paid ≤ cap`, units = sold, the vault can always pay what it owes, an unclosed raise can always be refunded, snapshots never pass the accumulator, only allow-listed investors hold units. Reachability checks (a repaid note, a claim, a reserve pull) prove none of this holds vacuously | `on-chain/formal/meridian.qnt` · `verification/formal.mjs` | nightly |
+| **Differential fuzzing** | The real off-chain builders against the compiled scripts. fast-check generates random notes and action sequences (buys, close, deposits, reserve pulls, claims, transfers, refunds, time passing), valid and invalid. An independent model says what must happen; the builders build it; an in-memory ledger runs the real scripts on it (inputs, validity interval, signatures, Plutus evaluation). Verdicts and the whole state (vault, holdings, reserve, treasury, every wallet) must agree, and stablecoin supply is conserved. A second suite lies to the builders (forged price, inflated accumulator, stale `paid`, no fee, reset snapshot) and checks the scripts reject it. A deliberate rounding bug in the fee is caught in the first run | `off-chain/src/differential.test.ts` · `src/testing/memory-chain.ts` | every push (20 runs), nightly (300 × 30) |
 | **Budget snapshot** | cpu/mem per action and script size, ±5%. The heaviest action (`CloseFunding`) uses ~1.17M of the 14M mem per-transaction limit | `verification/budgets.mjs` · `budgets.json` | every push |
 | **Blueprint check** | The committed `plutus.json` matches the sources | `.github/workflows/ci.yml` | every push |
 | **Security review** | The 33 classes of the Cardano Foundation eUTxO checklist plus 5 design risks, each marked handled/partial/N/A with its tests; findings with severity and status | [`spec/audit.md`](spec/audit.md) | — |
@@ -265,6 +266,9 @@ sequence of actions.
 cd on-chain
 just verify        # tests + attack catalogue + budgets (seconds)
 just verify-deep   # Quint model + mutation testing (~40 min)
+cd ../off-chain
+npx vitest run src/differential.test.ts                 # differential fuzzing (~30 s)
+DIFF_RUNS=300 DIFF_STEPS=30 npx vitest run src/differential.test.ts   # nightly depth
 ```
 
 **Review findings** (no critical or high; details in [`spec/audit.md`](spec/audit.md)):
@@ -327,6 +331,9 @@ just test    # Aiken tests, off-chain unit tests, then a full-lifecycle e2e on a
   property test of the accumulator (never overpays, dust < 3 base units), plus the
   mutation-driven tests (`m_*`, see [Verification](#verification)); 14 for the CIP-113
   issuance and transfer logic.
+- **Differential (in memory):** random note lifecycles built by the off-chain library and
+  run through the compiled scripts on an in-memory ledger, no devnet needed (see
+  [Verification](#verification)).
 - **E2E (devnet):** deploy the CIP-113 core and Meridian → create a note pledging two
   tokenized trucks → two investors buy (units minted as CIP-113 tokens) → close funding →
   deposit → both claim pro-rata → reserve streams into the vault → claim again → Bob sells
@@ -428,7 +435,8 @@ Demo note on preprod: `ebaf410927058d8b1a24fe086573c3429caab518b804bf83ce7c724c`
 ```
 on-chain/    Aiken: validators/meridian.ak (Meridian), validators/meridian_units.ak (CIP-113 issuance and transfer logic), lib/meridian/
              formal/ (Quint model), verification/ (mutation testing, attack checker, budgets)
-off-chain/   MeshJS: src/meridian.ts (builders and queries), src/cip113/ (CIP-113 core and units), deploy.ts, demo.ts, e2e test
+off-chain/   MeshJS: src/meridian.ts (builders and queries), src/cip113/ (CIP-113 core and units), deploy.ts, demo.ts, e2e test,
+             differential tests, src/testing/ (in-memory ledger)
 frontend/    Web app (Vite, TypeScript, CIP-30 wallets) + Vercel functions in api/ (Blockfrost proxy, testnet KYC)
 landing/     Marketing site (Vite, React, Three.js)
 mobile/      iOS investor app (Expo, React Native)
@@ -445,8 +453,7 @@ brand/       Brand kit: logos, design tokens, templates (see brand/README.md; ne
 ## Roadmap
 
 - Fix review findings F-01 (record the pledger) and F-02 (close repaid positions and vaults).
-- Differential fuzzing of the off-chain builders against the compiled scripts, and an
-  independent audit before mainnet.
+- An independent audit before mainnet.
 - Signed KYC attestations instead of the on-chain list (no size limit, instant onboarding).
 - Collateral itself as CIP-113 tokens (a tokenized fleet whose third-party logic is the
   trustee), so seizure needs no escrow UTxO.

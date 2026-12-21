@@ -27,6 +27,12 @@ jobs:
       - name: Mutation testing of the validators
         run: node verification/mutate.mjs --jobs 4 --json mutation-report.json
         working-directory: on-chain
+      - name: Differential fuzzing, deep (off-chain builders vs compiled scripts)
+        run: npm ci && npx vitest run src/differential.test.ts
+        working-directory: off-chain
+        env:
+          DIFF_RUNS: "300"
+          DIFF_STEPS: "30"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

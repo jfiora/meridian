@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "fast-check": "^3.23.2",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0",
     "vite-plugin-node-polyfills": "^0.23.0",
