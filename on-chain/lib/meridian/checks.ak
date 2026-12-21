@@ -75,19 +75,6 @@ pub fn vault_value_ok(
   }
 }
 
-/// A position value: exactly `units` of the note's unit token, plus ADA.
-pub fn position_value_ok(
-  value: Assets,
-  own: PolicyId,
-  note_id: ByteArray,
-  units: Int,
-) -> Bool {
-  and {
-    own_tokens_are(value, own, unit_name(note_id), units),
-    only_allowed_policies(value, own, own),
-  }
-}
-
 fn own_tokens_are(
   value: Assets,
   own: PolicyId,

@@ -1601,3 +1601,1067 @@ test vault_actions_not_on_a_pledge() {
     t_pledge_tx(t_active(0, 11000), [t_pledge_in(30)], [], [t_issuer], t_now),
   )
 }
+
+// ============================================================ MUTATION KILLERS
+// Each test below pins one rule that the mutation run (mutation/mutate.mjs)
+// showed no other test depended on. Negative tests are marked `fail`: the
+// transaction must be rejected, by a False or by an `expect` crash. Positive
+// tests sit exactly on a boundary (>= vs >, <= vs <).
+
+fn m_set_out(
+  tx: Transaction,
+  idx: Int,
+  f: fn(transaction.Output) -> transaction.Output,
+) -> Transaction {
+  Transaction {
+    ..tx,
+    outputs: list.indexed_map(
+      tx.outputs,
+      fn(i, o) {
+        if i == idx {
+          f(o)
+        } else {
+          o
+        }
+      },
+    ),
+  }
+}
+
+fn m_set_in(
+  tx: Transaction,
+  idx: Int,
+  f: fn(transaction.Output) -> transaction.Output,
+) -> Transaction {
+  Transaction {
+    ..tx,
+    inputs: list.indexed_map(
+      tx.inputs,
+      fn(i, inp) {
+        if i == idx {
+          Input { ..inp, output: f(inp.output) }
+        } else {
+          inp
+        }
+      },
+    ),
+  }
+}
+
+fn m_datum(o: transaction.Output, d: MeridianDatum) -> transaction.Output {
+  transaction.Output { ..o, datum: InlineDatum(d) }
+}
+
+fn m_raw_datum(o: transaction.Output, d: Data) -> transaction.Output {
+  transaction.Output { ..o, datum: InlineDatum(d) }
+}
+
+fn m_add(o: transaction.Output, v: assets.Assets) -> transaction.Output {
+  transaction.Output { ..o, value: assets.merge(o.value, v) }
+}
+
+fn m_value(o: transaction.Output, v: assets.Assets) -> transaction.Output {
+  transaction.Output { ..o, value: v }
+}
+
+fn m_addr(o: transaction.Output, a: address.Address) -> transaction.Output {
+  transaction.Output { ..o, address: a }
+}
+
+fn m_ref_script(o: transaction.Output) -> transaction.Output {
+  transaction.Output { ..o, reference_script: Some(t_own) }
+}
+
+fn m_junk() -> assets.Assets {
+  assets.from_asset(t_bob, "junk", 1)
+}
+
+/// A second UTxO locked by Meridian rides along (a pledge).
+fn m_second_script_input(tx: Transaction) -> Transaction {
+  Transaction { ..tx, inputs: list.concat(tx.inputs, [t_pledge_in(31)]) }
+}
+
+fn m_own_mint(tx: Transaction) -> Transaction {
+  Transaction {
+    ..tx,
+    mint: assets.merge(tx.mint, assets.from_asset(t_own, "x", 1)),
+  }
+}
+
+fn m_units_mint(tx: Transaction) -> Transaction {
+  Transaction {
+    ..tx,
+    mint: assets.merge(tx.mint, assets.from_asset(t_units, unit_name(t_nid), 1)),
+  }
+}
+
+fn m_signers(tx: Transaction, signers: List<ByteArray>) -> Transaction {
+  Transaction { ..tx, extra_signatories: signers }
+}
+
+fn m_vd(
+  start: Int,
+  end: Int,
+  recovery: Int,
+  locker: ByteArray,
+  total: Int,
+) -> Data {
+  let d: Data = VestingDatum {
+    beneficiary: Script(t_own),
+    locker: VerificationKey(locker),
+    vesting: [VestedAsset { policy: t_stable, name: t_stable_nm, total }],
+    start_time: start,
+    end_time: end,
+    recovery_time: recovery,
+  }
+  d
+}
+
+// ----------------------------------------------------------------- CreateNote
+
+fn m_create(terms: NoteTerms) -> (Transaction, OutputReference) {
+  let (tx, seed) = t_create_tx(1, [t_issuer], True)
+  let nid = blake2b_224(cbor.serialise(seed))
+  (
+    m_set_out(
+      tx,
+      0,
+      fn(o) {
+        m_datum(o, Vault { note_id: nid, terms, sold: 0, stage: Funding })
+      },
+    ),
+    seed,
+  )
+}
+
+fn m_create_ok(p: (Transaction, OutputReference)) -> Bool {
+  let (tx, seed) = p
+  t_mint(CreateNote { seed, vault_out: 0 }, tx)
+}
+
+fn m_create_out(f: fn(transaction.Output) -> transaction.Output) -> Bool {
+  let (tx, seed) = t_create_tx(1, [t_issuer], True)
+  m_create_ok((m_set_out(tx, 0, f), seed))
+}
+
+test m_create_accepts_terms_on_every_bound() {
+  m_create_ok(
+    m_create(
+      NoteTerms {
+        ..t_terms(),
+        unit_price: 1,
+        max_units: 1,
+        cap_bps: bps,
+        reserve_bps: 0,
+        funding_deadline: t_now + 1,
+        maturity: t_now + 1,
+        recovery: t_now + 2,
+      },
+    ),
+  )
+}
+
+test m_create_fails_free_units() fail {
+  m_create_ok(m_create(NoteTerms { ..t_terms(), unit_price: 0 }))
+}
+
+test m_create_fails_no_units() fail {
+  m_create_ok(m_create(NoteTerms { ..t_terms(), max_units: 0 }))
+}
+
+test m_create_fails_cap_below_principal() fail {
+  m_create_ok(m_create(NoteTerms { ..t_terms(), cap_bps: bps - 1 }))
+}
+
+test m_create_fails_negative_reserve() fail {
+  m_create_ok(m_create(NoteTerms { ..t_terms(), reserve_bps: -1 }))
+}
+
+test m_create_fails_full_reserve() fail {
+  m_create_ok(m_create(NoteTerms { ..t_terms(), reserve_bps: bps }))
+}
+
+test m_create_fails_deadline_now() fail {
+  m_create_ok(m_create(NoteTerms { ..t_terms(), funding_deadline: t_now }))
+}
+
+test m_create_fails_deadline_after_maturity() fail {
+  m_create_ok(m_create(NoteTerms { ..t_terms(), funding_deadline: 1000001 }))
+}
+
+test m_create_fails_recovery_at_maturity() fail {
+  m_create_ok(m_create(NoteTerms { ..t_terms(), recovery: 1000000 }))
+}
+
+test m_create_fails_vault_at_a_key() fail {
+  m_create_out(fn(o) { m_addr(o, t_key(t_issuer)) })
+}
+
+test m_create_fails_vault_with_reference_script() fail {
+  m_create_out(m_ref_script)
+}
+
+test m_create_fails_wrong_note_id() fail {
+  m_create_out(
+    fn(o) {
+      m_datum(
+        o,
+        Vault { note_id: t_nid, terms: t_terms(), sold: 0, stage: Funding },
+      )
+    },
+  )
+}
+
+test m_create_fails_presold() fail {
+  let (tx, seed) = t_create_tx(1, [t_issuer], True)
+  let nid = blake2b_224(cbor.serialise(seed))
+  m_create_ok(
+    (
+      m_set_out(
+        tx,
+        0,
+        fn(o) {
+          m_datum(
+            o,
+            Vault { note_id: nid, terms: t_terms(), sold: 1, stage: Funding },
+          )
+        },
+      ),
+      seed,
+    ),
+  )
+}
+
+test m_create_fails_born_active() fail {
+  let (tx, seed) = t_create_tx(1, [t_issuer], True)
+  let nid = blake2b_224(cbor.serialise(seed))
+  m_create_ok(
+    (
+      m_set_out(
+        tx,
+        0,
+        fn(o) {
+          m_datum(
+            o,
+            Vault {
+              note_id: nid,
+              terms: t_terms(),
+              sold: 0,
+              stage: Active { acc: 0, paid: 0, raised: 0 },
+            },
+          )
+        },
+      ),
+      seed,
+    ),
+  )
+}
+
+test m_create_fails_vault_with_stable() fail {
+  m_create_out(fn(o) { m_add(o, t_stable_v(1)) })
+}
+
+// ------------------------------------------------------------------------ Buy
+
+fn m_buy() -> Transaction {
+  t_buy_tx(10, 10000, 10, unit_name(t_nid))
+}
+
+fn m_buy_ok(tx: Transaction) -> Bool {
+  t_spend(
+    t_vault(0, Funding),
+    Buy { units: 10, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
+}
+
+test m_buy_up_to_max_units() {
+  t_spend(
+    t_vault(0, Funding),
+    Buy { units: 100, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    t_buy_tx(100, 100000, 100, unit_name(t_nid)),
+  )
+}
+
+test m_buy_up_to_the_deadline() {
+  m_buy_ok(
+    Transaction { ..m_buy(), validity_range: interval.between(t_now, 600) },
+  )
+}
+
+test m_buy_fails_without_buyer_signature() fail {
+  m_buy_ok(m_signers(m_buy(), [t_bob]))
+}
+
+test m_buy_fails_with_second_script_input() fail {
+  m_buy_ok(m_second_script_input(m_buy()))
+}
+
+test m_buy_fails_miscounting_sold() fail {
+  m_buy_ok(m_set_out(m_buy(), 0, fn(o) { m_datum(o, t_vault(9, Funding)) }))
+}
+
+test m_buy_fails_minting_own_tokens() fail {
+  m_buy_ok(m_own_mint(m_buy()))
+}
+
+test m_buy_fails_minting_extra_units_elsewhere() fail {
+  // The holding is right; one more unit is minted to someone else.
+  let tx = t_buy_tx(10, 10000, 11, unit_name(t_nid))
+  let tx = m_set_out(tx, 1, fn(o) { m_value(o, t_position_value(10)) })
+  m_buy_ok(
+    Transaction {
+      ..tx,
+      outputs: list.concat(
+        tx.outputs,
+        [t_out(t_plb_address(t_bob), t_position_value(1), transaction.NoDatum)],
+      ),
+    },
+  )
+}
+
+test m_buy_fails_position_of_another_note() fail {
+  m_buy_ok(
+    m_set_out(
+      m_buy(),
+      1,
+      fn(o) {
+        m_datum(
+          o,
+          Position { note_id: t_bob, owner: t_alice, units: 10, snapshot: 0 },
+        )
+      },
+    ),
+  )
+}
+
+test m_buy_fails_position_with_wrong_units() fail {
+  m_buy_ok(
+    m_set_out(
+      m_buy(),
+      1,
+      fn(o) {
+        m_datum(
+          o,
+          Position { note_id: t_nid, owner: t_alice, units: 9, snapshot: 0 },
+        )
+      },
+    ),
+  )
+}
+
+test m_buy_fails_position_with_snapshot() fail {
+  m_buy_ok(
+    m_set_out(
+      m_buy(),
+      1,
+      fn(o) {
+        m_datum(
+          o,
+          Position { note_id: t_nid, owner: t_alice, units: 10, snapshot: 5 },
+        )
+      },
+    ),
+  )
+}
+
+test m_buy_fails_holding_outside_the_plb() fail {
+  m_buy_ok(
+    m_set_out(
+      m_buy(),
+      1,
+      fn(o) {
+        m_addr(
+          o,
+          address.Address {
+            payment_credential: VerificationKey(t_alice),
+            stake_credential: Some(address.Inline(VerificationKey(t_alice))),
+          },
+        )
+      },
+    ),
+  )
+}
+
+test m_buy_fails_holding_with_reference_script() fail {
+  m_buy_ok(m_set_out(m_buy(), 1, m_ref_script))
+}
+
+test m_buy_fails_vault_with_second_stable_name() fail {
+  m_buy_ok(
+    m_set_out(
+      m_buy(),
+      0,
+      fn(o) { m_add(o, assets.from_asset(t_stable, "x", 1)) },
+    ),
+  )
+}
+
+test m_buy_fails_vault_without_its_nft() fail {
+  m_buy_ok(
+    m_set_out(
+      m_buy(),
+      0,
+      fn(o) { m_value(o, t_ada(2000000) |> assets.merge(t_stable_v(10000))) },
+    ),
+  )
+}
+
+// --------------------------------------------------------------- CloseFunding
+
+fn m_close() -> Transaction {
+  t_close_tx(Script(t_own), 75)
+}
+
+fn m_close_ok(tx: Transaction) -> Bool {
+  t_spend(
+    t_vault(10, Funding),
+    CloseFunding { vault_out: 0, reserve_out: 1 },
+    t_ref(0),
+    tx,
+  )
+}
+
+/// A close for any terms and units sold; the reserve output only if non-zero.
+fn m_close_for(terms: NoteTerms, sold: Int, start: Int) -> Bool {
+  let raised = sold * terms.unit_price
+  let reserve = raised * terms.reserve_bps / bps
+  let fee = raised * 150 / 20000
+  let vault_in = t_out(
+    t_script(),
+    t_vault_value(raised),
+    InlineDatum(Vault { note_id: t_nid, terms, sold, stage: Funding }),
+  )
+  let vault_out = t_out(
+    t_script(),
+    t_vault_value(0),
+    InlineDatum(
+      Vault {
+        note_id: t_nid,
+        terms,
+        sold,
+        stage: Active { acc: 0, paid: 0, raised },
+      },
+    ),
+  )
+  let reserve_outs = if reserve == 0 {
+    []
+  } else {
+    [
+      t_out(
+        reserve_address(t_vest, t_nid),
+        t_ada(2000000) |> assets.merge(t_stable_v(reserve)),
+        InlineDatum(
+          m_vd(start, terms.maturity, terms.recovery, t_issuer, reserve),
+        ),
+      ),
+    ]
+  }
+  let tx = t_tx(
+    [t_in(t_ref(0), vault_in), t_treasury_in(0)],
+    list.concat([vault_out, ..reserve_outs], [t_treasury_out(fee)]),
+    assets.zero,
+    [t_issuer],
+  )
+  t_spend(
+    Vault { note_id: t_nid, terms, sold, stage: Funding },
+    CloseFunding { vault_out: 0, reserve_out: 1 },
+    t_ref(0),
+    tx,
+  )
+}
+
+fn m_close_reserve(d: Data) -> Bool {
+  m_close_ok(m_set_out(m_close(), 1, fn(o) { m_raw_datum(o, d) }))
+}
+
+test m_close_with_a_single_unit_sold() {
+  m_close_for(t_terms(), 1, t_now)
+}
+
+test m_close_without_reserve() {
+  m_close_for(NoteTerms { ..t_terms(), reserve_bps: 0 }, 10, t_now)
+}
+
+test m_close_fails_with_nothing_sold() fail {
+  m_close_for(t_terms(), 0, t_now)
+}
+
+test m_close_fails_without_issuer_signature() fail {
+  m_close_ok(m_signers(m_close(), [t_alice]))
+}
+
+test m_close_fails_with_second_script_input() fail {
+  m_close_ok(m_second_script_input(m_close()))
+}
+
+test m_close_fails_when_vault_holds_more_than_raised() fail {
+  m_close_ok(m_set_in(m_close(), 0, fn(o) { m_add(o, t_stable_v(1)) }))
+}
+
+test m_close_fails_with_wrong_stage() fail {
+  m_close_ok(
+    m_set_out(
+      m_close(),
+      0,
+      fn(o) {
+        m_datum(o, t_vault(10, Active { acc: 1, paid: 0, raised: 10000 }))
+      },
+    ),
+  )
+}
+
+test m_close_fails_leaving_stable_in_vault() fail {
+  m_close_ok(m_set_out(m_close(), 0, fn(o) { m_add(o, t_stable_v(1)) }))
+}
+
+test m_close_fails_minting_own_tokens() fail {
+  m_close_ok(m_own_mint(m_close()))
+}
+
+test m_close_fails_minting_units() fail {
+  m_close_ok(m_units_mint(m_close()))
+}
+
+test m_close_fails_reserve_at_another_notes_address() fail {
+  m_close_ok(
+    m_set_out(m_close(), 1, fn(o) { m_addr(o, reserve_address(t_vest, t_bob)) }),
+  )
+}
+
+test m_close_fails_reserve_with_reference_script() fail {
+  m_close_ok(m_set_out(m_close(), 1, m_ref_script))
+}
+
+test m_close_fails_reserve_short() fail {
+  m_close_ok(
+    m_set_out(
+      m_close(),
+      1,
+      fn(o) { m_value(o, t_ada(2000000) |> assets.merge(t_stable_v(999))) },
+    ),
+  )
+}
+
+test m_close_fails_reserve_locked_by_someone_else() fail {
+  m_close_reserve(m_vd(t_now, 1000000, 2000000, t_alice, 1000))
+}
+
+test m_close_fails_reserve_vesting_wrong_total() fail {
+  m_close_reserve(m_vd(t_now, 1000000, 2000000, t_issuer, 999))
+}
+
+test m_close_fails_reserve_starting_in_the_past() fail {
+  m_close_reserve(m_vd(t_now - 1, 1000000, 2000000, t_issuer, 1000))
+}
+
+test m_close_reserve_starting_at_max_skew() {
+  let terms = NoteTerms { ..t_terms(), maturity: 9000000, recovery: 9500000 }
+  m_close_for(terms, 10, t_now + max_start_skew)
+}
+
+test m_close_fails_reserve_starting_past_max_skew() fail {
+  let terms = NoteTerms { ..t_terms(), maturity: 9000000, recovery: 9500000 }
+  m_close_for(terms, 10, t_now + max_start_skew + 1)
+}
+
+test m_close_fails_reserve_ending_after_maturity() fail {
+  m_close_reserve(m_vd(t_now, 1000001, 2000000, t_issuer, 1000))
+}
+
+test m_close_fails_reserve_with_other_recovery() fail {
+  m_close_reserve(m_vd(t_now, 1000000, 2000001, t_issuer, 1000))
+}
+
+test m_close_fails_reserve_empty_vesting_window() fail {
+  m_close_reserve(m_vd(1000000, 1000000, 2000000, t_issuer, 1000))
+}
+
+test m_close_fails_treasury_short_on_top_of_its_balance() fail {
+  // The treasury already held 100: gaining 74 < fee 75.
+  let tx = m_set_in(m_close(), 1, fn(o) { m_value(o, t_treasury_value(100)) })
+  m_close_ok(m_set_out(tx, 2, fn(o) { m_value(o, t_treasury_value(174)) }))
+}
+
+test m_close_fails_treasury_nft_moved_elsewhere() fail {
+  m_close_ok(m_set_out(m_close(), 2, fn(o) { m_addr(o, t_key(t_issuer)) }))
+}
+
+// -------------------------------------------------------------------- Deposit
+
+fn m_dep(in_paid: Int, amount: Int, tx: Transaction) -> Bool {
+  t_spend(
+    t_vault(10, t_active(0, in_paid)),
+    Deposit { amount, vault_out: 0 },
+    t_ref(0),
+    tx,
+  )
+}
+
+fn m_deposit() -> Transaction {
+  t_deposit_tx(0, 2000, 1990, 10, 1990 * scale / 10, False)
+}
+
+test m_deposit_of_one_needs_no_treasury() {
+  // 1 in, 0.5% fee rounds to 0: no treasury involved at all.
+  m_dep(
+    0,
+    1,
+    t_tx(
+      [t_in(t_ref(0), t_vault_out(10, t_active(0, 0), 0))],
+      [t_vault_out(10, t_active(1 * scale / 10, 1), 1)],
+      assets.zero,
+      [],
+    ),
+  )
+}
+
+test m_deposit_fails_of_zero() fail {
+  m_dep(0, 0, t_deposit_tx(0, 0, 0, 0, 0, False))
+}
+
+test m_deposit_reaching_the_cap_pays_the_tail_fee() {
+  // 1005 in: fee 5, net 1000 -> paid 11000 = cap; tail = 150 - 75 = 75.
+  m_dep(
+    10000,
+    1005,
+    t_deposit_tx(10000, 1005, 1000, 80, 1000 * scale / 10, False),
+  )
+}
+
+test m_deposit_fails_reaching_the_cap_without_tail_fee() fail {
+  m_dep(
+    10000,
+    1005,
+    t_deposit_tx(10000, 1005, 1000, 79, 1000 * scale / 10, False),
+  )
+}
+
+test m_deposit_fails_with_second_script_input() fail {
+  m_dep(0, 2000, m_second_script_input(m_deposit()))
+}
+
+test m_deposit_fails_minting_own_tokens() fail {
+  m_dep(0, 2000, m_own_mint(m_deposit()))
+}
+
+// ---------------------------------------------------------------- PullReserve
+
+fn m_pull_tx(in_paid: Int, left: Int) -> Transaction {
+  let pulled = 1000 - left
+  let tx = t_pull_tx(left, pulled, False)
+  let tx = m_set_in(
+    tx,
+    0,
+    fn(o) { m_datum(o, t_vault(10, t_active(0, in_paid))) },
+  )
+  m_set_out(
+    tx,
+    0,
+    fn(o) {
+      m_datum(
+        o,
+        t_vault(
+          10,
+          Active {
+            acc: pulled * scale / 10,
+            paid: in_paid + pulled,
+            raised: 10000,
+          },
+        ),
+      )
+    },
+  )
+}
+
+fn m_pull(in_paid: Int, tx: Transaction) -> Bool {
+  t_spend(
+    t_vault(10, t_active(0, in_paid)),
+    PullReserve { vault_out: 0 },
+    t_ref(0),
+    tx,
+  )
+}
+
+test m_pull_up_to_the_cap() {
+  m_pull(10800, m_pull_tx(10800, 800))
+}
+
+test m_pull_fails_beyond_the_cap() fail {
+  m_pull(10800, m_pull_tx(10800, 600))
+}
+
+test m_pull_fails_pulling_nothing() fail {
+  m_pull(0, m_pull_tx(0, 1000))
+}
+
+test m_pull_fails_with_second_script_input() fail {
+  m_pull(0, m_second_script_input(m_pull_tx(0, 600)))
+}
+
+test m_pull_fails_with_wrong_accumulator() fail {
+  m_pull(
+    0,
+    m_set_out(
+      m_pull_tx(0, 600),
+      0,
+      fn(o) { m_datum(o, t_vault(10, t_active(1, 400))) },
+    ),
+  )
+}
+
+test m_pull_fails_with_junk_in_vault() fail {
+  m_pull(0, m_set_out(m_pull_tx(0, 600), 0, fn(o) { m_add(o, m_junk()) }))
+}
+
+test m_pull_fails_minting_own_tokens() fail {
+  m_pull(0, m_own_mint(m_pull_tx(0, 600)))
+}
+
+test m_pull_fails_minting_units() fail {
+  m_pull(0, m_units_mint(m_pull_tx(0, 600)))
+}
+
+test m_withdraw_ignores_pull_reserve_on_other_scripts() {
+  // A PullReserve redeemer on a non-Meridian input authorizes nothing.
+  let pull: Data = PullReserve { vault_out: 0 }
+  !meridian.withdraw(
+    t_settings_pol,
+    t_settings_nm,
+    t_vest,
+    Void,
+    Script(t_own),
+    Transaction {
+      ..t_pull_tx(600, 400, False),
+      redeemers: [Pair(Spend(t_ref(30)), pull)],
+    },
+  )
+}
+
+// ---------------------------------------------------------------------- Claim
+
+fn m_claim() -> Transaction {
+  t_claim_tx(796, t_acc, False, [t_alice])
+}
+
+fn m_snapshot(tx: Transaction, snapshot: Int) -> Transaction {
+  m_set_in(
+    tx,
+    1,
+    fn(o) {
+      m_datum(
+        o,
+        Position { note_id: t_nid, owner: t_alice, units: 4, snapshot },
+      )
+    },
+  )
+}
+
+test m_claim_after_an_earlier_claim() {
+  // snapshot 1 unit of acc: 4 × (199 - 1) = 792.
+  t_claim(m_snapshot(t_claim_tx(792, t_acc, False, [t_alice]), scale))
+}
+
+test m_claim_of_nothing_needs_no_payment() {
+  let tx = m_snapshot(t_claim_tx(0, t_acc, False, [t_alice]), t_acc)
+  t_claim(Transaction { ..tx, outputs: list.take(tx.outputs, 2) })
+}
+
+test m_claim_fails_underpaying() fail {
+  t_claim(t_claim_tx(795, t_acc, False, [t_alice]))
+}
+
+test m_claim_fails_snapshot_ahead_of_acc() fail {
+  // A negative payout would push stable *into* the vault; still rejected.
+  t_claim(m_snapshot(t_claim_tx(-4, t_acc, False, [t_alice]), t_acc + scale))
+}
+
+test m_claim_fails_with_second_script_input() fail {
+  t_claim(m_second_script_input(m_claim()))
+}
+
+test m_claim_fails_position_of_another_note() fail {
+  t_claim(
+    m_set_in(
+      m_claim(),
+      1,
+      fn(o) {
+        m_datum(
+          o,
+          Position { note_id: t_bob, owner: t_alice, units: 4, snapshot: 0 },
+        )
+      },
+    ),
+  )
+}
+
+test m_claim_fails_input_holding_with_junk() fail {
+  t_claim(m_set_in(m_claim(), 1, fn(o) { m_add(o, m_junk()) }))
+}
+
+test m_claim_fails_input_holding_with_other_units() fail {
+  t_claim(m_set_in(m_claim(), 1, fn(o) { m_value(o, t_position_value(5)) }))
+}
+
+test m_claim_fails_output_holding_with_junk() fail {
+  t_claim(m_set_out(m_claim(), 1, fn(o) { m_add(o, m_junk()) }))
+}
+
+test m_claim_fails_changing_the_vault_stage() fail {
+  t_claim(
+    m_set_out(
+      m_claim(),
+      0,
+      fn(o) { m_datum(o, t_vault(10, t_active(t_acc + 1, 1990))) },
+    ),
+  )
+}
+
+test m_claim_fails_taking_ada_from_the_holding() fail {
+  t_claim(
+    m_set_out(
+      m_claim(),
+      1,
+      fn(o) {
+        m_value(
+          o,
+          t_ada(1000000)
+            |> assets.merge(assets.from_asset(t_units, unit_name(t_nid), 4)),
+        )
+      },
+    ),
+  )
+}
+
+test m_claim_fails_minting_own_tokens() fail {
+  t_claim(m_own_mint(m_claim()))
+}
+
+test m_claim_fails_minting_units() fail {
+  t_claim(m_units_mint(m_claim()))
+}
+
+test m_claim_fails_paying_someone_else() fail {
+  t_claim(m_set_out(m_claim(), 2, fn(o) { m_addr(o, t_key(t_bob)) }))
+}
+
+// --------------------------------------------------------------------- Refund
+
+fn m_refund() -> Transaction {
+  t_refund_tx(600, 4000, 4)
+}
+
+test m_refund_fails_without_owner_signature() fail {
+  t_refund(m_signers(m_refund(), [t_bob]))
+}
+
+test m_refund_fails_with_second_script_input() fail {
+  t_refund(m_second_script_input(m_refund()))
+}
+
+test m_refund_fails_position_of_another_note() fail {
+  t_refund(
+    m_set_in(
+      m_refund(),
+      1,
+      fn(o) {
+        m_datum(
+          o,
+          Position { note_id: t_bob, owner: t_alice, units: 4, snapshot: 0 },
+        )
+      },
+    ),
+  )
+}
+
+test m_refund_fails_holding_with_junk() fail {
+  t_refund(m_set_in(m_refund(), 1, fn(o) { m_add(o, m_junk()) }))
+}
+
+test m_refund_fails_miscounting_sold() fail {
+  t_refund(m_set_out(m_refund(), 0, fn(o) { m_datum(o, t_vault(7, Funding)) }))
+}
+
+test m_refund_fails_minting_own_tokens() fail {
+  t_refund(m_own_mint(m_refund()))
+}
+
+test m_refund_fails_paying_someone_else() fail {
+  t_refund(m_set_out(m_refund(), 1, fn(o) { m_addr(o, t_key(t_bob)) }))
+}
+
+test m_refund_fails_recreating_a_position() fail {
+  t_spend(
+    t_vault(10, Funding),
+    Refund { vault_out: 0, position_out: 0 },
+    t_ref(0),
+    m_refund(),
+  )
+}
+
+// ----------------------------------------------------------------- Collateral
+
+test m_release_at_the_funding_deadline() {
+  t_pledge(
+    Release,
+    t_pledge_tx(Funding, [t_pledge_in(30)], [], [t_issuer], 600),
+  )
+}
+
+test m_seize_at_recovery() {
+  t_pledge(
+    Seize,
+    t_pledge_tx(
+      t_active(0, 5000),
+      [t_pledge_in(30), t_treasury_in(0)],
+      [t_trustee_gets(t_pledge_value())],
+      [],
+      2000000,
+    ),
+  )
+}
+
+test m_pledge_fails_against_another_notes_vault_datum() fail {
+  // The vault NFT matches, but its datum names another note.
+  let tx = t_pledge_tx(
+    t_active(0, 11000),
+    [t_pledge_in(30)],
+    [],
+    [t_issuer],
+    t_now,
+  )
+  let refs = list.indexed_map(
+    tx.reference_inputs,
+    fn(i, inp) {
+      if i == 0 {
+        Input {
+          ..inp,
+          output: m_datum(
+            inp.output,
+            Vault {
+              note_id: t_bob,
+              terms: t_terms(),
+              sold: 10,
+              stage: t_active(0, 11000),
+            },
+          ),
+        }
+      } else {
+        inp
+      }
+    },
+  )
+  t_pledge(Release, Transaction { ..tx, reference_inputs: refs })
+}
+
+test m_pledge_fails_minting_own_tokens() fail {
+  t_pledge(
+    Release,
+    m_own_mint(
+      t_pledge_tx(t_active(0, 11000), [t_pledge_in(30)], [], [t_issuer], t_now),
+    ),
+  )
+}
+
+fn m_seize(trustee_in: Input, trustee_out: transaction.Output) -> Bool {
+  t_pledge(
+    Seize,
+    t_pledge_tx(
+      t_active(0, 5000),
+      [t_pledge_in(30), trustee_in],
+      [trustee_out],
+      [],
+      2000001,
+    ),
+  )
+}
+
+test m_seize_fails_trustee_nft_moved_elsewhere() fail {
+  m_seize(
+    t_treasury_in(0),
+    m_addr(t_trustee_gets(t_pledge_value()), t_key(t_issuer)),
+  )
+}
+
+test m_seize_fails_counting_what_the_trustee_already_held() fail {
+  // The trustee held 1 truck token and ends with 2: it gained 1, not 2.
+  let truck = fn(n) { assets.from_asset(t_stable, t_truck, n) }
+  m_seize(
+    t_in(
+      t_ref(60),
+      t_out(
+        address.from_script(t_treasury),
+        t_treasury_value(0) |> assets.merge(truck(1)),
+        transaction.NoDatum,
+      ),
+    ),
+    t_trustee_gets(t_ada(5000000) |> assets.merge(truck(2))),
+  )
+}
+
+test m_create_fails_with_ada_as_the_stablecoin() fail {
+  // With ADA as "stablecoin", a vault holding only its NFT would look empty.
+  let terms = NoteTerms {
+    ..t_terms(),
+    stable_policy: assets.ada_policy_id,
+    stable_name: "",
+  }
+  let (tx, seed) = m_create(terms)
+  let nid = blake2b_224(cbor.serialise(seed))
+  m_create_ok(
+    (
+      m_set_out(
+        tx,
+        0,
+        fn(o) { m_value(o, assets.from_asset(t_own, nft_name(nid), 1)) },
+      ),
+      seed,
+    ),
+  )
+}
+
+test m_buy_fails_with_negative_units() fail {
+  // Ledger values cannot be negative, but the rule must not lean on that:
+  // "buying" -5 units would burn them and pull 5000 out of the vault.
+  let tx = t_tx(
+    [t_in(t_ref(0), t_vault_out(10, Funding, 10000))],
+    [
+      t_vault_out(5, Funding, 5000),
+      t_out(
+        t_plb_address(t_alice),
+        t_position_value(-5),
+        InlineDatum(
+          Position { note_id: t_nid, owner: t_alice, units: -5, snapshot: 0 },
+        ),
+      ),
+    ],
+    assets.from_asset(t_units, unit_name(t_nid), -5),
+    [t_alice],
+  )
+  t_spend(
+    t_vault(10, Funding),
+    Buy { units: -5, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    tx,
+  )
+}
+
+test m_buy_a_single_unit() {
+  t_spend(
+    t_vault(0, Funding),
+    Buy { units: 1, vault_out: 0, position_out: 1 },
+    t_ref(0),
+    t_buy_tx(1, 1000, 1, unit_name(t_nid)),
+  )
+}
+
+test m_pull_a_single_unit_of_reserve() {
+  m_pull(0, m_pull_tx(0, 999))
+}
+
+test m_deposit_fails_skipping_a_fee_of_one() fail {
+  // 200 in: fee 1, which the treasury must still receive.
+  m_dep(0, 200, t_deposit_tx(0, 200, 199, 0, 199 * scale / 10, False))
+}

@@ -11,3 +11,18 @@ test:
 clean:
     @rm -rf build/
     @rm -f plutus.json
+
+# Fast verification (CI on every push): tests, attack catalogue, budgets.
+verify:
+    @aiken check
+    @node verification/check-attacks.mjs
+    @node verification/budgets.mjs
+
+# Deep verification (nightly): Quint model, then mutation testing (~40 min).
+verify-deep:
+    @node verification/formal.mjs --samples 20000
+    @node verification/mutate.mjs --jobs 4
+
+# Refresh the budget snapshot after an intended cost change.
+budgets-update:
+    @node verification/budgets.mjs --update
