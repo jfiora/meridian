@@ -410,7 +410,7 @@ $("create-form").addEventListener("submit", event => {
     if (!seed) throw new Error("The wallet has no UTxOs on preprod.");
     const now = Date.now();
     return createNoteParts({
-      dep,
+      dep, refScripts: (await units113()).refScripts,
       seed,
       validFrom: slotStart(builder, now - 60_000),
       terms: {
@@ -427,7 +427,7 @@ $("create-form").addEventListener("submit", event => {
         fundingDeadline: now + Math.round(num("window") * DAY),
       },
       ...(num("collateral") > 0
-        ? { collateral: { [testStablePolicy() + TEST_STABLE_NAME]: BigInt(Math.round(num("collateral") * 1e6)) } }
+        ? { collateral: { [testStablePolicy() + TEST_STABLE_NAME]: BigInt(Math.round(num("collateral") * 1e6)) }, pledger: me.address }
         : {}),
       company: {
         name: ($("c-name") as HTMLInputElement).value,
@@ -501,7 +501,7 @@ function act(noteId: string, action: string, input?: string, quote?: { unitPrice
       return send("Close funding", async () => {
         const v = await vaultOf(noteId);
         return closeFundingParts({
-          dep, vaultUtxo: v.utxo, vault: v.datum, settings: dep.settings,
+          dep, refScripts: (await units113()).refScripts, vaultUtxo: v.utxo, vault: v.datum, settings: dep.settings,
           settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
           validFrom: slotStart(builder, Date.now() - 60_000),
         });
@@ -511,7 +511,7 @@ function act(noteId: string, action: string, input?: string, quote?: { unitPrice
         const amount = BigInt(Math.round(Number(input ?? "0") * 1e6));
         const v = await vaultOf(noteId);
         return depositParts({
-          dep, vaultUtxo: v.utxo, vault: v.datum, amount, settings: dep.settings,
+          dep, refScripts: (await units113()).refScripts, vaultUtxo: v.utxo, vault: v.datum, amount, settings: dep.settings,
           settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
         });
       });
@@ -554,8 +554,8 @@ function act(noteId: string, action: string, input?: string, quote?: { unitPrice
         const [pledge] = await findPledges(provider, dep, noteId);
         if (!pledge) throw new Error("No collateral pledged.");
         return releaseParts({
-          dep, pledgeUtxo: pledge, vaultUtxo: v.utxo, vault: v.datum, settingsUtxo: await findSettings(provider, dep),
-          issuerAddress: me.address, validFrom: slotStart(builder, Date.now() - 60_000),
+          dep, refScripts: (await units113()).refScripts, pledgeUtxo: pledge, vaultUtxo: v.utxo, settingsUtxo: await findSettings(provider, dep),
+          validFrom: slotStart(builder, Date.now() - 60_000),
         });
       });
     case "seize":
@@ -564,7 +564,7 @@ function act(noteId: string, action: string, input?: string, quote?: { unitPrice
         const [pledge] = await findPledges(provider, dep, noteId);
         if (!pledge) throw new Error("No collateral pledged.");
         return seizeParts({
-          dep, pledgeUtxo: pledge, vaultUtxo: v.utxo, settingsUtxo: await findSettings(provider, dep),
+          dep, refScripts: (await units113()).refScripts, pledgeUtxo: pledge, vaultUtxo: v.utxo, settingsUtxo: await findSettings(provider, dep),
           treasuryUtxo: await findTreasury(provider, dep), validFrom: slotStart(builder, Date.now() - 60_000),
         });
       });
@@ -573,7 +573,7 @@ function act(noteId: string, action: string, input?: string, quote?: { unitPrice
         const v = await vaultOf(noteId);
         const reserve = await findReserve(provider, dep, noteId);
         if (!reserve) throw new Error("No reserve left.");
-        return pullReserveParts({ dep, vaultUtxo: v.utxo, vault: v.datum, vestingUtxo: reserve, settingsUtxo: await findSettings(provider, dep), validFrom: slotStart(builder, Date.now() - 60_000) }).parts;
+        return pullReserveParts({ dep, refScripts: (await units113()).refScripts, vaultUtxo: v.utxo, vault: v.datum, vestingUtxo: reserve, settingsUtxo: await findSettings(provider, dep), validFrom: slotStart(builder, Date.now() - 60_000) }).parts;
       });
   }
 }

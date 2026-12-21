@@ -146,11 +146,12 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
       fundingDeadline: now + 100_000,
     };
     const { parts: createParts, noteId } = createNoteParts({
-      dep,
+      dep, refScripts: c.refScripts,
       seed: await seedOf(issuer.ctx),
       terms,
       validFrom: slotStart(builder, now - 30_000),
       collateral: { [truck]: 2n },
+      pledger: issuer.address,
       company: {
         name: "Acme Route Optimizer",
         sector: "B2B SaaS · Logistics",
@@ -172,7 +173,7 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
     // ---- close funding: 1,000 reserve into vesting, 75 fee to the treasury
     const issuerBefore = await stableOf(provider, issuer.address, stable);
     await run(issuer.ctx, closeFundingParts({
-      dep,
+      dep, refScripts: c.refScripts,
       vaultUtxo: vault.utxo,
       vault: vault.datum,
       settings: dep.settings,
@@ -188,7 +189,7 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
     // ---- revenue: 2,000 deposited, 10 fee, 1,990 to holders
     vault = await findVault(provider, dep, noteId);
     await run(issuer.ctx, depositParts({
-      dep,
+      dep, refScripts: c.refScripts,
       vaultUtxo: vault.utxo,
       vault: vault.datum,
       amount: 2_000n,
@@ -215,7 +216,7 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
     await wait(5_000);
     vault = await findVault(provider, dep, noteId);
     const { parts: pullParts, pulled } = pullReserveParts({
-      dep,
+      dep, refScripts: c.refScripts,
       vaultUtxo: vault.utxo,
       vault: vault.datum,
       vestingUtxo: (await findReserve(provider, dep, noteId))!,
@@ -255,7 +256,7 @@ async function stableOf(provider: YaciProvider, address: string, unit: string): 
     const [pledge] = await findPledges(provider, dep, noteId);
     expect(pledge, "the trucks are pledged with the note").toBeDefined();
     await run(bob.ctx, seizeParts({
-      dep, pledgeUtxo: pledge, vaultUtxo: (await findVault(provider, dep, noteId)).utxo,
+      dep, refScripts: c.refScripts, pledgeUtxo: pledge, vaultUtxo: (await findVault(provider, dep, noteId)).utxo,
       settingsUtxo: await findSettings(provider, dep), treasuryUtxo: await findTreasury(provider, dep),
       validFrom: slotStart(builder, terms.recovery + 1_000),
     }));
@@ -295,6 +296,7 @@ async function compliance(
       capBps: 11_000n, reserveBps: 0n, fundingDeadline: now + 90_000, maturity: now + 120_000, recovery: now + 240_000,
     },
     collateral: { lovelace: 7_000_000n },
+    pledger: await issuer.ctx.wallet.getChangeAddress(),
   });
   await run(issuer.ctx, parts);
 
@@ -327,8 +329,8 @@ async function compliance(
   const [pledge] = await findPledges(provider, dep, noteId);
   const fv = await findVault(provider, dep, noteId);
   await run(issuer.ctx, releaseParts({
-    dep, pledgeUtxo: pledge, vaultUtxo: fv.utxo, vault: fv.datum, settingsUtxo: await findSettings(provider, dep),
-    issuerAddress: await issuer.ctx.wallet.getChangeAddress(), validFrom: slotStart(builder, deadline + 1_000),
+    dep, refScripts: x.c.refScripts, pledgeUtxo: pledge, vaultUtxo: fv.utxo, settingsUtxo: await findSettings(provider, dep),
+    validFrom: slotStart(builder, deadline + 1_000),
   }));
   expect(await findPledges(provider, dep, noteId)).toHaveLength(0);
   expect(await balance()).toBe(beforeRefund + 3_000n);

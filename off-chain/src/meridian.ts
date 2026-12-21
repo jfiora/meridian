@@ -7,6 +7,7 @@
 
 import {
   applyParamsToScript,
+  deserializeAddress,
   deserializeDatum,
   guard,
   metadata,
@@ -19,7 +20,10 @@ import {
   type PlutusScript,
   referenceInput,
   resolveNativeScriptHash,
+  pubKeyAddress,
   resolveScriptHash,
+  scriptAddress,
+  serializeAddressObj,
   serializePlutusScript,
   spend,
   type UTxO,
@@ -187,6 +191,41 @@ export const R = {
 
 // ------------------------------------------------------------------ decoders
 
+/** An on-chain `Address`, as credential hashes (network-free). */
+export type AddressParts = {
+  payment: { kind: "key" | "script"; hash: string };
+  stake?: { kind: "key" | "script"; hash: string };
+};
+
+/** Collateral for a note and who gets it back (F-01: any pledger, not only the issuer). */
+export type PledgeDatum = { noteId: string; pledger: AddressParts };
+
+function decodeAddress(d: PD): AddressParts {
+  const [pay, stake] = d.fields!;
+  const cred = (c: PD) => ({ kind: con(c) === 0 ? ("key" as const) : ("script" as const), hash: bytes(c.fields![0]) });
+  // stake: Option<Referenced<Credential>>; only Inline credentials are produced here.
+  const inner = con(stake) === 0 ? stake.fields![0] : undefined;
+  return { payment: cred(pay), stake: inner && con(inner) === 0 ? cred(inner.fields![0]) : undefined };
+}
+
+/** Bech32 of an `AddressParts` on `networkId`. */
+export function addressOfParts(a: AddressParts, networkId: 0 | 1): string {
+  const make = a.payment.kind === "key" ? pubKeyAddress : scriptAddress;
+  return serializeAddressObj(make(a.payment.hash, a.stake?.hash, a.stake?.kind === "script"), networkId);
+}
+
+/** A bech32 address as on-chain `Address` data. */
+export function addressToData(bech32: string): Data {
+  const a = deserializeAddress(bech32);
+  const pay = a.pubKeyHash ? mConStr0([a.pubKeyHash]) : mConStr1([a.scriptHash]);
+  const stake = a.stakeCredentialHash
+    ? some(mConStr0([mConStr0([a.stakeCredentialHash])]))
+    : a.stakeScriptCredentialHash
+      ? some(mConStr0([mConStr1([a.stakeScriptCredentialHash])]))
+      : none;
+  return mConStr0([pay, stake]);
+}
+
 type PD = { constructor?: number | bigint; fields?: PD[]; bytes?: string; int?: number | bigint; list?: PD[] };
 const int = (d: PD) => BigInt(d.int as number | bigint);
 const bytes = (d: PD) => d.bytes as string;
@@ -219,10 +258,10 @@ export function decodeMeridianDatum(
 ):
   | { kind: "vault"; datum: VaultDatum }
   | { kind: "position"; datum: PositionDatum }
-  | { kind: "pledge"; datum: { noteId: string } } {
+  | { kind: "pledge"; datum: PledgeDatum } {
   const d = deserializeDatum<PD>(cbor);
   const f = d.fields!;
-  if (con(d) === 2) return { kind: "pledge", datum: { noteId: bytes(f[0]) } };
+  if (con(d) === 2) return { kind: "pledge", datum: { noteId: bytes(f[0]), pledger: decodeAddress(f[1]) } };
   if (con(d) === 0) {
     return {
       kind: "vault",
@@ -334,6 +373,17 @@ export function reserveAddress(dep: Pick<Deployment, "networkId">, noteId: strin
   return serializePlutusScript(vestingScript(), noteId, dep.networkId, true).address;
 }
 
+/**
+ * A Plutus script for a builder part: by reference when a reference-script
+ * UTxO for it is given (keeps txs under the 16 KiB limit), attached otherwise.
+ */
+export type RefScripts = Record<string, UTxO>;
+function witness(script: PlutusScript, refScripts?: RefScripts): PlutusScript {
+  const hash = scriptHashOf(script);
+  const ref = refScripts?.[hash];
+  return (ref ? { reference: ref, scriptHash: hash, version: "V3" } : script) as unknown as PlutusScript;
+}
+
 export function meridianAddress(dep: Deployment): string {
   return serializePlutusScript(meridianScript(dep), undefined, dep.networkId).address;
 }
@@ -419,7 +469,12 @@ export function createNoteParts(p: {
   company?: Company;
   /** Collateral pledged with the note (e.g. tokenized vehicles), released on repayment. */
   collateral?: Record<string, bigint>;
+  /** Where released collateral goes back to (the issuer's address). Required with `collateral`. */
+  pledger?: string;
+  /** Reference-script UTxOs by script hash (`ctx113(...).refScripts`). */
+  refScripts?: RefScripts;
 }): { parts: PartEntry[]; noteId: string } {
+  if (p.collateral && !p.pledger) throw new Error("Collateral needs a pledger address to be released to.");
   const script = meridianScript(p.dep);
   const policy = scriptHashOf(script);
   const noteId = noteIdOf(outRef(p.seed));
@@ -429,7 +484,7 @@ export function createNoteParts(p: {
     parts: [
       spend.pubKey({ utxo: p.seed }),
       mint.plutus({
-        script,
+        script: witness(script, p.refScripts),
         redeemer: { data: (tx) => R.createNote(outRef(p.seed), tx.output("vault")) },
         assets: { [nftName(noteId)]: 1n },
       }),
@@ -439,7 +494,7 @@ export function createNoteParts(p: {
         value: { lovelace: VAULT_LOVELACE, [policy + nftName(noteId)]: 1n },
         datum: { type: "inline", data: vaultToData(vault) },
       }),
-      p.collateral && pledgeOutput(p.dep, noteId, p.collateral),
+      p.collateral && pledgeOutput(p.dep, noteId, p.collateral, p.pledger!),
       guard.pubKey({ keyHash: p.terms.issuer }),
       validity({ from: p.validFrom }),
       p.company &&
@@ -463,21 +518,28 @@ export function createNoteParts(p: {
 
 const PLEDGE_LOVELACE = 3_000_000n;
 
-export const pledgeToData = (noteId: string): Data => mConStr(2, [noteId]);
+/** `Pledge { note_id, pledger }`: the collateral goes back to `pledger` (bech32) on release. */
+export const pledgeToData = (noteId: string, pledger: string): Data => mConStr(2, [noteId, addressToData(pledger)]);
 
-function pledgeOutput(dep: Deployment, noteId: string, assets: Record<string, bigint>): PartEntry {
+function pledgeOutput(dep: Deployment, noteId: string, assets: Record<string, bigint>, pledger: string): PartEntry {
+  const d = deserializeAddress(pledger);
+  if (!d.pubKeyHash) throw new Error("Pledge collateral from a key address: a script address may not be able to receive it back.");
   const lovelace = (assets.lovelace ?? 0n) > PLEDGE_LOVELACE ? assets.lovelace : PLEDGE_LOVELACE;
   return output({
     label: "pledge",
     address: meridianAddress(dep),
     value: { ...assets, lovelace },
-    datum: { type: "inline", data: pledgeToData(noteId) },
+    datum: { type: "inline", data: pledgeToData(noteId, pledger) },
   });
 }
 
-/** Pledge (more) collateral for a note; anyone may add, only the issuer gets it back. */
-export function pledgeParts(p: { dep: Deployment; noteId: string; assets: Record<string, bigint> }): PartEntry[] {
-  return [pledgeOutput(p.dep, p.noteId, p.assets)];
+/**
+ * Pledge (more) collateral for a note. Anyone may pledge (the issuer or a
+ * guarantor); it goes back to `pledger` (their address) once the note is
+ * repaid or its raise failed, or to the trustee on default.
+ */
+export function pledgeParts(p: { dep: Deployment; noteId: string; assets: Record<string, bigint>; pledger: string }): PartEntry[] {
+  return [pledgeOutput(p.dep, p.noteId, p.assets, p.pledger)];
 }
 
 /** Pledge UTxOs of a note at the Meridian address. */
@@ -493,22 +555,26 @@ export async function findPledges(fetcher: Fetcher, dep: Deployment, noteId: str
   });
 }
 
-/** Issuer takes the collateral back: the cap is repaid, or the raise failed. */
+/**
+ * The collateral goes back to whoever pledged it: the cap is repaid, or the
+ * raise failed. Anyone may submit it; the scripts only let it reach the pledger.
+ */
 export function releaseParts(p: {
   dep: Deployment;
   pledgeUtxo: UTxO;
   vaultUtxo: UTxO;
-  vault: VaultDatum;
   settingsUtxo: UTxO;
-  issuerAddress: string;
   validFrom: number;
+  /** Reference-script UTxOs by script hash (`ctx113(...).refScripts`). */
+  refScripts?: RefScripts;
 }): PartEntry[] {
+  const d = decodeMeridianDatum(p.pledgeUtxo.output.plutusData!);
+  if (d.kind !== "pledge") throw new Error("Not a pledge.");
   return [
-    spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.release() } }),
+    spend.plutus({ utxo: p.pledgeUtxo, script: witness(meridianScript(p.dep), p.refScripts), redeemer: { data: R.release() } }),
     referenceInput({ utxo: p.vaultUtxo }),
     referenceInput({ utxo: p.settingsUtxo }),
-    output({ address: p.issuerAddress, value: valueOf(p.pledgeUtxo) }),
-    guard.pubKey({ keyHash: p.vault.terms.issuer }),
+    output({ address: addressOfParts(d.datum.pledger, p.dep.networkId), value: valueOf(p.pledgeUtxo) }),
     validity({ from: p.validFrom }),
   ];
 }
@@ -525,10 +591,12 @@ export function seizeParts(p: {
   settingsUtxo: UTxO;
   treasuryUtxo: UTxO;
   validFrom: number;
+  /** Reference-script UTxOs by script hash (`ctx113(...).refScripts`). */
+  refScripts?: RefScripts;
 }): PartEntry[] {
   const deposit = Object.entries(valueOf(p.pledgeUtxo)).map(([unit, q]) => ({ unit, quantity: q.toString() }));
   return [
-    spend.plutus({ utxo: p.pledgeUtxo, script: meridianScript(p.dep), redeemer: { data: R.seize() } }),
+    spend.plutus({ utxo: p.pledgeUtxo, script: witness(meridianScript(p.dep), p.refScripts), redeemer: { data: R.seize() } }),
     referenceInput({ utxo: p.vaultUtxo }),
     referenceInput({ utxo: p.settingsUtxo }),
     ...walletDepositParts({ script: p.dep.treasury.script, walletUtxo: p.treasuryUtxo, datum: p.dep.treasury.datum, deposit }),
@@ -605,6 +673,8 @@ export function closeFundingParts(p: {
   treasuryUtxo: UTxO;
   /** Slot-aligned POSIX ms (`slotStart`): the vesting starts exactly here. */
   validFrom: number;
+  /** Reference-script UTxOs by script hash (`ctx113(...).refScripts`). */
+  refScripts?: RefScripts;
 }): PartEntry[] {
   const { vault, settings } = p;
   const script = meridianScript(p.dep);
@@ -622,7 +692,7 @@ export function closeFundingParts(p: {
   return [
     spend.plutus({
       utxo: p.vaultUtxo,
-      script,
+      script: witness(script, p.refScripts),
       redeemer: {
         data: (tx) => R.closeFunding(tx.output("vault"), reserve > 0n ? tx.output("reserve") : 0),
       },
@@ -694,6 +764,8 @@ export function depositParts(p: {
   settings: ProtocolSettings;
   settingsUtxo: UTxO;
   treasuryUtxo: UTxO;
+  /** Reference-script UTxOs by script hash (`ctx113(...).refScripts`). */
+  refScripts?: RefScripts;
 }): PartEntry[] {
   const { vault, settings, amount } = p;
   if (vault.stage.kind !== "active") throw new Error("Deposits open after funding closes.");
@@ -712,7 +784,7 @@ export function depositParts(p: {
   return [
     spend.plutus({
       utxo: p.vaultUtxo,
-      script,
+      script: witness(script, p.refScripts),
       redeemer: { data: (tx) => R.deposit(amount, tx.output("vault")) },
     }),
     output({
@@ -735,6 +807,8 @@ export function pullReserveParts(p: {
   settingsUtxo: UTxO;
   /** Slot-aligned POSIX ms: the on-chain "now" the vested amount is computed at. */
   validFrom: number;
+  /** Reference-script UTxOs by script hash (`ctx113(...).refScripts`). */
+  refScripts?: RefScripts;
 }): { parts: PartEntry[]; pulled: bigint } {
   const { vault } = p;
   if (vault.stage.kind !== "active") throw new Error("No reserve before funding closes.");
@@ -774,10 +848,10 @@ export function pullReserveParts(p: {
           value: withStable(valueOf(p.vestingUtxo), vault.terms, left),
           datum: { type: "inline", data: vestingDatumToData(reserveDatum) },
         }),
-      withdrawal.plutus({ script, redeemer: { data: mConStr0([]) }, amount: 0n }),
+      withdrawal.plutus({ script: witness(script, p.refScripts), redeemer: { data: mConStr0([]) }, amount: 0n }),
       spend.plutus({
         utxo: p.vaultUtxo,
-        script,
+        script: witness(script, p.refScripts),
         redeemer: {
           data: (tx) => R.pullReserve(tx.output("vault")),
         },

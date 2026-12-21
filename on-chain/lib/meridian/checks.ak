@@ -4,7 +4,7 @@ use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use aiken/interval.{Finite}
-use cardano/address.{Inline, Script, VerificationKey}
+use cardano/address.{Address, Inline, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, lovelace_of, quantity_of}
 use cardano/transaction.{InlineDatum, Input, Output, Transaction}
 use contracts_library/settings/types.{SettingsDatum} as settings_types
@@ -250,4 +250,21 @@ pub fn trustee_receives(
       },
     ),
   }
+}
+
+/// Some output at exactly `to` (payment and stake credential) holds at least
+/// every asset of `value`, ADA included.
+pub fn returned_to(tx: Transaction, to: Address, value: Assets) -> Bool {
+  list.any(
+    tx.outputs,
+    fn(o) {
+      o.address == to && list.all(
+        assets.flatten(value),
+        fn(asset) {
+          let (p, n, q) = asset
+          quantity_of(o.value, p, n) >= q
+        },
+      )
+    },
+  )
 }

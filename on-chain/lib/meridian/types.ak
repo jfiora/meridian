@@ -64,10 +64,11 @@ pub type MeridianDatum {
     units: Int,
     snapshot: Int,
   }
-  /// Collateral pledged by the issuer for a note (any assets, e.g. tokenized
-  /// fleet vehicles). Returned to the issuer once the note is repaid; seized
-  /// into the trustee (treasury M-of-N) after `recovery` if it is in default.
-  Pledge { note_id: ByteArray }
+  /// Collateral pledged for a note (any assets, e.g. tokenized fleet
+  /// vehicles), by the issuer or a third-party guarantor. Returned to
+  /// `pledger` once the note is repaid (or its raise failed); seized into the
+  /// trustee (treasury M-of-N) after `recovery` if the note is in default.
+  Pledge { note_id: ByteArray, pledger: Address }
 }
 
 pub type SpendAction {
@@ -86,7 +87,7 @@ pub type SpendAction {
     new_out: Int,
     keep_out: Option<Int>,
   }
-  /// Pledge: back to the issuer after full repayment (or a raise that failed).
+  /// Pledge: back to its pledger after full repayment (or a raise that failed).
   Release
   /// Pledge: into the trustee after `recovery` with the cap unpaid (default).
   Seize

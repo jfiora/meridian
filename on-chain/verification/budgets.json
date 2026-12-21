@@ -6,36 +6,36 @@
       "mem": 374881
     },
     "Buy": {
-      "cpu": 285598925,
-      "mem": 915211
+      "cpu": 285694925,
+      "mem": 915811
     },
     "CloseFunding": {
-      "cpu": 360848380,
-      "mem": 1165758
+      "cpu": 360944380,
+      "mem": 1166358
     },
     "Deposit": {
-      "cpu": 283330718,
-      "mem": 938518
+      "cpu": 283426718,
+      "mem": 939118
     },
     "PullReserve": {
-      "cpu": 259525730,
-      "mem": 827166
+      "cpu": 259621730,
+      "mem": 827766
     },
     "Claim": {
-      "cpu": 337993404,
-      "mem": 1057609
+      "cpu": 338185404,
+      "mem": 1058809
     },
     "Refund": {
-      "cpu": 291030353,
-      "mem": 926225
+      "cpu": 291222353,
+      "mem": 927425
     },
     "Release": {
-      "cpu": 154032880,
-      "mem": 523237
+      "cpu": 178939133,
+      "mem": 604624
     },
     "Seize": {
-      "cpu": 260556554,
-      "mem": 877750
+      "cpu": 263246772,
+      "mem": 888154
     },
     "UnitsTransfer": {
       "cpu": 214205170,
@@ -43,7 +43,7 @@
     }
   },
   "sizes": {
-    "meridian.meridian": 8757,
+    "meridian.meridian": 9072,
     "meridian_units.units_issuance": 1252,
     "meridian_units.units_transfer": 2424
   }

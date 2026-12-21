@@ -26,7 +26,7 @@ a rule (`>=` vs `>`), so a rule that is one off is caught too.
 
 | ID | Attack | Rule | Tests |
 |---|---|---|---|
-| ATK-10 | Act for someone else (CF #4) | Buyer, issuer and holder sign their actions | `create_note_fails_without_issuer_signature`, `m_buy_fails_without_buyer_signature`, `m_close_fails_without_issuer_signature`, `claim_fails_without_owner_signature`, `m_refund_fails_without_owner_signature`, `release_needs_the_issuer` |
+| ATK-10 | Act for someone else (CF #4) | Buyer, issuer and holder sign their actions | `create_note_fails_without_issuer_signature`, `m_buy_fails_without_buyer_signature`, `m_close_fails_without_issuer_signature`, `claim_fails_without_owner_signature`, `m_refund_fails_without_owner_signature` |
 | ATK-11 | Buy or receive units without KYC (compliance) | Owner / recipient on the allow-list found by its NFT | `buy_fails_when_not_allowlisted`, `buy_fails_with_a_forged_allowlist`, `transfer_fails_to_a_non_allowlisted_wallet` |
 | ATK-12 | Withdraw-zero: claim the reserve's vesting without a vault action (CF #13) | Withdraw only beside a `PullReserve` on a Meridian input | `withdraw_authorizes_only_with_pull_reserve`, `m_withdraw_ignores_pull_reserve_on_other_scripts` |
 
@@ -79,3 +79,4 @@ a rule (`>=` vs `>`), so a rule that is one off is caught too.
 |---|---|---|---|
 | ATK-60 | Issuer takes the collateral back early | Release only with the cap repaid or after a failed raise | `release_needs_the_cap_repaid`, `release_after_full_repayment`, `release_after_a_failed_raise` |
 | ATK-61 | Seize early, after repayment, or into someone else (CF #9) | After `recovery`, cap unpaid, trustee (by NFT, same address) gains the full pledge on top of its balance | `seize_not_before_recovery`, `m_seize_at_recovery`, `seize_not_once_repaid`, `seize_must_pay_the_trustee_in_full`, `m_seize_fails_trustee_nft_moved_elsewhere`, `m_seize_fails_counting_what_the_trustee_already_held`, `seize_on_default_into_the_trustee` |
+| ATK-62 | Keep, short or mis-route collateral someone else pledged (F-01; CF #5, #9) | `Release` pays the whole pledge to the `pledger` address in its datum (payment and stake credential), so it can be permissionless | `release_is_permissionless`, `release_returns_a_guarantors_pledge_to_the_guarantor`, `m_release_fails_paying_the_issuer_a_guarantors_pledge`, `m_release_fails_returning_less_than_pledged`, `m_release_fails_with_another_stake_credential` |
